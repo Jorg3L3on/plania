@@ -150,29 +150,21 @@ test("I94-4: Investigación shows what it learned, what is unknown and the optio
   assert.ok(!/fp-card/.test(none));
 });
 
-test("I94-4: Diseño shows the chosen approach and the frames, which open large", () => {
+test("I94-4: Diseño shows the chosen approach in one line and the frames (PLA-I119-3)", () => {
   const frames = Array.from({ length: 3 }, (_, i) => ({ id: `f${i}`, frame: String(i + 1), name: `Marco ${i + 1}`, group: null, hace: "Muestra", porque: null, url: `/f/${i}`, width: 480, height: 300 }));
   const d = withStop({ ...detail(), frames }, "diseno", { data: { approach: "Una sola quiniela con selector", scope: [], out_of_scope: [] } });
   assert.equal(L.approachOf(d), "Una sola quiniela con selector");
   // A design written by hand: its first paragraph that is not a heading.
   assert.equal(L.approachOf(withStop(detail(), "diseno", { doc: { id: "x", title: "Design", version: 1, markdown: "## Enfoque\n\nElegida **A**: una sola boleta.\n\n- uno" } })), "Elegida A: una sola boleta.");
   const html = render(d, "diseno");
-  // PLA-I106-3: the caption says it once («El diseño elegido»); the text carries no «Elegida:» in front.
-  assert.match(html, /El diseño elegido<\/h4><p class="fp-txt">Una sola quiniela con selector</);
+  // PLA-I119-3: the approach is one line before the frames, with no «Elegida:» in front.
+  assert.match(html, /<p class="dz-approach-t">Una sola quiniela con selector</);
   assert.ok(!/Elegida:/.test(html));
+  assert.ok(html.indexOf("dz-approach") < html.indexOf("dz-strip"), "the approach, then the frames");
   assert.equal((html.match(/data-control="ficha-marco"/g) ?? []).length, 3);
   assert.match(html, /src="\/f\/0"/);
-  assert.match(html, /<p class="fp-hint">Toca un marco para verlo grande/);
+  assert.match(html, /data-control="ficha-ampliar"/);
   assert.match(html, /3 marcos de Artist/);
-});
-
-test("I94-4: the frames take two rows at most; more end in a «+N más» tile", () => {
-  assert.deepEqual(L.framesLayout(4, false), { cols: 6, shown: 4, more: 0, hint: true, rows: 1 });
-  assert.deepEqual(L.framesLayout(11, false), { cols: 6, shown: 11, more: 0, hint: true, rows: 2 });
-  assert.deepEqual(L.framesLayout(12, false), { cols: 6, shown: 12, more: 0, hint: false, rows: 2 });
-  assert.deepEqual(L.framesLayout(14, false), { cols: 6, shown: 11, more: 3, hint: false, rows: 2 });
-  assert.deepEqual(L.framesLayout(14, true), { cols: 5, shown: 9, more: 5, hint: false, rows: 2 });
-  assert.deepEqual(L.framesLayout(0, true).shown, 0);
 });
 
 test("I94-4: Plan shows the steps with «Listo cuando», their state, the risks, the size and whether it migrates", () => {

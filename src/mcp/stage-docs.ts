@@ -410,7 +410,7 @@ function checkDesignOptions(raw: Partial<DesignData>, miss: (field: string, hint
 function designExtras(d: DesignData): [string, string][] {
   const out: [string, string][] = [];
   if (d.options?.length) out.push(["Options", d.options.map((o) => `- **${o.group} · ${o.name}${o.group === d.recommended ? " (recommended)" : ""}.** ${o.line}`).join("\n")]);
-  if (d.answers?.length) out.push(["Notes answered", d.answers.map((a) => `${a.note}. ${a.done ? "Done" : "Not done"}: ${a.text}`).join("\n")]);
+  if (d.answers?.length) out.push(["Notes answered", d.answers.map((a) => `${a.note}. ${a.done ? "Changed" : "Not changed"}: ${a.text}`).join("\n")]);
   return out;
 }
 

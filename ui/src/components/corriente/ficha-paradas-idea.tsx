@@ -7,15 +7,15 @@
 // PLA-I106-3: every text reads whole. No clamp, no tooltip standing in for the text, no card with its own scroll: a
 // page that does not fit grows, and the ficha's one scroll moves it.
 import { Enlazado } from "./ficha-texto";
-import { createPortal } from "react-dom";
-import { useContext, useEffect, useRef, useState } from "react";
-import { EnHoja } from "./ficha-mesa-contexto";
-import type { IdeaFrame, PedidoStop } from "@/lib/api";
+import { useState } from "react";
+import type { PedidoStop } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
-import { approachOf, buzonView, changedLine, changedOnTheWay, decisionView, designScope, entendidoCells, framesLayout, listaView, plain, planView, researchView, stopEye, stopOf } from "@/lib/ficha-paradas";
+import { approachOf, buzonView, changedLine, changedOnTheWay, decisionView, designScope, entendidoCells, listaView, planView, researchView, stopEye, stopOf } from "@/lib/ficha-paradas";
 import type { FichaPageProps } from "./ficha-page";
 import { Empty, docLink, say } from "./ficha-paradas-parts";
-import { hideBroken } from "./ficha-page";
+import { DisenoRevision } from "./ficha-diseno";
+import { words } from "@/lib/i18n";
+import { DISENO_WORDS } from "@/lib/diseno-words";
 
 /** The head of an idea stop's page, and the one line when the stop has not delivered yet. */
 function stopHead(props: FichaPageProps, stop: PedidoStop, title: string, extra?: string | null) {
@@ -252,105 +252,36 @@ export const InvestigacionPage = (props: FichaPageProps) => {
 
 // ---- Diseño
 
-/** A frame large: its name, what it does and why, arrows between frames. Esc closes it first (the ficha's own Esc
- *  waits while an aria-modal dialog is open), and the focus goes back to the tile that opened it. */
-const Lightbox = ({ frames, at, onAt, onClose }: { frames: IdeaFrame[]; at: number; onAt: (i: number) => void; onClose: () => void }) => {
-  const t = say();
-  const hoja = useContext(EnHoja);
-  const box = useRef<HTMLDivElement>(null);
-  const f = frames[at]!;
-  const n = frames.length;
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
-    box.current?.focus();
-    return () => back?.focus?.();
-  }, []);
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === "Tab") {
-        // aria-modal: Tab and Shift+Tab stay inside the lightbox while it is open.
-        const all = [...(box.current?.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input, [tabindex]:not([tabindex='-1'])") ?? [])];
-        if (!all.length) return;
-        const i = all.indexOf(document.activeElement as HTMLElement);
-        e.preventDefault();
-        const j = i < 0 ? (e.shiftKey ? all.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + all.length) % all.length;
-        all[j]!.focus();
-      } else if (e.key === "ArrowRight") onAt((at + 1) % n);
-      else if (e.key === "ArrowLeft") onAt((at - 1 + n) % n);
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [at, n, onAt, onClose]);
-  return createPortal(
-    <div className={`cor-portal${hoja ? " fh-pop" : ""}`}>
-      <div className="fp-lb" role="dialog" aria-modal="true" aria-label={t.frameNamed(f.frame, f.name)} tabIndex={-1} ref={box} data-lightbox onClick={(e) => e.target === e.currentTarget && onClose()}>
-        <div className="fp-lb-box">
-          <div className="fp-lb-bar">
-            <b className="fp-lb-name">{t.frameNamed(f.frame, f.name)}</b>
-            <span className="fp-muted fi-num">{t.frameOf(at + 1, n)}</span>
-            <button type="button" className="fi-btn sq" aria-label={t.prev} onClick={() => onAt((at - 1 + n) % n)} disabled={n < 2}>
-              ‹
-            </button>
-            <button type="button" className="fi-btn sq" aria-label={t.next} onClick={() => onAt((at + 1) % n)} disabled={n < 2}>
-              ›
-            </button>
-            <button type="button" className="fi-btn" onClick={onClose} data-control="ficha-cerrar-marco">
-              {t.close} <kbd className="fi-kbd">Esc</kbd>
-            </button>
-          </div>
-          <div className="fp-lb-stage">
-            <img className="fp-lb-img" onError={hideBroken} src={f.url} alt={t.frameNamed(f.frame, f.name)} draggable={false} style={{ aspectRatio: `${f.width || 16} / ${f.height || 10}`, width: `min(100%, calc((100svh - 230px) * ${f.width || 16} / ${f.height || 10}))` }} />
-          </div>
-          {(f.hace || f.porque) && (
-            <dl className="fp-lb-notes">
-              {f.hace && (
-                <div className="fp-lb-note">
-                  <dt className="fi-mono">{t.does}</dt>
-                  <dd className="fp-lb-dd">{plain(f.hace)}</dd>
-                </div>
-              )}
-              {f.porque && (
-                <div className="fp-lb-note">
-                  <dt className="fi-mono">{t.why}</dt>
-                  <dd className="fp-lb-dd">{plain(f.porque)}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-};
-
 export const DisenoPage = (props: FichaPageProps) => {
-  const { d, compact } = props;
+  const { d } = props;
   const t = say();
-  const [open, setOpen] = useState<number | null>(null);
+  const dw = words(DISENO_WORDS);
+  const [details, setDetails] = useState(false);
   const n = d.frames.length;
   const title = n ? t.disenoTitle(n) : t.disenoNoFrames;
   const none = notDelivered(props, "diseno", title);
   if (none) return none;
   const approach = approachOf(d);
   const io = designScope(d);
-  const lay = framesLayout(n, compact);
   const changed = changedOnTheWay(d);
   return (
     <>
       {stopHead(props, "diseno", title)}
       <div className="fp-body" data-parada="diseno">
+        {/* PLA-I119-3: the approach is one line; what the design takes on and leaves out opens under «Detalles». */}
         {approach && (
-          <section className="fp-card fp-approach">
-            <h4 className="fi-mono fp-cap">{t.chosenCap}</h4>
-            <p className="fp-txt"><Enlazado text={approach} /></p>
-          </section>
+          <div className="dz-approach">
+            <p className="dz-approach-t">
+              <Enlazado text={approach} />
+            </p>
+            {(io.scope.length > 0 || io.out.length > 0) && (
+              <button type="button" className="dz-link" aria-expanded={details} onClick={() => setDetails(!details)} data-control="diseno-detalles">
+                {details ? dw.hideDetails : dw.details}
+              </button>
+            )}
+          </div>
         )}
-        {/* PLA-I106-3: what the design takes on and what it leaves out, from the stage's own data. */}
-        {(io.scope.length > 0 || io.out.length > 0) && (
+        {details && (io.scope.length > 0 || io.out.length > 0) && (
           <div className="fp-io" data-alcance>
             {io.scope.length > 0 && (
               <section className="fp-card" data-entra={io.scope.length}>
@@ -378,29 +309,7 @@ export const DisenoPage = (props: FichaPageProps) => {
             )}
           </div>
         )}
-        {n > 0 ? (
-          <>
-            <div className="fp-frames" data-marcos={n}>
-              {d.frames.slice(0, lay.shown).map((f, i) => (
-                <button key={f.id} type="button" className="fp-frame" onClick={() => setOpen(i)} aria-label={t.frameNamed(f.frame, f.name)} data-control="ficha-marco" data-frame={f.frame}>
-                  <span className="fp-frame-img">
-                    <img className="fp-frame-pic" src={f.url} alt="" loading="lazy" draggable={false} onError={hideBroken} />
-                  </span>
-                  <span className="fp-frame-name">{f.name}</span>
-                </button>
-              ))}
-              {lay.more > 0 && (
-                <button type="button" className="fp-frame fp-frame-more" onClick={() => setOpen(lay.shown)} data-control="ficha-marcos-mas">
-                  {t.more(lay.more)}
-                </button>
-              )}
-            </div>
-            {/* PLA-I106-3: the hint is a line under the frames, not a tile that looks like one more frame. */}
-            {lay.hint && <p className="fp-hint">{t.tapHint}</p>}
-          </>
-        ) : (
-          <Empty>{t.noFrames}</Empty>
-        )}
+        {n > 0 ? <DisenoRevision {...props} /> : <Empty>{t.noFrames}</Empty>}
         {changed && (
           <p className="fp-changed" data-cambio={changed.kind}>
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="fp-changed-ic">
@@ -412,7 +321,6 @@ export const DisenoPage = (props: FichaPageProps) => {
           </p>
         )}
       </div>
-      {open !== null && n > 0 && <Lightbox frames={d.frames} at={Math.min(open, n - 1)} onAt={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
 };
