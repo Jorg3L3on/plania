@@ -835,7 +835,7 @@
      project's lights */
   .cor.cn .cor-bf-hero { padding: 12px 14px 0; }
   .cor.cn .cor-bf-h1 { font-size: 30px; }
-  .cor.cn .cor-bf-rt { padding: 8px 14px; }
+  .cor.cn .cor-bf-rt { width: auto; padding: 8px 14px; }
   .cor.cn .cor-bf-phone { padding: 0 14px 16px; gap: 14px; }
   .cor.cn .cor-bf-phone-bands { display: flex; gap: 18px; margin: 0; }
   .cor.cn .cor-bf-phone-bands span { display: inline-flex; align-items: center; gap: 6px; font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; color: var(--cn-cap); }
@@ -1023,3 +1023,47 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 /* AsistenteError (composer) and a failed action in a message: red sans with the warning mark, never a mono stamp. */
 .cor.cn :is(.cor-composer-foot .cor-cap, .cor-msg) > .cor-state.bad { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-red); }
 .cor.cn :is(.cor-composer-foot .cor-cap, .cor-msg) > .cor-state.bad::before { content: ""; flex: none; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* BriefBloquea: the options wrap as a row of chips; «O escríbela» is a plain label above the field. */
+.cor.cn .cor-bf-ask > .cor-bf-row { flex-wrap: wrap; }
+.cor.cn .cor-bf-ask .cor-opt { flex: none; width: auto; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
+.cor.cn .cor-bf-field { display: flex; flex-direction: column; gap: 6px; }
+.cor.cn .cor-bf-field > .cor-cap { font-family: var(--cn-sans); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-ink); }
+/* BriefDescartar: while it asks why, the reason box takes the place of the idea's lead and facts. */
+.cor.cn .cor-bf-card:has([data-brief="discard"]) > :is(.cor-bf-tx, .cor-bf-ev) { display: none; }
+/* BriefSellada: the foot's «Deshacer» after an action is a small glass pill, as the canvas draws it. */
+.cor.cn [data-undo-last] { height: 28px; min-height: 28px; padding: 0 12px; margin-left: 8px; border-radius: 999px; border: 1px solid var(--cn-line); background: rgba(255, 255, 255, 0.06); color: var(--cn-ink); font-size: 12.5px; font-weight: 500; text-decoration: none; }
+.cor.cn [data-undo-last]:hover { background: rgba(255, 255, 255, 0.1); color: var(--cn-ink); }
+/* BriefPlaneada: «Cambiar forma» opens a list of shapes in an inset box, one row each. */
+.cor.cn .cor-bf-reshape { display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 14px; border: 1px solid var(--cn-line-2); background: var(--cn-inset); }
+.cor.cn .cor-bf-reshape > .cor-opt { justify-content: flex-start; width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--cn-read); font-size: 13px; text-align: left; }
+.cor.cn .cor-bf-reshape > .cor-opt:hover, .cor.cn .cor-bf-reshape > .cor-opt:focus-visible { background: rgba(255, 255, 255, 0.07); color: var(--cn-ink); }
+/* BriefSinSesion: the failed run is a red-edged panel across the foot: the warning mark, the title on its own line,
+   the explanation under it, the steps (when opened) as one numbered line, and «Reintentar» as a glass button. */
+.cor.cn .cor-bf-foot:has(.cor-bf-notice.bad[data-brief="last-run"]) { padding-bottom: 16px; }
+.cor.cn .cor-bf-foot-l:has(> .cor-bf-notice.bad[data-brief="last-run"]) { flex: 1; min-width: 0; }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] { flex: 1; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 16px; row-gap: 8px; align-items: center; padding: 16px 18px; }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"]::before { content: ""; grid-column: 1; grid-row: 1; align-self: start; width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255, 154, 154, 0.4); background: rgba(255, 154, 154, 0.12) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff9a9a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / 15px no-repeat; }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] .cor-bf-notice-t { grid-column: 2; grid-row: 1; overflow: visible; white-space: normal; font-size: 12.5px; line-height: 1.5; color: var(--cn-mute); }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] .cor-bf-notice-t b { display: block; margin-bottom: 4px; font-size: 13.5px; font-weight: 600; color: var(--cn-ink); }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] .cor-bf-notice-b { grid-column: 3; grid-row: 1; align-items: center; gap: 14px; }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] [data-brief="retry-run"] { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--cn-line); background: rgba(255, 255, 255, 0.06); color: var(--cn-ink); font-size: 13px; font-weight: 500; text-decoration: none; }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] [data-brief="retry-run"]::before { content: ""; width: 14px; height: 14px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E") center / contain no-repeat; }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] [data-brief="retry-run"]:hover { background: rgba(255, 255, 255, 0.1); }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] .cor-bf-fix { position: static; grid-column: 2 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 4px 18px; width: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; counter-reset: fix; font-size: 12.5px; line-height: 1.5; color: var(--cn-read); }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] .cor-bf-fix li { list-style: none; counter-increment: fix; }
+.cor.cn .cor-bf-notice.bad[data-brief="last-run"] .cor-bf-fix li::before { content: counter(fix) ". "; color: var(--cn-mute); }
+/* BriefVacio / BriefApagado / BriefNoLeyo: the empty cauce's line wraps narrow in its middle, as the canvas does. */
+.cor.cn .cn-bf-place { padding-inline: max(24px, calc(50% - 140px)); }
+/* BriefGenerar / BriefDias: the menus open over the hand's card, from the button's left edge; each item reads its
+   name with its cost under it. */
+.cor.cn .cor-menu:has(> .cor-bf-menu) { position: relative; z-index: 60; }
+.cor.cn .cor-bf-menu { z-index: 60; }
+.cor.cn .cor-bf-menu[data-brief="generate-menu"] { left: 0; right: auto; }
+.cor.cn .cor-bf-mi { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; text-align: left; }
+/* BriefLeyendo / BriefVacio: measured against the canvas: the loading rows start right under the headline, the empty
+   cauce a little lower, and the loading hand is as tall as the canvas draws it. */
+@media (min-width: 640px) { .cor.cn .cn-bf-skel { top: 115px; } .cor.cn .cn-bf-place { top: 156px; max-height: calc(100% - 180px); } }
+.cor.cn .cor-bf-hand.cn-bf-hand-load { min-height: 335px; }
+/* MovilBrief (empty, off, unread, loading): on the phone the cauce's placeholder follows the hand's card in the page
+   instead of lying behind the headline. */
+@media (max-width: 639px) { .cor.cn .cor-bf-delta:has(> .cn-bf-place, > .cn-bf-skel) { position: static; inset: auto; overflow: visible; } }

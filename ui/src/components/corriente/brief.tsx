@@ -560,7 +560,7 @@ export function BriefPlace({ now, timeZone }: { now: number; timeZone: string })
         }
         card={card}
         phone={phone}
-        footLeft={hasNotice ? notice : undefined}
+        footLeft={hasNotice ? notice : date ? <span data-brief="read-only">{t.d.readOnly}</span> : undefined}
         footRight={footRight}
       />
     </>
