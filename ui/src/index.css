@@ -50,7 +50,7 @@
 @import "./compania-night.css"; /* the company views at /ceo in the canvas «Compañía redesign» */
 @import "./paso-night.css"; /* the step sheet, the question, the delivery, the proposals and Aquí in the canvas «El paso y la entrega» */
 @import "./hojas-night.css"; /* Night look: the project sheets, the project banner and the not-yet state. */
-@import "./ficha-miembro.css"; /* Night look: the member profile's tabs, teach bar and lesson proposal (boards Ficha*). */
+@import "./equipo-miembro.css"; /* Night look (PLA-369: named for Equipo, not the idea frame, so I106-6 leaves it to Equipo's scale): the member profile's tabs, teach bar and lesson proposal (boards Ficha*). */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
