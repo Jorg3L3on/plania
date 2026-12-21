@@ -47,6 +47,7 @@
 @import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
 @import "./entrada.css"; /* the pages outside the app bar: login, first start, Falta, Novedades, no connection */
 @import "./barra-inicio.css"; /* the outer bar, the palette and Inicio in the night look */
+@import "./compania-night.css"; /* the company views at /ceo in the canvas «Compañía redesign» */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
