@@ -70,7 +70,7 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1);
   const head = html(h(header.Head, { view: "corriente", waiting: 2, asistenteUnread: 1, now: Date.parse("2026-11-17T21:06:00Z"), timeZone: "America/Mexico_City", pedirTo: "/ceo", tocaTo: "/corriente?v=tetoca" }));
   // PLA-I81-1: the view of every project is «Proyectos»; «Panel» is each project's entry.
-  assert.match(head, /aria-current="page"[^>]*>Proyectos</);
+  assert.match(head, /aria-current="page"[^>]*>Todos</);
   assert.match(head, /2 te esperan/);
   assert.match(head, /class="cor-btn secondary" data-pedir="true" href="\/ceo"[^>]*>(?:<svg[^]*?<\/svg>)?Pedir</);
   assert.match(head, /href="\/machine"[^>]*>Plomería</);

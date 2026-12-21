@@ -10,7 +10,6 @@ const lib = (f: string) => new URL(`../ui/src/lib/${f}`, import.meta.url).href;
 const corriente = (await import(lib("corriente.ts"))) as typeof import("../ui/src/lib/corriente.js");
 // pwa.ts reads import.meta.env (Vite), which the server type-check does not know: typed by hand.
 const pwa = (await import(lib("pwa.ts"))) as { swAllowed: (e: { prod: boolean; supported: boolean; secure: boolean }) => boolean; swScriptOk: (r: { ok: boolean; redirected: boolean; contentType: string | null }) => boolean };
-const picker = (await import(lib("pedir-picker.ts"))) as typeof import("../ui/src/lib/pedir-picker.js");
 const read = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
 
 test("PLA-I92-10 F-4: the header clock is the browser's local time on every load", () => {
@@ -44,14 +43,7 @@ test("PLA-I92-10 F-5: the service worker registers only where it can, after /sw.
   assert.match(src, /\.catch\(\(\) => markSw\("off:register"\)\)/);
 });
 
-test("PLA-I92-10 F-5: /pedir always shows its form, with a line while the projects load or fail", () => {
-  assert.equal(picker.pedirFormLine({ loading: false, failed: false, count: 2 }, "es"), null);
-  assert.deepEqual(picker.pedirFormLine({ loading: true, failed: false, count: 0 }, "es"), { state: "loading", text: "Cargando tus proyectos…", retry: "Reintentar" });
-  assert.equal(picker.pedirFormLine({ loading: false, failed: true, count: 0 }, "es")?.state, "failed");
-  assert.equal(picker.pedirFormLine({ loading: false, failed: false, count: 0 }, "es")?.state, "empty");
-  const place = read("components/pantalla/pedir.tsx");
-  assert.doesNotMatch(place, /projects\.length > 0 && \(/, "the bar no longer waits for the projects");
-  assert.match(place, /<PedirBar projects=\{projects\} disabled=\{paused \|\| !projects\.length\}/);
+test("PLA-I92-10 F-5: the Pedir bar picks a project even when mounted before the projects arrive (PLA-373: the /pedir page is gone)", () => {
   // The bar mounted before the projects arrived kept an empty pick; it now falls back to the first.
   assert.match(read("components/corriente/pedir-bar.tsx"), /const slug = entries\.some\(\(x\) => x\.project\.slug === picked\) \? picked : firstPick\(entries, initial\);/);
 });

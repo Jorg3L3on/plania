@@ -1,6 +1,6 @@
 // PLA-I86-11 (fork PLA-I3-17): the owner's new screen (docs/screen.md). The session cookie only, like the company routes:
 // a Bearer (any agent token, a run's token) is 403 even with a cookie, no cookie is 401. No MCP tool reaches these.
-//   GET  /api/screen/setting                 {screen}: "compania" (default) or "nueva"
+//   GET  /api/screen/setting                 {screen}: "nueva" (default, PLA-374) or "compania"
 //   PUT  /api/screen/setting {screen}        the owner's switch
 //   GET  /api/screen                         the header's facts and Te toca's cards (src/screen/read.ts)
 //   POST /api/screen/stop                    «Parar todo» (src/screen/stop-all.ts) → {paused, already, stopped, lines}

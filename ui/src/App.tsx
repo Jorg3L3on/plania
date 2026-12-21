@@ -21,9 +21,8 @@ import { TokensPage } from "@/pages/tokens";
 import { LightPage } from "@/pages/light";
 import { CeoPage, CorrienteRedirect } from "@/pages/ceo";
 import { CalidadPage } from "@/pages/calidad";
-import { PedirPage, TeTocaPage } from "@/pages/pantalla";
-import { useScreenSetting } from "@/components/pantalla/setting";
-import { isNewScreen, SCREEN_PATHS } from "@/lib/pantalla";
+import { TeTocaPage } from "@/pages/pantalla";
+import { SCREEN_PATHS } from "@/lib/pantalla";
 import { LEGACY_REDIRECTS } from "@/lib/compania";
 import { oldProjectHref } from "@/lib/corriente";
 
@@ -79,12 +78,6 @@ function ProjectRoute() {
   return <Navigate to={to} replace />;
 }
 
-// PLA-I86-11: the new screen's places exist only with «Pantalla nueva» on; with it off they go home (Inicio).
-function OnNewScreen({ children }: { children: React.ReactNode }) {
-  const screen = useScreenSetting();
-  if (screen === null) return null;
-  return isNewScreen(screen) ? <>{children}</> : <Navigate to="/" replace />;
-}
 
 export function App() {
   return (
@@ -121,8 +114,9 @@ export function App() {
         <Route path="/light" element={<LightPage />} />
         {/* AUDIT-5: the quality scoreboard. */}
         <Route path="/calidad" element={<CalidadPage />} />
-        <Route path={SCREEN_PATHS.teToca} element={<OnNewScreen><TeTocaPage /></OnNewScreen>} />
-        <Route path={SCREEN_PATHS.pedir} element={<OnNewScreen><PedirPage /></OnNewScreen>} />
+        <Route path={SCREEN_PATHS.teToca} element={<TeTocaPage />} />
+        {/* PLA-373: the Pedir page is gone; its address lands on Proyectos' own Pedir. */}
+        <Route path={SCREEN_PATHS.pedir} element={<Navigate to="/ceo?v=pedir" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
       </Routes>

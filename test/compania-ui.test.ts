@@ -147,16 +147,13 @@ test("limit editor: only the guard is left (PLA-21)", () => {
   assert.equal(/Límite semanal|aviso al 80|código del dueño/i.test(form), false);
 });
 
-test("nav: the logo is Inicio and the header has exactly four links (PLA-I63-5: Brief is a tab of Compañía); the phone tab bar has the same four on grid-cols-4", () => {
-  const counts = { inbox: 3, chores: 2 };
-  const header = html(h(React.Fragment, null, h(nav.Logo!, {}), h(nav.HeaderNav!, { counts })));
-  assert.equal(count(header, /<a /g), 5);
-  const links = [...header.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(links, ["/", "/ceo", "/inbox", "/progreso", "/machine"]);
-  for (const gone of ["/ahora", "/goals", "/equipo", "/tokens"]) assert.equal(header.includes(`href="${gone}"`), false, gone);
-  const tabs = html(h(nav.TabBar!, { counts }));
-  assert.deepEqual([...tabs.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/ceo", "/inbox", "/progreso", "/machine"]);
+test("nav (PLA-373): the logo is Inicio; the header and the phone tab bar are Proyectos then Te toca, with its count", () => {
+  const header = html(h(React.Fragment, null, h(nav.Logo!, {}), h(nav.ScreenHeaderNav!, { waiting: 3 })));
+  assert.deepEqual([...header.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/", "/ceo", "/te-toca"]);
+  for (const gone of ["/inbox", "/progreso", "/machine", "/pedir"]) assert.equal(header.includes(`href="${gone}"`), false, gone);
+  assert.match(header, /data-badge="te-toca"/);
+  const tabs = html(h(nav.ScreenTabBar!, { waiting: 3 }));
+  assert.deepEqual([...tabs.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/ceo", "/te-toca"]);
   assert.ok(tabs.includes("sm:hidden"));
-  assert.ok(tabs.includes("grid-cols-4"));
-  assert.ok(!header.includes(">Brief<") && !tabs.includes(">Brief<"));
+  assert.ok(tabs.includes("grid-cols-2"));
 });
