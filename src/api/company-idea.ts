@@ -3,7 +3,7 @@
 //        reading and the idea's ficha, Research's recommendation and options, Artist's frames, the plan's steps), who
 //        and when, whether the owner saw it and what he answered; the trail; the request parts when it is one of his.
 //   POST /api/company/projects/:slug/ideas/:key/visto {stop}    he opened that stop (an event; the trail leaves it out)
-//   POST /api/company/projects/:slug/ideas/:key/respuesta {stop, verdict, text?, option?, notes?}
+//   POST /api/company/projects/:slug/ideas/:key/respuesta {stop, verdict, text?, option?, group? (Diseño option, PLA-I119-1), notes?}
 //        ok | deshacer: a mark in the trail, nothing moves (deshacer only takes back an ok).
 //        cambios | opcion | corregir: a note with his words (and his pinned notes), the idea goes back to that stop's
 //        stage, and its owner wakes (Research and Artist wake on the stage itself; the PO is woken here).
@@ -45,7 +45,7 @@ import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { predictAsks, previsionOf, type Prevision } from "../asking/at-end.js";
 import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js";
 import { listTaskImages } from "../pedidos/images.js";
-import { FRAMES_ASKED, FRAMES_ONLY, FRAMES_SINCE, framesOnlyReason, listFrames, type FrameView } from "../pedidos/frames.js";
+import { FRAMES_ASKED, FRAMES_ONLY, FRAMES_SINCE, framesOnlyReason, listAllFrames, listFrames, type FrameView } from "../pedidos/frames.js";
 import { projectPo } from "./company-actions.js";
 import { DESPERTAR, RESPUESTA, VISTO, askedText, buildReason, fichaOf, sectionAll, trailOf, whoOf, type FichaIdea, type TrailItem } from "./company-pedido.js";
 import { CONSTRUIR as CONSTRUIR_EVENT, PEDIDO_STOPS, pedidoOf, type Pedido, type PedidoStop } from "./company-pedidos.js";
@@ -74,6 +74,11 @@ export const COMPANY_IDEA_WORDS = defineWords({
     headChanges: (stop: string) => `${Owner()} pide cambios en ${stop} (desde Compañía).`,
     headOption: (n: unknown) => `${Owner()} pide la opción ${n} de la investigación en lugar de la recomendada (desde Compañía).`,
     headCorrect: () => `${Owner()} dice que no es eso lo que pidió (desde Compañía).`,
+    // PLA-I119-1: his pick among Artist's options, and what the next round is.
+    headDesignOption: (group: string, rec: string | null) => `${Owner()} elige la opción ${group} del diseño${rec && rec !== group ? ` (recomendabas la ${rec})` : ""} (desde Compañía).`,
+    pinGroup: (group: string) => `opción ${group}`,
+    nextRoundOnly: (group: string) => `Dibuja la siguiente ronda solo de la opción ${group}: sube sus marcos con attach_frames y entrégala con deliver_stage, con options y recommended de esa opción sola.`,
+    answerEach: "Contesta cada nota en deliver_stage (answers: su número, done y qué cambiaste o por qué no).",
     words: (t: string) => `Sus palabras: «${t}»`,
     pin: (i: number, frame: string, name: string | null, x: number, y: number, text: string) =>
       `${i}. Marco ${frame}${name !== null ? ` (${name})` : ""}, punto ${x}% desde la izquierda y ${y}% desde arriba: ${text}`,
@@ -81,6 +86,7 @@ export const COMPANY_IDEA_WORDS = defineWords({
     notAnswerable: "A esa parada no se le responde.",
     nothingYet: "Esa parada todavía no entrega nada.",
     noOption: "Esa opción no está en la investigación.",
+    noDesignOption: "Esa opción no está en los marcos de Artist.",
     correctPo: "Corregir es para lo que entendió el PO.",
     emptyAnswer: "Di qué cambiarías: una frase o una nota en un marco.",
     undoLike: "Solo se deshace un «me gusta».",
@@ -124,6 +130,10 @@ export const COMPANY_IDEA_WORDS = defineWords({
     headChanges: (stop: string) => `${OwnerEn()} asks for changes in ${stop} (from Compañía).`,
     headOption: (n: unknown) => `${OwnerEn()} asks for option ${n} of the research instead of the recommended one (from Compañía).`,
     headCorrect: () => `${OwnerEn()} says that is not what they asked for (from Compañía).`,
+    headDesignOption: (group: string, rec: string | null) => `${OwnerEn()} picks option ${group} of the design${rec && rec !== group ? ` (you recommended ${rec})` : ""} (from Compañía).`,
+    pinGroup: (group: string) => `option ${group}`,
+    nextRoundOnly: (group: string) => `Draw the next round of option ${group} only: upload its frames with attach_frames and deliver it with deliver_stage, with options and recommended for that option alone.`,
+    answerEach: "Answer each note in deliver_stage (answers: its number, done, and what you changed or why not).",
     words: (t: string) => `Their words: «${t}»`,
     pin: (i: number, frame: string, name: string | null, x: number, y: number, text: string) =>
       `${i}. Frame ${frame}${name !== null ? ` (${name})` : ""}, point ${x}% from the left and ${y}% from the top: ${text}`,
@@ -131,6 +141,7 @@ export const COMPANY_IDEA_WORDS = defineWords({
     notAnswerable: "That stop takes no answer.",
     nothingYet: "That stop has delivered nothing yet.",
     noOption: "That option is not in the research.",
+    noDesignOption: "That option is not in Artist's frames.",
     correctPo: "Correct is for what the PO understood.",
     emptyAnswer: "Say what you would change: a sentence or a note on a frame.",
     undoLike: "Only a «like» can be undone.",
@@ -161,7 +172,11 @@ const iw = () => say(COMPANY_IDEA_WORDS);
 
 export type IdeaVerdict = "ok" | "deshacer" | "cambios" | "opcion" | "corregir";
 export type IdeaNote = { frame: string; x: number; y: number; text: string };
-export type IdeaAnswer = { verdict: Exclude<IdeaVerdict, "deshacer">; text: string | null; option: number | null; notes: IdeaNote[]; at: string };
+// PLA-I119-1: group, the design option he picked (Diseño «opcion»).
+export type IdeaAnswer = { verdict: Exclude<IdeaVerdict, "deshacer">; text: string | null; option: number | null; group: string | null; notes: IdeaNote[]; at: string };
+// PLA-I119-1: one round of Artist's frames: when it arrived, its frames, and the owner's answer that asked for the next
+// round (null on the latest round until he answers).
+export type DesignRound = { ronda: number; at: string | null; frames: FrameView[]; answer: IdeaAnswer | null };
 export type IdeaStop = {
   stop: PedidoStop;
   // done: behind the idea; here: where it is; todo: ahead (what it has is redone when it gets there).
@@ -246,6 +261,8 @@ export type IdeaDetail = Pedido & IdeaExtras & {
   plan: { steps: PlanStep[]; risks: string[]; size: string | null } | null;
   decisions: IdeaDecisionView[];
   frames: FrameView[];
+  // PLA-I119-1: every round of frames, the first one first; frames above is the latest round's.
+  rounds: DesignRound[];
   // PLA-I88-5: no frames and a Design doc last written before Plania kept frames (FRAMES_SINCE): not Artist's miss.
   // frames_asked: the owner pressed «Traer los marcos» and none arrived since.
   frames_old?: boolean;
@@ -462,7 +479,17 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
     .orderBy(events.id);
   // AUDIT-8: the stages delivered as data, and what he decided on the PO's questions.
   const stageData = deliveredOf(evs);
-  const frames = await listFrames(db, slug, t.id, t.key);
+  const allFrames = await listAllFrames(db, slug, t.id, t.key);
+  const lastRound = allFrames.reduce((m, f) => Math.max(m, f.ronda), 0);
+  const frames = allFrames.filter((f) => f.ronda === lastRound);
+  const arrived = new Map(
+    (await db.select({ ronda: ideaFrames.ronda, at: sql<Date>`min(${ideaFrames.createdAt})` }).from(ideaFrames).where(eq(ideaFrames.taskId, t.id)).groupBy(ideaFrames.ronda)).map((r) => [r.ronda, new Date(r.at)] as const),
+  );
+  const rounds = roundsOf(
+    allFrames,
+    arrived,
+    evs.filter((e) => e.type === RESPUESTA && (e.payload as { stop?: string }).stop === "diseno").map((e) => ({ payload: e.payload, at: e.at })),
+  );
   const framesAt = evs.findLast((e) => e.type === "frames.attached")?.at ?? null;
   const designDoc = docOf("Design");
   const framesOld = !frames.length && !!designDoc && designDoc.updatedAt < FRAMES_SINCE;
@@ -503,16 +530,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
     const seen = stop === "buzon" || stop === "lista" || !delivered || mine.some((e) => e.type === VISTO);
     const last = mine.findLast((e) => e.type === RESPUESTA);
     const lp = (last?.payload ?? {}) as Record<string, unknown>;
-    const answer: IdeaAnswer | null =
-      last && lp.verdict !== "deshacer"
-        ? {
-            verdict: lp.verdict as IdeaAnswer["verdict"],
-            text: typeof lp.text === "string" ? lp.text : null,
-            option: typeof lp.option === "number" ? lp.option : null,
-            notes: Array.isArray(lp.notes) ? (lp.notes as IdeaNote[]) : [],
-            at: last.at.toISOString(),
-          }
-        : null;
+    const answer: IdeaAnswer | null = last && lp.verdict !== "deshacer" ? answerOf(lp, last.at) : null;
     stops.push({
       stop,
       state: i < here ? "done" : i === here ? "here" : "todo",
@@ -564,6 +582,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
     plan: pData ? { steps: pData.steps, risks: pData.risks, size: pData.size } : null,
     decisions: decisionStates(stageData.stages.idea?.decisions ?? [], stageData.picks).map(decisionView),
     frames,
+    rounds,
     frames_old: framesOld,
     frames_asked: framesAsked,
     unseen: stops.filter((s) => s.delivered && !s.seen && s.stop !== "buzon").length,
@@ -622,6 +641,7 @@ async function initiativeAlone(db: Db, slug: string, t: Task, withBuilt: boolean
     decisions: [],
     plan_steps: [],
     frames: [],
+    rounds: [],
     unseen: 0,
     quiet_since: null,
     queued: null,
@@ -637,6 +657,34 @@ async function initiativeAlone(db: Db, slug: string, t: Task, withBuilt: boolean
 }
 
 // PLA-I74-1: when each of the idea's stops was reached, for the run report's time per stop.
+// An answer event's payload as the screen reads it.
+const answerOf = (lp: Record<string, unknown>, at: Date): IdeaAnswer => ({
+  verdict: lp.verdict as IdeaAnswer["verdict"],
+  text: typeof lp.text === "string" ? lp.text : null,
+  option: typeof lp.option === "number" ? lp.option : null,
+  group: typeof lp.group === "string" ? lp.group : null,
+  notes: Array.isArray(lp.notes) ? (lp.notes as IdeaNote[]) : [],
+  at: at.toISOString(),
+});
+
+/** PLA-I119-1: the rounds of Artist's frames, each with the owner's Diseño answer that asked for the next one: the last
+ *  «cambios» or «opcion» answer between the round's arrival and the next round's. */
+export function roundsOf(all: FrameView[], arrived: Map<number, Date>, answers: { payload: unknown; at: Date }[]): DesignRound[] {
+  const nums = [...new Set(all.map((f) => f.ronda))].sort((a, b) => a - b);
+  return nums.map((ronda, i) => {
+    const from = arrived.get(ronda) ?? null;
+    const to = arrived.get(nums[i + 1]!) ?? null;
+    const last = answers.filter((e) => (!from || e.at >= from) && (!to || e.at < to)).at(-1);
+    const lp = (last?.payload ?? {}) as Record<string, unknown>;
+    return {
+      ronda,
+      at: from ? from.toISOString() : null,
+      frames: all.filter((f) => f.ronda === ronda),
+      answer: last && (lp.verdict === "cambios" || lp.verdict === "opcion") ? answerOf(lp, last.at) : null,
+    };
+  });
+}
+
 const marksOf = (stops: IdeaStop[]): ReportMarks => Object.fromEntries(stops.filter((s) => s.stop !== "lista" && s.delivered && s.at).map((s) => [s.stop, new Date(s.at!)]));
 
 const decisionView = (s: DecisionState, i: number): IdeaDecisionView => ({ n: i + 1, question: s.question, options: s.options, recommended: s.recommended + 1, why: s.why, state: s.state, chosen: s.chosen + 1, at: s.at ? s.at.toISOString() : null });
@@ -663,18 +711,30 @@ export async function ideaVisto(db: Db, slug: string, key: string, stop: string)
   return { key, stop };
 }
 
-type AnswerInput = { stop: string; verdict: IdeaVerdict; text?: string; option?: number; notes?: IdeaNote[] };
+// PLA-I119-1: group, the design option he picks (Diseño «opcion»).
+type AnswerInput = { stop: string; verdict: IdeaVerdict; text?: string; option?: number; group?: string; notes?: IdeaNote[] };
 
 // The note the stage owner reads: his words, the option, each pinned note with its frame and spot.
-export function answerNote(stop: string, input: AnswerInput, frames: { frame: string; name: string }[]): string {
+// PLA-I119-1: on Diseño, the option he picked (and the one Artist recommended), each note's option, and what the next
+// round is: only the picked option, with an answer to each note.
+export function answerNote(stop: string, input: AnswerInput, frames: { frame: string; name: string; group?: string | null }[], design: { recommended?: string; options?: { group: string }[] } | null = null): string {
   const w = iw();
-  const head = { cambios: () => w.headChanges(w.stop[stop] ?? stop), opcion: () => w.headOption(input.option), corregir: () => w.headCorrect() }[input.verdict as "cambios" | "opcion" | "corregir"]();
+  const designPick = stop === "diseno" && input.verdict === "opcion" && input.group;
+  const head = designPick
+    ? w.headDesignOption(input.group!, design?.recommended ?? null)
+    : { cambios: () => w.headChanges(w.stop[stop] ?? stop), opcion: () => w.headOption(input.option), corregir: () => w.headCorrect() }[input.verdict as "cambios" | "opcion" | "corregir"]();
   const lines = [head];
   if (input.text?.trim()) lines.push(w.words(input.text.trim()));
+  // A frame's group names an option only when the design delivered options (older groups are sections: Tema, Panel).
+  const options = new Set((design?.options ?? []).map((o) => o.group.toUpperCase()));
   (input.notes ?? []).forEach((n, i) => {
     const f = frames.find((x) => x.frame === n.frame);
-    lines.push(w.pin(i + 1, n.frame, f ? f.name : null, Math.round(n.x), Math.round(n.y), n.text.trim()));
+    const g = f?.group?.trim().toUpperCase();
+    const name = f ? (g && options.has(g) ? `${f.name}, ${w.pinGroup(g)}` : f.name) : null;
+    lines.push(w.pin(i + 1, n.frame, name, Math.round(n.x), Math.round(n.y), n.text.trim()));
   });
+  if (designPick) lines.push(w.nextRoundOnly(input.group!));
+  if (stop === "diseno" && (input.notes ?? []).length) lines.push(w.answerEach);
   lines.push(w.redo);
   return lines.join("\n").slice(0, 3800);
 }
@@ -692,7 +752,10 @@ export async function ideaRespuesta(db: Db, slug: string, key: string, input: An
   const s = detail.stops.find((x) => x.stop === stop)!;
   if (!s.delivered) return { error: "NOTHING_TO_ANSWER", status: 409, hint: iw().nothingYet };
   const v = input.verdict;
-  if (v === "opcion" && (stop !== "investigacion" || !detail.research.options.some((o) => o.n === input.option))) return { error: "INVALID_OPTION", status: 400, hint: iw().noOption };
+  const group = input.group?.trim().toUpperCase() || null;
+  if (v === "opcion" && stop === "diseno") {
+    if (!group || !detail.frames.some((f) => f.group?.trim().toUpperCase() === group)) return { error: "INVALID_OPTION", status: 400, hint: iw().noDesignOption };
+  } else if (v === "opcion" && (stop !== "investigacion" || !detail.research.options.some((o) => o.n === input.option))) return { error: "INVALID_OPTION", status: 400, hint: iw().noOption };
   if (v === "corregir" && stop !== "entendido") return { error: "INVALID_VERDICT", status: 400, hint: iw().correctPo };
   if ((v === "cambios" || v === "corregir" || v === "opcion") && !input.text?.trim() && !(input.notes ?? []).some((n) => n.text.trim()) && v !== "opcion")
     return { error: "EMPTY_ANSWER", status: 400, hint: iw().emptyAnswer };
@@ -700,12 +763,14 @@ export async function ideaRespuesta(db: Db, slug: string, key: string, input: An
   const notes = (input.notes ?? []).filter((n) => n.text.trim()).map((n) => ({ frame: n.frame, x: Math.max(0, Math.min(100, n.x)), y: Math.max(0, Math.min(100, n.y)), text: n.text.trim().slice(0, 600) }));
   const p = await findProject(db, slug);
   const ref = { id: t.id, key: t.key };
-  const payload = { stop, verdict: v, ...(input.text?.trim() ? { text: input.text.trim().slice(0, 1000) } : {}), ...(v === "opcion" ? { option: input.option } : {}), ...(notes.length ? { notes } : {}) };
+  const pick = v === "opcion" ? (stop === "diseno" ? { group } : { option: input.option }) : {};
+  const payload = { stop, verdict: v, ...(input.text?.trim() ? { text: input.text.trim().slice(0, 1000) } : {}), ...pick, ...(notes.length ? { notes } : {}) };
   if (v === "ok" || v === "deshacer") {
     await writeTx(db, p, { ...webCtx, tool: "company.idea" }, async (_tx, emit) => emit(RESPUESTA, ref, payload));
     return { key, stage: t.stage, wake: "none" };
   }
-  const text = answerNote(stop, { ...input, notes }, detail.frames);
+  const design = stop === "diseno" ? ((detail.stops.find((x) => x.stop === "diseno")?.data as { recommended?: string; options?: { group: string }[] } | null) ?? null) : null;
+  const text = answerNote(stop, { ...input, ...(group ? { group } : {}), notes }, detail.frames, design);
   return writeTx(db, p, { ...webCtx, tool: "company.idea" }, async (tx, emit) => {
     await emit(RESPUESTA, ref, payload);
     await emit("note", ref, { text, kind: "answer" });

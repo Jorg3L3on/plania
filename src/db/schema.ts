@@ -1552,7 +1552,8 @@ export const taskImages = pgTable(
 export type TaskImage = typeof taskImages.$inferSelect;
 
 // PLA-I61-2 (La idea abierta): Artist's frames on an idea, in order, with what each does and why. Migration 0059.
-// Same local store as the request pictures (src/pedidos/frames.ts); attach_frames replaces the whole set.
+// Same local store as the request pictures (src/pedidos/frames.ts). PLA-I119-1 (migration 0110): frames are kept per
+// round (ronda); attach_frames replaces the latest round, or starts a new one after the owner's answer.
 export const ideaFrames = pgTable(
   "idea_frames",
   {
@@ -1569,6 +1570,7 @@ export const ideaFrames = pgTable(
     hace: text("hace"),
     porque: text("porque"),
     position: integer("position").notNull(),
+    ronda: integer("ronda").notNull().default(1),
     file: text("file").notNull(),
     mime: text("mime").$type<ImageMime>().notNull(),
     bytes: integer("bytes").notNull(),
@@ -1578,7 +1580,7 @@ export const ideaFrames = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("idea_frames_task_frame_unique").on(t.taskId, t.frameId),
+    uniqueIndex("idea_frames_task_ronda_frame_unique").on(t.taskId, t.ronda, t.frameId),
     index("idea_frames_task_idx").on(t.taskId, t.position),
     check("idea_frames_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp')`),
     check("idea_frames_bytes_check", sql`${t.bytes} > 0 and ${t.bytes} <= 5242880`),
