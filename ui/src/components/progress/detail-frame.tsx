@@ -1,5 +1,6 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { IconBack } from "@/components/bp-night";
 import { words } from "@/lib/i18n";
 import { PROGRESS_WORDS } from "@/lib/progress-words";
 
@@ -17,7 +18,8 @@ export const useProgressScroll = () => {
   }, [location.key, location.pathname]);
 };
 
-export const DetailBack = ({ title, hint }: { title: string; hint: string }) => {
+/** «Volver» (or another word) over a detail: back in history when there is one, else to Progreso. Night look. */
+export const DetailBack = ({ label, side }: { label?: string; side?: ReactNode }) => {
   const w = words(PROGRESS_WORDS);
   const navigate = useNavigate();
   const handleBack = () => {
@@ -26,19 +28,17 @@ export const DetailBack = ({ title, hint }: { title: string; hint: string }) => 
     else navigate("/progreso");
   };
   return (
-    <div className="mb-4 flex items-center gap-3">
-      <button
-        type="button"
-        aria-label={w.back}
-        onClick={handleBack}
-        className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-lg"
-      >
-        ‹
+    <div className="bp-back-row">
+      <button type="button" onClick={handleBack} className="bp-back">
+        <IconBack />
+        {label ?? w.back}
       </button>
-      <div className="min-w-0">
-        <h1 className="truncate font-display text-2xl font-black tracking-tight">{title}</h1>
-        <p className="text-[12px] font-semibold text-[#a1a1aa]">{hint}</p>
-      </div>
+      {side ? (
+        <>
+          <span className="bp-grow" />
+          {side}
+        </>
+      ) : null}
     </div>
   );
 };
