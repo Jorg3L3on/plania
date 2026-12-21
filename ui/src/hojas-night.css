@@ -240,9 +240,15 @@ body:not(:has(.ad-page.aj)) .cor-hoja.hn .aj-btn.red:not(:disabled):hover { back
 
 /* ---- the phone: the sheet rises from the foot (board MovilHoja) */
 @media (max-width: 639px) {
-  /* The app's tab bar (56 px and its line) stays under it, as for the steps' sheet. */
+  /* Without the outer shell (no floating tabs), the old flush tab bar (56 px and its line) stays under the sheet. */
   .cor-hoja-back:has(> .cor-hoja.hn) { place-items: end stretch; padding: 0 0 calc(57px + env(safe-area-inset-bottom)); overflow: hidden; }
   .cor-hoja.hn, .cor-hoja.hn.mid, .cor-hoja.hn.wide { width: 100%; max-height: calc(100svh - 57px - 24px - env(safe-area-inset-bottom)); overflow-y: auto; gap: 12px; padding: 12px 16px 18px; border-bottom: 0; border-radius: 28px 28px 0 0; }
+  /* With the outer shell, its floating tabs (barra-inicio.css .bi-tabs: 12 px up, 64 px tall, 76 px taken) and its
+     sticky 53 px header paint above any sheet, since .cor isolates its layers (corriente.css .cor). So the sheet runs
+     to the screen's foot, as on the board, keeps the tabs' 76 px as inner padding (its last button sits 18 px clear
+     of them), and stops 11 px under the header, so a tall sheet keeps its grab bar and label in sight. */
+  body:has(.bi-tabs) .cor-hoja-back:has(> .cor-hoja.hn) { padding-bottom: 0; }
+  body:has(.bi-tabs) :is(.cor-hoja.hn, .cor-hoja.hn.mid, .cor-hoja.hn.wide) { max-height: calc(100svh - 64px - env(safe-area-inset-top)); padding-bottom: calc(18px + 76px + env(safe-area-inset-bottom)); scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .hn-grab { display: block; align-self: center; flex: none; width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); }
   .hn-x { display: none; }
   .cor-hoja.hn .hn-rows > div { flex-direction: column; gap: 2px; padding: 8px 0; }
@@ -257,7 +263,10 @@ body:not(:has(.ad-page.aj)) .cor-hoja.hn .aj-btn.red:not(:disabled):hover { back
   .cor-hoja.hn .hn-where { flex-wrap: wrap; }
   .cor-hoja.hn .hn-where > button { flex: 1 1 calc(50% - 4px); }
   .cor-hoja.hn .cor-hoja-carpeta { flex-direction: column; align-items: stretch; }
-  .cor-hoja.hn .hn-aviso { flex-wrap: wrap; }
+  /* the note takes the row; a link it carries drops under it, in line with the text, instead of squeezing it */
+  .cor-hoja.hn .hn-aviso { flex-wrap: wrap; row-gap: 2px; }
+  .cor-hoja.hn .hn-aviso:has(> .hn-link) > .hn-aviso-t { flex-basis: calc(100% - 28px); }
+  .cor-hoja.hn .hn-aviso > .hn-link { margin-left: 28px; }
   .cor-hoja.hn :is(.cor-btn.small, .hn-link, .hn-tick, .cor-listo-tabs .cor-opt) { min-height: 44px; }
   .cor-hoja.hn .hn-reel > figure { width: calc(50% - 4px); }
   .cor-hoja.hn .hn-reel > figure > :first-child { width: 100%; }
@@ -287,6 +296,67 @@ body:not(:has(.ad-page.aj)) .cor-hoja.hn .aj-btn.red:not(:disabled):hover { back
 .cor-empty[data-not-yet] > .cor-btn:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 2px; }
 @media (max-width: 639px) {
   .cor-empty[data-not-yet] > .cor-btn { min-height: 44px; height: 44px; }
+}
+
+/* ---- the page around the not-yet notice (board AvisoNoTodavia): the night ground, the strip and the project bar,
+   the same rules the Equipo page gives its own (pagina-nueva.css, under .nv-page), scoped here. */
+.cor:has(.cor-empty[data-not-yet]) {
+  --cor-bg: #0b1222; --cor-surface: rgba(255, 255, 255, 0.045); --cor-raised: rgba(255, 255, 255, 0.07);
+  --cor-line: rgba(255, 255, 255, 0.1); --cor-line-strong: rgba(255, 255, 255, 0.16);
+  --cor-text: #f4f7fc; --cor-body: #c6cfdf; --cor-muted: #8b97ad;
+  --cor-violet: #8fd0ff; --cor-violet-2: #8fd0ff; --cor-violet-3: #a9dcff; --cor-violet-4: #cfeaff;
+  --cor-amber: #ffc46b; --cor-green: #7fe0a8; --cor-red: #ff9a9a;
+  background:
+    radial-gradient(1000px 700px at 50% 35%, #22355c 0%, rgba(34, 53, 92, 0) 72%),
+    radial-gradient(800px 600px at 100% 100%, #1a2a4a 0%, rgba(26, 42, 74, 0) 70%),
+    radial-gradient(700px 500px at 0% 0%, #141f38 0%, rgba(20, 31, 56, 0) 70%),
+    #0b1222;
+}
+.cor:has(.cor-empty[data-not-yet]) ::selection { background: rgba(143, 208, 255, 0.3); }
+.cor:has(.cor-empty[data-not-yet]) :is(a, button, input, textarea, select, summary, [tabindex]):focus-visible { outline-color: #8fd0ff; }
+.cor:has(.cor-empty[data-not-yet]) > .cor-aura { display: none; }
+.cor:has(.cor-empty[data-not-yet]) .cor-strip { gap: 14px; height: 44px; padding: 8px 40px 0; border-bottom: 0; }
+.cor:has(.cor-empty[data-not-yet]) .cor-strip > .cor-strip-back { min-height: 32px; gap: 4px; padding: 0; font-size: 13px; font-weight: 500; color: #a9b4c8; }
+.cor:has(.cor-empty[data-not-yet]) .cor-strip-back:hover { color: #f4f7fc; }
+.cor:has(.cor-empty[data-not-yet]) .cor-chips { gap: 8px; align-items: center; }
+.cor:has(.cor-empty[data-not-yet]) .cor-chips > .cor-chip { flex: 0 1 auto; }
+.cor:has(.cor-empty[data-not-yet]) .cor-chip { flex-direction: row; align-items: center; gap: 10px; min-height: 32px; height: 32px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); }
+.cor:has(.cor-empty[data-not-yet]) .cor-chip:hover { background: rgba(255, 255, 255, 0.08); }
+.cor:has(.cor-empty[data-not-yet]) .cor-chip[aria-current="page"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); }
+.cor:has(.cor-empty[data-not-yet]) .cor-chip-name { gap: 10px; font-size: 13px; font-weight: 500; color: #c6cfdf; }
+.cor:has(.cor-empty[data-not-yet]) .cor-chip[aria-current="page"] .cor-chip-name { color: #fff; }
+.cor:has(.cor-empty[data-not-yet]) .cor-chip .cor-logo.sm { width: 20px; height: 20px; }
+.cor:has(.cor-empty[data-not-yet]) .cor-mini { display: inline-flex; flex: none; gap: 2px; width: auto; height: 10px; }
+.cor:has(.cor-empty[data-not-yet]) .cor-mini::before, .cor:has(.cor-empty[data-not-yet]) .cor-mini::after { display: none; }
+.cor:has(.cor-empty[data-not-yet]) .cor-mini .t { width: 4px; height: 10px; border: 0; border-radius: 2px; transform: none; box-shadow: none; background: rgba(255, 255, 255, 0.12); }
+.cor:has(.cor-empty[data-not-yet]) .cor-mini .t.on { background: rgba(255, 255, 255, 0.4); }
+.cor:has(.cor-empty[data-not-yet]) .cor-mini .t.ag { background: #fff; }
+.cor:has(.cor-empty[data-not-yet]) .cor-mini .t.yo { background: #ffc46b; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar { gap: 0 22px; height: 60px; padding: 0 40px; border-bottom: 0; }
+.cor:has(.cor-empty[data-not-yet]) .cor-switch-btn { gap: 10px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: #f4f7fc; }
+.cor:has(.cor-empty[data-not-yet]) .cor-switch-btn:hover, .cor:has(.cor-empty[data-not-yet]) .cor-switch-logo:hover { background: rgba(255, 255, 255, 0.05); }
+.cor:has(.cor-empty[data-not-yet]) .cor-switch-logo .cor-logo.md { width: 28px; height: 28px; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-doors { gap: 2px; margin-left: 0; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-door { min-height: 36px; height: 36px; margin: 0; padding: 0 14px; gap: 8px; border: 1px solid transparent; border-radius: 999px; font-size: 13px; font-weight: 500; color: #a9b4c8; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-door:hover { color: #f4f7fc; background: rgba(255, 255, 255, 0.05); }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-door[aria-current="page"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+.cor:has(.cor-empty[data-not-yet]) .cor-door .n { font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.06em; color: #8b97ad; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar-end { gap: 14px; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar-state { gap: 8px; font-family: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #dfe6f2; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar-state i { background: #7fe0a8; box-shadow: none; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar-state.off { color: #a9b4c8; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar-state.off i { background: #8b97ad; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-btn.secondary { min-height: 32px; height: 32px; padding: 0 14px; border-radius: 999px; border-color: rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: #dfe6f2; font-size: 13px; font-weight: 500; }
+.cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-btn.secondary:not(:disabled):hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+@media (max-width: 1360px) { .cor:has(.cor-empty[data-not-yet]) .cor-topbar { gap: 0 16px; } }
+@media (min-width: 900px) and (max-width: 1023px) { .cor:has(.cor-empty[data-not-yet]) .cor-topbar { padding: 0 20px; } .cor:has(.cor-empty[data-not-yet]) .cor-strip { padding: 8px 20px 0; } }
+@media (max-width: 899px) {
+  .cor:has(.cor-empty[data-not-yet]) .cor-topbar { height: auto; padding: 0 14px; gap: 0 10px; }
+  .cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-door { min-height: 44px; height: 36px; }
+}
+@media (max-width: 639px) {
+  .cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-strip-back { min-height: 44px; min-width: 32px; color: #a9b4c8; }
+  .cor:has(.cor-empty[data-not-yet]) .cor-topbar .cor-door { min-height: 44px; }
 }
 
 /* ---- the toasts (board AvisoToasts), a fallback like the banner's: every page that draws its own toasts (Panel, Todo,
@@ -328,4 +398,8 @@ body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-f
 /* the row sits at the foot's middle, as on the board */
 @media (min-width: 640px) {
   body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toaster]:not(:has(.bi-toast, .bp-toast)) { --width: min(640px, calc(100vw - 340px)); left: 50% !important; right: auto !important; translate: -50% 0; }
+}
+/* On a phone the fallback toasts rise above the outer bar's floating tabs (76 px taken), as the steps' pages lift theirs. */
+@media (max-width: 639px) {
+  body:has(.bi-tabs):not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .mqn, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toaster]:not(:has(.bi-toast, .bp-toast)) { bottom: calc(76px + 12px + env(safe-area-inset-bottom, 0px)) !important; }
 }
