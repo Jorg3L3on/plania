@@ -1,4 +1,4 @@
-// PLA-I63: the Morning brief as a Compañía place (/ceo?v=brief), drawn in La corriente's look (PLA-IDEA26, sketch 2).
+// PLA-I63: the Morning brief (PLA-I123-3: on its own page, /brief; it was a tab of Proyectos), drawn in La corriente's look (PLA-IDEA26, sketch 2).
 // The data, the passes and the API are the brief's own (lib/brief.ts, /api/brief/*); only the drawing is new.
 // I63-1: the address, the page, the date line and headline, its tools (Generar ahora with the three passes, Días
 // anteriores, Ajustes) and the states with no brief on screen. I63-2: the delta (brief-delta.tsx), the light in hand,
@@ -19,6 +19,7 @@ import { linkTo } from "@/lib/corriente";
 import { BriefCard, EmptyHand, stampOf, type CardKeys } from "./brief-card";
 import { Avisos } from "./brief-avisos";
 import { BriefDelta, BriefPhone, useStage } from "./brief-delta";
+import { CnIcon, type CnIconName } from "./cn-icons";
 import { Btn } from "./parts";
 import { corLabels } from "@/lib/brief-i18n";
 import { words } from "@/lib/i18n";
@@ -26,10 +27,22 @@ import { BRIEF_PAGE_WORDS } from "@/lib/brief-words";
 
 export type BriefEmptyKind = "loading" | "empty" | "off" | "failed";
 
-// ---- the tools: Generar ahora (three passes), Días anteriores, Ajustes
+// ---- the tools: Generar ahora (three passes), Días anteriores, Avisos, Ajustes
+
+/** PLA-I123-3: a tool is its icon, 44 px; its name is the button's label and, on hover or keyboard focus, its tooltip. */
+const ToolButton = ({ label, icon, count = 0, primary, ...rest }: { label: string; icon: CnIconName; /** What is new behind it, on its corner (the label says it too). */ count?: number; primary?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+  <Btn kind={primary ? "primary" : "secondary"} className="cor-bf-tool" aria-label={label} data-tip={label} {...rest}>
+    <CnIcon name={icon} size={18} />
+    {count > 0 && (
+      <b className="cor-bf-tool-n" aria-hidden>
+        {count > 99 ? "99+" : count}
+      </b>
+    )}
+  </Btn>
+);
 
 /** A button with a small menu under it; Esc and a click outside close it. */
-function MenuButton({ label, open, onOpen, disabled, primary, data, dialog, children }: { label: string; open: boolean; onOpen: (open: boolean) => void; disabled?: boolean; primary?: boolean; data: string; /** What opens is read, not chosen from: its name. */ dialog?: string; children: ReactNode }) {
+function MenuButton({ label, icon, count, open, onOpen, disabled, primary, data, dialog, children }: { label: string; icon: CnIconName; count?: number; open: boolean; onOpen: (open: boolean) => void; disabled?: boolean; primary?: boolean; data: string; /** What opens is read, not chosen from: its name. */ dialog?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -51,9 +64,7 @@ function MenuButton({ label, open, onOpen, disabled, primary, data, dialog, chil
   }, [open, onOpen]);
   return (
     <div className="cor-menu" ref={ref}>
-      <Btn kind={primary ? "primary" : "secondary"} small disabled={disabled} aria-haspopup={dialog ? "dialog" : "menu"} aria-expanded={open} onClick={() => onOpen(!open)} data-brief={data}>
-        {label}
-      </Btn>
+      <ToolButton label={label} icon={icon} count={count} primary={primary} disabled={disabled} aria-haspopup={dialog ? "dialog" : "menu"} aria-expanded={open} onClick={() => onOpen(!open)} data-brief={data} />
       {open && !disabled && (
         <div className="cor-menu-list down right cor-bf-menu" role={dialog ? "dialog" : "menu"} aria-label={dialog} data-brief={`${data}-menu`}>
           {children}
@@ -95,10 +106,11 @@ export function BriefTools(p: ToolsProps) {
     <div className="cor-bf-tools" data-brief="tools">
       {p.date && (
         <Btn kind="secondary" small onClick={() => p.onDate(null)} data-brief="back-today">
+          <CnIcon name="back" size={15} />
           {w.backToday}
         </Btn>
       )}
-      <MenuButton label={p.genLabel} open={menu === "gen"} onOpen={(o) => setMenu(o ? "gen" : null)} disabled={!p.canGenerate || !!p.date} primary={p.genPrimary} data="generate">
+      <MenuButton label={p.genLabel} icon="refresh" open={menu === "gen"} onOpen={(o) => setMenu(o ? "gen" : null)} disabled={!p.canGenerate || !!p.date} primary={p.genPrimary} data="generate">
         <p className="cor-bf-menu-h">{c.genMenu}</p>
         {passes.map(([k, [label, time], ps]) => (
           <button
@@ -117,7 +129,7 @@ export function BriefTools(p: ToolsProps) {
           </button>
         ))}
       </MenuButton>
-      <MenuButton label={w.days} open={menu === "dias"} onOpen={(o) => setMenu(o ? "dias" : null)} data="days">
+      <MenuButton label={w.days} icon="clock" open={menu === "dias"} onOpen={(o) => setMenu(o ? "dias" : null)} data="days">
         <p className="cor-bf-menu-h">{w.daysMenu}</p>
         {p.date && (
           <button type="button" role="menuitem" className="cor-bf-mi" onClick={() => (setMenu(null), p.onDate(null))} data-dia="hoy">
@@ -137,14 +149,12 @@ export function BriefTools(p: ToolsProps) {
         })}
       </MenuButton>
       {p.avisos && (
-        <MenuButton label={p.avisos.unread > 0 ? w.avisosNew(p.avisos.unread) : w.avisos} open={menu === "avisos"} onOpen={(o) => setMenu(o ? "avisos" : null)} data="avisos" dialog={w.avisosMenu}>
+        <MenuButton label={p.avisos.unread > 0 ? w.avisosNew(p.avisos.unread) : w.avisos} icon="bell" count={p.avisos.unread} open={menu === "avisos"} onOpen={(o) => setMenu(o ? "avisos" : null)} data="avisos" dialog={w.avisosMenu}>
           <p className="cor-bf-menu-h">{w.avisosMenu}</p>
           {p.avisos.body}
         </MenuButton>
       )}
-      <Btn kind="quiet" small onClick={p.onSettings} title={w.settings} data-brief="settings">
-        {w.settings}
-      </Btn>
+      <ToolButton label={w.settings} icon="gear" onClick={p.onSettings} data-brief="settings" />
     </div>
   );
 }
@@ -292,7 +302,7 @@ export function useNarrow(): boolean {
 
 // ---- the container: the brief's hooks, as the old /brief page used them
 
-/** PLA-I63-5: the Brief tab's count: open blockers and «te toca» in today's brief (the same reads as the page). */
+/** PLA-I63-5: the brief's count, read by the app bar and Inicio (@public): open blockers and «te toca» in today's brief (the same reads as the page). */
 export function useBriefToca(): number {
   const latest = useBriefLatest();
   const settings = useBriefSettings();
@@ -338,7 +348,8 @@ export function BriefPlace({ now, timeZone, asistente = null }: { now: number; t
     const q = new URLSearchParams(location.search);
     if (d) q.set("dia", d);
     else q.delete("dia");
-    navigate(`${location.pathname}?${q.toString()}`, { replace: true });
+    const s = q.toString();
+    navigate(`${location.pathname}${s ? `?${s}` : ""}`, { replace: true });
   };
   const generate = (passes?: BriefPass[]) =>
     run.mutate(passes, {

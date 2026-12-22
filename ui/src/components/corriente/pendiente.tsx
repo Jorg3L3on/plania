@@ -671,22 +671,6 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   );
 };
 
-/** One line for a card that waits behind the first: what it is, where, and Abrir. */
-export const PendienteRow = ({ d, p, onOpen }: { d: Decision; p: OrgProject | null; onOpen: () => void }) => (
-  <div className="cor-pend-row" data-pendiente-row={d.id}>
-    <You small />
-    {p && <Logo slug={p.slug} title={p.title} size="sm" />}
-    <div className="cor-pend-text">
-      <span className="cor-pend-title cor-ellipsis">{d.title}</span>
-      <span className="cor-cap">{[p?.title, kindWord(d)].filter(Boolean).join(" · ")}</span>
-    </div>
-    {d.hold && <span className="cor-hold">{d.hold}</span>}
-    <Btn kind="secondary" onClick={onOpen} data-control="abrir">
-      {words(PENDIENTE_WORDS).open}
-    </Btn>
-  </div>
-);
-
 /** PLA-I108-6: «Lo que asumí» on the owner's one card: each open decision the product owner (or the plan) closed for
  *  him, the question and the answer taken. Shown only when something was assumed for him or the product owner approved
  *  steps; folded behind a click past three, so the card stays one screen. */

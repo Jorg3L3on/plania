@@ -1,6 +1,6 @@
-// PLA-I112-1: Pedir floats in a project. The bar at the foot of Panel and Todo is gone; a button at the bottom right
-// opens a panel with the Pedir form for the open project (no picker, tabs Nuevo / Lo pedido), so nothing leaves the
-// project. Server-rendered with fake data; opening, focus, pictures and sending are checked in a browser.
+// PLA-I112-1: Pedir's panel in a project, with the form for the open project (no picker, tabs Nuevo / Lo pedido).
+// PLA-I123-1: it has no button of its own; the Mapa opens it, and the shell's floating button is the one Pedir.
+// Server-rendered with fake data; opening, focus, pictures and sending are checked in a browser.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -29,23 +29,21 @@ const props = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-test("I112-1 #1: the project's tabs have no Pedir bar at the foot; the floating Pedir is mounted once per project", () => {
+test("I112-1 #1: the project's tabs have no Pedir bar at the foot; the panel is mounted once per project", () => {
   assert.doesNotMatch(pageSrc, /bottom=\{\(cosas\) => \(\s*<PedirBar/, "no bar at the foot of Panel or Todo");
   const at = pageSrc.indexOf("<PedirFlota");
   assert.ok(at > pageSrc.indexOf('className="cor-pbody"'), "beside the project's body, for every tab");
   assert.match(pageSrc.slice(at, at + 200), /key=\{project\.slug\}/, "a new project starts a new draft");
 });
 
-test("I112-1 #2: closed, it is one button with the project's name; the form waits hidden, not as a dialog", () => {
+test("I112-1 #2: closed, it draws no button; the form waits hidden, not as a dialog", () => {
   const out = html(h(flota.PedirFlota, props()));
-  assert.match(out, /<button type="button" class="cor-flota" aria-label="Pedir a Filmia"[^>]*>.*Pedir<\/span><kbd class="cor-flota-key" aria-hidden="true">\/<\/kbd><\/button>/);
+  assert.ok(!/class="cor-flota( quiet)?"/.test(out), "no button of its own");
   assert.match(out, /<div class="cor-portal cor-flota-back" hidden=""/);
   assert.ok(!out.includes('role="dialog"'), "a closed panel is no dialog (other keys check for one)");
   assert.match(out, /data-pedir-panel="true"/);
   assert.ok(!out.includes('id="pedir-para"'), "no project picker");
   assert.ok(!out.includes(`class="cor-pedir-h"`), "no page heading");
-  // One white button per screen: dark while something in the project waits on the owner.
-  assert.match(html(h(flota.PedirFlota, props({ primary: false }))), /class="cor-flota quiet"/);
 });
 
 test("I112-1 #3: the panel's form: tabs, the three modes first, pictures, what happens next and Pedir", () => {
@@ -68,10 +66,7 @@ test("I112-1 #3: the panel's form: tabs, the three modes first, pictures, what h
   assert.ok(!page.includes("data-pedir-panel"));
 });
 
-test("I112-1 #4: the button sits bottom right, round above the tab bar on a phone; Pedir stays at the panel's foot", () => {
-  assert.match(css, /\.cor-flota \{ position: fixed; right: 24px; bottom: 24px;/);
+test("I112-1 #4: Pedir stays at the panel's foot", () => {
   assert.match(css, /\.cor-flota-back\[hidden\] \{ display: none; \}/);
-  // PLA-369: above the tab bar as drawn (--bi-nav: 76px under the floating tabs, 57px for the old flush bar).
-  assert.match(css, /\.cor-flota \{ right: 16px; bottom: calc\(var\(--bi-nav, 57px\) \+ 16px \+ env\(safe-area-inset-bottom\)\); width: 56px; height: 56px;/);
   assert.match(css, /\.cor-pedirpage\.panel \.cor-pedir-form > \.cor-acts \{ position: sticky; bottom: 0;/);
 });

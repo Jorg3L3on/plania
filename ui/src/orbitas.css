@@ -175,7 +175,6 @@
 /* .fh brings the new pages' variables; the page's own background (panel-nuevo.css) shows through */
 .ob-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ob-panel.fh { background: none; }
-.ob-panel .cor-pedir { padding: 10px 40px 12px; }
 .ob-main { position: relative; flex: 1; min-height: 0; display: flex; padding: 8px 36px 20px; }
 .ob-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 .ob-box { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; border-radius: var(--fh-r-deck); touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -359,14 +358,11 @@
 .ob-box.sheet.open .ob-zoom { opacity: 0; pointer-events: none; }
 /* Panel redesign (Vacio, phone): the empty sentence sits above the floating Pedir button, wrapped and centred */
 .ob-box.sheet .ob-empty-hint { left: 20px; right: 20px; bottom: 64px; text-wrap: balance; }
-/* while the sheet is up, the floating Pedir button would cover its foot ("Abrir ficha"); it steps aside, as in the phone artboard */
-.cor-project:has(.ob-box.sheet.open) > .cor-flota { visibility: hidden; }
 .ob-box.sheet .ob-tools { max-width: calc(100% - 150px); }
 .ob-box.sheet .ob-howto { width: min(320px, calc(100vw - 40px)); }
 .ob-box.sheet .ob-status { width: auto; max-width: calc(100vw - 180px); font-size: 12px; }
 @media (max-width: 639px) {
   .ob-main { padding: 8px 8px 4px; }
-  .ob-panel .cor-pedir { padding: 8px 10px 10px; }
   /* 44 px targets on a phone */
   .ob-tool { height: 44px; padding: 0 14px; }
   .ob-pill { height: 44px; padding-left: 14px; }

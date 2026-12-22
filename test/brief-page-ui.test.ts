@@ -13,7 +13,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const lib = await load("lib/brief.ts");
 const labels = await load("lib/brief-i18n.ts");
-const parts = await load("components/compania/parts.tsx");
 
 const h = React.createElement;
 const html = (el: React.ReactElement) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, el)));
@@ -55,11 +54,4 @@ test("labels: en and es tables have the same keys", () => {
 test("runMinutes is at least 1", () => {
   assert.equal(lib.runMinutes(new Date(1000).toISOString(), 1000), 1);
   assert.equal(lib.runMinutes(new Date(0).toISOString(), 10 * 60_000), 10);
-});
-
-test("PLA-I42-5: the brief's title says today or the last one (PLA-I98-4: the old CEO screen's Brief card is gone)", () => {
-  const tz = "America/Mexico_City";
-  const now = Date.parse("2026-11-13T20:00:00Z");
-  assert.equal(parts.briefTitle("2026-11-13T13:04:12Z", now, tz), "Brief de hoy");
-  assert.equal(parts.briefTitle("2026-11-12T13:04:12Z", now, tz), "Último brief");
 });
