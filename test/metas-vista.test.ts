@@ -64,6 +64,14 @@ test("Subir / Bajar only past a neighbour of the same level, the same source of 
   assert.equal(puedeMover(vender.children, "pasarela", "up"), false, "normal never passes urgent");
 });
 
+test("Subir / Bajar passes a closed goal in between, as the server does (moveGoal)", () => {
+  const conCerrada = [meta("a"), meta("b", { status: "dropped" }), meta("c")];
+  assert.equal(puedeMover(conCerrada, "a", "down"), true);
+  assert.equal(puedeMover(conCerrada, "c", "up"), true);
+  assert.equal(puedeMover(conCerrada, "a", "up"), false, "first");
+  assert.equal(puedeMover(conCerrada, "b", "up"), false, "the only closed one has nobody to swap with");
+});
+
 test("a project's goals once each, active first; open initiatives; each project's share under a company goal", () => {
   assert.deepEqual(metasDeProyecto(GOALS, "tienda").map((g) => g.id), ["catalogo", "credenciales", "pasarela"]);
   assert.deepEqual(metasDeProyecto(GOALS, "app").map((g) => g.id), ["suelta", "archivada"]);
