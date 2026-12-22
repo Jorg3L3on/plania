@@ -202,7 +202,7 @@ test("check 1: with «Al final» the product owner approves each step on green c
   const cards = await ownerCards("tienda");
   assert.equal(cards.length, 1);
   assert.equal(cards[0]!.kind, "question");
-  assert.equal(cards[0]!.body, "«Carrito nuevo» está terminada: PO aprobó sus 3 pasos con las comprobaciones en verde, sin pedirte nada. Mira el antes y el después y lo que se asumió. Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo.");
+  assert.equal(cards[0]!.body, "«Carrito nuevo» está terminada: PO aprobó sus 3 pasos con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo.");
   assert.equal((await sweepLandings(db)).find((o) => o.key === ini.i)?.detail, "review_open");
   assert.deepEqual(await Promise.all(ini.steps.map(statusOf)), ["In review", "In review", "In review"]);
 });

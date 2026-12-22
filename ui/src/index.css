@@ -875,6 +875,12 @@
    (Antes, Después) under the initiative's screens; a click opens one large. Night surfaces, no accent on any edge. */
 .cor-fotos { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .cor-fotos > .cor-cap { margin: 0; }
+/* PLA-I121-1: the photos from before the owner's last request for changes, closed. */
+.cor-fotos-antes > summary { width: fit-content; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: 13px; color: var(--cor-muted); }
+.cor-fotos-antes > summary::-webkit-details-marker { display: none; }
+.cor-fotos-antes > summary::before { content: "›"; font-size: 16px; line-height: 1; }
+.cor-fotos-antes[open] > summary::before { transform: rotate(90deg); }
+.cor-fotos-antes > summary:hover { color: var(--cor-text); }
 @media (max-width: 560px) {
   /* PLA-349: on a phone the large view fills the screen (it was a strip no larger than the thumbnail) and shows the
      phone's photo; a desktop photo with no phone one is drawn wide and pans. */

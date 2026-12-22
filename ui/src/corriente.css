@@ -2961,7 +2961,8 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .fc-marco { display: block; width: 100%; padding: 0; border-radius: 12px; border: 1px solid var(--cor-line); background: var(--cor-surface); overflow: hidden; color: inherit; font: inherit; cursor: zoom-in; }
 button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-text); }
 .fc-marco[data-pinning] { cursor: crosshair; }
-.fc-recorte { position: relative; width: 100%; overflow: hidden; }
+/* isolate: the outline stays inside its photo, never over the card's sticky answers (PLA-I121-1). */
+.fc-recorte { position: relative; isolation: isolate; width: 100%; overflow: hidden; }
 .fc-recorte[data-whole] { max-height: 70svh; }
 .fc-recorte img { display: block; width: 100%; height: auto; }
 .fc-loading { position: absolute; inset: 0; display: grid; place-content: center; min-height: 120px; color: var(--cor-muted); font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
