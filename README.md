@@ -1120,6 +1120,7 @@ Only the owner's screen sets these; `set_project` from an agent refuses them (IN
 | `auto_accept_invisible` | on, deliveries enter the test copy without the owner |
 | `runner` | it raises how many runs go at once and which server variables runs get |
 | `next_first` | it overrides the step the owner picked to go first |
+| `light_photos` | on, pictures of the app leave this machine for the owner's Plania Light |
 | `velocidad` | It decides when work is accepted without the owner and how much runs at once. |
 | `sealed` | Off, a run could read Plania's own secrets. |
 | `crew` | it decides who works on the project and which tools each run is offered |
@@ -1133,6 +1134,7 @@ Advanced settings, which can be left alone:
 | `release_target` | prod | Only matters with more than one deploy target; prod fits a project with one. |
 | `release_on` | env with Vercel or a recorded commit, else branch | Plania picks it from what the project has; set it only when the guess is wrong. |
 | `auto_done` | on | On is what a new owner wants; off keeps every closing by hand. |
+| `light_photos` | on, once a Plania Light is connected | Nothing leaves without a connected Light; turn it off for a project whose screens must stay on this computer. |
 | `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on, una_rama on, una_sesion on, una_sesion_pasos 3, pasos_a_la_vez on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
 | `sealed` | off | PLA-I83-7: the Mac wall around each run. |
 | `crew` | roles: the ten roles, every run as before | Projects work as before on the ten roles; switch one product at a time. |
@@ -1177,9 +1179,9 @@ and the home indicator (`viewport-fit=cover` and `env(safe-area-inset-*)`, with 
 
 ### Plania Light
 
-Plania Light is a separate app on Vercel (its own private repo) with a read-only copy of the plan for the phone and an
-inbox of ideas. Plania stays the only one that decides, runs and holds secrets: it still listens on `127.0.0.1` only,
-and every connection goes from Plania out to Light, never the other way. Off until a Light address and secret are set;
+Plania Light is a separate app on Vercel (its own private repo) with a copy of the plan for the phone, an inbox of
+ideas, and the owner's answers to what waits on them. Plania stays the only one that applies them, runs and holds
+secrets: it still listens on `127.0.0.1` only, and every connection goes from Plania out to Light, never the other way. Off until a Light address and secret are set;
 it is the `light-sync` entry on the limits page.
 
 - **Connecting** (⋯ → Plania Light, `src/light/settings.ts`): the owner pastes the address of their own Light and
@@ -1195,7 +1197,7 @@ it is the `light-sync` entry on the limits page.
 - **What goes out** is a whitelist, the contract in `src/lib/light-contract.ts` (`SCHEMA_VERSION`; Light keeps a copy
   with the same number). `buildLightSnapshot` (`src/light/snapshot.ts`) fills it: every project with its title, its
   one-sentence state, paused and when it last changed; open initiatives (key, title, status, next action, a github.com
-  PR), open ideas by stage, who runs on which key, Te toca as titles only, the rail per column with the next key, the
+  PR), open ideas by stage, who runs on which key, Te toca with its cards (below), the rail per column with the next key, the
   home screen's two lines and totals, and up to 300 one-line activity rows. Keys are Plania's (`FIL-57`, `FIL-I3`),
   never a row id. Nothing else leaves: no settings, rules, tokens, scopes, bodies, run logs, prompts or costs.
 - **Cleaning** (`src/light/clean.ts`): every title and line goes through the diff scanner's patterns and the secret
@@ -1207,7 +1209,18 @@ it is the `light-sync` entry on the limits page.
   `timestamp.body`); with no changes, a heartbeat every 30 s while Plania works (a run live, or a plan change in the
   last 5 minutes) and 15, 30, then 60 minutes apart while idle, so Light's database can sleep. Every send carries
   `next_beat_by` (contract v2), and Light warns only once that time has passed. Its state lives in `machine_state` (`light.sync`,
-  `light.ideas`); Plomería and the limits page show how many projects go out and when the last send was.
+  `light.ideas`, `light.answers`); Plomería and the limits page show how many projects go out and when the last send was.
+  Between sends it asks `/api/pending` every 30 s whether something waits, a few bytes Light answers from its cache.
+- **Cards** (PLA-I122, contract v4, `src/light/cards.ts`): each Te toca thing carries what the owner needs to answer it:
+  the question, its options, what changed, what was assumed, earlier rounds and its photos by name. A card that fails
+  the check is dropped alone and the thing stays listed. Ids are hashes, never a row id.
+- **Photos** (`src/light/photos.ts`): Light asks for the ones it lacks and each goes alone to `/api/photos`, as a JPEG,
+  signed like a sync. Only photos the snapshot just named can go. Off per project with «Fotos en Plania Light»
+  (`light_photos`); Light deletes them when the card stops waiting.
+- **Answers coming back** (`src/light/answers.ts`): «Se ve bien», «Quiero cambios», an option, a reply, or a comment on a
+  task. Each is applied here once, with the screen's own functions, only while the card still says what the owner read,
+  and the next send says `applied` or `refused` with why. Light asks for the owner's passkey before it keeps one that
+  decides something. Publishing, merging to a protected branch and what is done by hand are answered only here.
 - **Ideas coming back**: Light's answer lists the ideas you left there. Each becomes a card in Te toca, «Llegó de Plania
   Light», and the next send tells Light it arrived (`received`). Nothing happens until you tap: «Darle forma» makes
   the idea for the project's PO (`createPoIdea`, from «Plania Light») and Light hears `accepted` with its key;

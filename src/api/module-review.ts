@@ -310,6 +310,23 @@ async function changesAskedAt(db: Db, taskId: string, questionId: string): Promi
   return answered.find((a) => a.by?.agent !== SYSTEM_ACTOR.agent && !ok.includes(String(a.answer ?? "").trim()))?.at ?? null;
 }
 
+/**
+ * PLA-I122: what the owner already answered on this initiative's reviews before this question, newest first, and which
+ * round this question is. A review Plania withdrew was never answered by him and is no round.
+ */
+export async function reviewRounds(db: Db, questionId: string): Promise<{ round: number; said: { n: number; at: Date; answer: string }[] }> {
+  const [q] = await db.select({ taskId: questions.taskId, askedAt: questions.askedAt }).from(questions).where(eq(questions.id, questionId)).limit(1);
+  if (!q) return { round: 1, said: [] };
+  const rows = await db
+    .select({ answer: questions.answer, by: questions.answeredBy, at: questions.answeredAt })
+    .from(questions)
+    .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
+    .where(and(eq(questions.taskId, q.taskId), ne(questions.id, questionId), isNotNull(questions.answeredAt), sql`${questions.askedAt} < ${q.askedAt.toISOString()}::timestamptz`))
+    .orderBy(questions.answeredAt);
+  const said = rows.filter((r) => r.by?.agent !== SYSTEM_ACTOR.agent && r.answer && r.at).map((r, i) => ({ n: i + 1, at: r.at!, answer: r.answer! }));
+  return { round: said.length + 1, said: said.reverse() };
+}
+
 /** The initiatives of these review questions, each with its photos of the change. */
 async function initiativeFotos(db: Db, questionIds: string[]): Promise<Map<string, FotosDelCambio>> {
   const out = new Map<string, FotosDelCambio>();

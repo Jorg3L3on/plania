@@ -134,7 +134,7 @@ export const LIGHT_PAGE_WORDS = defineWords({
   es: {
     kicker: "Conexión",
     title: "Plania Light",
-    lead: "Tu plan en el teléfono, de solo lectura, desde tu propio Plania Light. Plania le manda una copia firmada de tus proyectos; de vuelta solo llegan las ideas que dejes allí.",
+    lead: "Tu plan en el teléfono, desde tu propio Plania Light. Plania le manda una copia firmada de tus proyectos y las fotos de lo que te espera; de vuelta llegan tus ideas, tus respuestas y tus comentarios. Publicar sigue siendo solo aquí. Las fotos se apagan por proyecto en Ajustes, en Avanzado.",
     status: "Estado",
     none: "No hay ningún Plania Light conectado.",
     address: "Dirección de tu Plania Light",
@@ -179,7 +179,7 @@ export const LIGHT_PAGE_WORDS = defineWords({
   en: {
     kicker: "Connection",
     title: "Plania Light",
-    lead: "Your plan on the phone, read only, from your own Plania Light. Plania sends it a signed copy of your projects; all that comes back are the ideas you leave there.",
+    lead: "Your plan on the phone, from your own Plania Light. Plania sends it a signed copy of your projects and the pictures of what waits for you; your ideas, answers and comments come back. Publishing stays only here. Pictures are turned off per project in Settings, under Advanced.",
     status: "Status",
     none: "No Plania Light is connected.",
     address: "Your Plania Light's address",

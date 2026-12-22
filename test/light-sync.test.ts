@@ -36,7 +36,7 @@ function fakeLight(answer: (body: Record<string, any>) => { status: number; body
   };
   return { fetch, sent };
 }
-const ok = (pending: unknown[] = []) => ({ status: 200, body: { ok: true, schema_version: SCHEMA_VERSION, pending_ideas: pending } });
+const ok = (pending: unknown[] = []) => ({ status: 200, body: { ok: true, schema_version: SCHEMA_VERSION, pending_ideas: pending, pending_answers: [], wanted_photos: [] } });
 const deps = (fetch: any, at = "2026-12-14T10:00:00.000Z") => ({ config, fetch, now: () => new Date(at), env: process.env, snapshot: { markAlone: async () => {}, version: "0.0.0-test" } });
 
 before(async () => {
@@ -52,7 +52,7 @@ test("light-sync: one signed POST to /api/sync with a snapshot that passes the c
   const { db } = makeDb();
   const light = fakeLight(() => ok());
   const out = await syncLight(db, deps(light.fetch));
-  assert.deepEqual(out, { sent: true, projects: 4, ideas: 0 });
+  assert.deepEqual(out, { sent: true, projects: 4, ideas: 0, answers: 0, photos: 0, tell: false });
   const [s] = light.sent;
   assert.equal(s!.url, "https://light.example.com/api/sync");
   assert.equal(s!.headers["x-plania-timestamp"], String(Date.parse("2026-12-14T10:00:00.000Z")));
@@ -69,7 +69,7 @@ test("light-sync: an idea Light hands back is a Te toca card, acknowledged as re
   const { db } = makeDb();
   const pending = [{ id: IDEA, project_slug: "micasa", text: "Que la app avise cuando llegue el gas", source: "screen", created_at: "2026-12-14T09:00:00.000Z" }];
   const light = fakeLight(() => ok(pending));
-  assert.deepEqual(await syncLight(db, deps(light.fetch)), { sent: true, projects: 4, ideas: 1 });
+  assert.deepEqual(await syncLight(db, deps(light.fetch)), { sent: true, projects: 4, ideas: 1, answers: 0, photos: 0, tell: false });
   const card = (await decisionsRead(db)).find((d) => d.id === `x-${IDEA}`)!;
   assert.equal(card.title, "Que la app avise cuando llegue el gas");
   assert.deepEqual(card.actions, ["forma", "descartar"]);
@@ -201,7 +201,7 @@ test("light-sync: every snapshot says by when the next send goes out (contract v
   await syncLight(db, deps(light.fetch), { heartbeat: true, gapMs: 30_000 });
   await syncLight(db, deps(light.fetch));
   const [a, b] = light.sent.map((s) => JSON.parse(s.body));
-  assert.equal(a.schema_version, 2);
+  assert.equal(a.schema_version, SCHEMA_VERSION);
   assert.equal(a.heartbeat, true);
   assert.equal(a.next_beat_by, "2026-12-14T10:00:30.000Z");
   assert.equal(b.heartbeat, false);

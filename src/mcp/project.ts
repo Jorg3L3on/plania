@@ -37,6 +37,7 @@ function mergeSettings(current: ProjectSettings, patch: Record<string, unknown>,
   }
   if (next.release_on !== undefined && !["env", "branch"].includes(String(next.release_on))) throw new ToolError("INVALID_FILTER", { field: "settings.release_on", allowed: ["env", "branch"] });
   if (next.auto_done !== undefined && typeof next.auto_done !== "boolean") throw new ToolError("INVALID_FILTER", { field: "settings.auto_done", allowed: [true, false] });
+  if (patch.light_photos != null && typeof next.light_photos !== "boolean") throw new ToolError("INVALID_FILTER", { field: "settings.light_photos", allowed: [true, false] });
   checkVelocidad(next.velocidad);
   if (next.claim_from !== undefined && !["backlog", "ready"].includes(String(next.claim_from))) throw new ToolError("INVALID_FILTER", { field: "settings.claim_from", allowed: ["backlog", "ready"] });
   if (next.branch_pattern !== undefined) {

@@ -26,6 +26,7 @@ const ALLOWED_OUT = new Set([
   "agents.name",
   "agent_runs.role",
   "questions.question",
+  "questions.options", // PLA-I122: the options he may choose from, on the card
   "lessons.text",
 ]);
 
@@ -191,7 +192,9 @@ function assertNoLeak(body: string): string[] {
   assert.doesNotMatch(body, /4111/);
   assert.doesNotMatch(body, /@empresa\.mx/);
   assert.doesNotMatch(body, /internal\.example\.net/);
-  assert.doesNotMatch(body, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/, "a row id went out");
+  // PLA-I122: a card and its photos carry UUIDs made from a hash (version 8); a row's own id is version 4.
+  const ids = body.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? [];
+  assert.deepEqual(ids.filter((id) => id[14] !== "8"), [], "a row id went out");
   // A marker shows only where the contract lets that column's words out.
   const out = [...body.matchAll(/LKM\d+Z/g)].map((m) => marks.get(m[0])!);
   const leaked = [...new Set(out.filter((c) => !ALLOWED_OUT.has(c)))];

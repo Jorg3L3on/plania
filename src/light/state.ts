@@ -1,18 +1,22 @@
-// Plania Light: what light-sync remembers, in machine_state (no migration). Two rows:
+// Plania Light: what light-sync remembers, in machine_state (no migration). Three rows:
 //   light.sync   the last attempt, the last send that Light accepted, how many projects went out, the last error and,
 //                when the fail-closed check stopped a send, which fields (never the values). Plomería and the limits
 //                page read it.
 //   light.ideas  the ideas the owner left on Light, by Light's id: each one is a card in Te toca («Llegó de Plania
 //                Light») until he taps «Darle forma» (accepted, with the new idea's key) or «Descartar» (discarded).
 //                `reported` is what Light has been told; a status Light has not been told yet goes out in idea_updates.
+//   light.answers  PLA-I122: the owner's answers and comments from Light, by Light's id (src/light/answers.ts).
 // machine_state is the machine's plumbing, not the plan: these rows are written in a transaction of their own, with the
 // row locked, and no event (an event would wake light-sync itself).
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { machineState } from "../db/schema.js";
+import type { AnswerRefusal } from "./answers.js";
+import type { PendingAnswer } from "../lib/light-contract.js";
 
 export const SYNC_KEY = "light.sync";
 export const IDEAS_KEY = "light.ideas";
+export const ANSWERS_KEY = "light.answers";
 
 export type LightSyncState = {
   last_attempt_at: string | null;
@@ -72,3 +76,21 @@ export const lightKeys = (ideas: LightIdeas): Set<string> => new Set(Object.valu
 
 /** Discarded ideas Light already knows about are forgotten after this long; accepted ones stay (from_light). */
 export const FORGET_DISCARDED_MS = 30 * 24 * 3_600_000;
+
+export type LightAnswer = {
+  id: string;
+  answer: PendingAnswer;
+  received_at: string;
+  status: "received" | "applying" | "applied" | "refused";
+  reason: AnswerRefusal | null;
+  decided_at: string | null;
+  /** What Light has been told. */
+  reported: "received" | "applied" | "refused" | null;
+};
+export type LightAnswers = Record<string, LightAnswer>;
+
+export const readAnswers = async (db: Db): Promise<LightAnswers> => (await read<LightAnswers>(db, ANSWERS_KEY)) ?? {};
+export const updateAnswers = (db: Db, change: (answers: LightAnswers) => LightAnswers): Promise<LightAnswers> => update<LightAnswers>(db, ANSWERS_KEY, {}, change);
+
+/** Ended answers Light already knows about are forgotten after this long. */
+export const FORGET_ANSWERS_MS = 30 * 24 * 3_600_000;

@@ -11,16 +11,24 @@
 //     values. Then a signed POST to ${PLANIA_LIGHT_URL}/api/sync (src/light/sign.ts).
 //   - Light answers with the ideas the owner left there: each becomes a card in Te toca (src/light/ideas.ts), and the
 //     next send tells Light it arrived (received), and later what became of it (accepted with its key, or discarded).
+//   - PLA-I122: and with the owner's answers and comments. They are applied here with the screen's own functions
+//     (src/light/answers.ts), and a second send at once tells Light what happened. The answer also lists the photos of
+//     the cards that Light lacks; those go one by one to /api/photos (src/light/photos.ts).
+//   - Light cannot call, so between sends Plania asks it every 30 s whether something waits (/api/pending: a signed
+//     question, a yes or a no that Light keeps in its cache). A yes is a send now, so an answer never waits an hour.
 import { inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns } from "../db/schema.js";
 import { bus, type EventBus, type PlaniaEvent } from "../events.js";
-import { lightSnapshotSchema, syncResponseSchema, type LightSnapshot } from "../lib/light-contract.js";
+import { lightSnapshotSchema, pendingStateSchema, SCHEMA_VERSION, syncResponseSchema, type LightSnapshot } from "../lib/light-contract.js";
+import { answerUpdatesOf, applyAnswers, markAnswersReported, receiveAnswers } from "../light/answers.js";
+import type { PhotoSource } from "../light/cards.js";
 import { finalCheck, plainKnownSecrets } from "../light/clean.js";
 import { ideaUpdatesOf, markReported, receiveIdeas } from "../light/ideas.js";
+import { sendPhotos } from "../light/photos.js";
 import { isLightConfig, lightConfig, lightSource, signedHeaders, type LightConfig } from "../light/sign.js";
 import { buildLightSnapshot, type SnapshotDeps } from "../light/snapshot.js";
-import { lightKeys, readIdeas, writeSync } from "../light/state.js";
+import { lightKeys, readAnswers, readIdeas, writeSync } from "../light/state.js";
 
 export const DEBOUNCE_MS = 15_000;
 /** PLA-366: the heartbeat while Plania works. */
@@ -32,6 +40,9 @@ export const BUSY_WINDOW_MS = 5 * 60_000;
 /** A send with no runner behind it (Probar conexión with the jobs off) promises the longest idle gap. */
 const LONGEST_GAP_MS = IDLE_BEATS_MS[IDLE_BEATS_MS.length - 1]!;
 const TIMEOUT_MS = 20_000;
+/** PLA-I122: how often Plania asks Light whether something waits, and how long it waits for that yes or no. */
+export const ASK_MS = 30_000;
+const ASK_TIMEOUT_MS = 8_000;
 
 export type LightFetch = (url: string, init: { method: "POST"; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ status: number; text(): Promise<string> }>;
 
@@ -47,7 +58,8 @@ export type LightSyncDeps = {
 };
 
 export type SyncOutcome =
-  | { sent: true; projects: number; ideas: number }
+  // tell: an answer from Light ended (applied or refused), or photos are still missing: Light should hear again soon.
+  | { sent: true; projects: number; ideas: number; answers: number; photos: number; tell: boolean }
   | { sent: false; reason: "blocked"; fields: { field: string; rule: string }[] }
   | { sent: false; reason: "contract"; issues: string[] }
   | { sent: false; reason: "refused"; status: number; detail: string }
@@ -64,8 +76,10 @@ export async function syncLight(db: Db, deps: LightSyncDeps, beat: Beat = {}): P
   const known = plainKnownSecrets(deps.env ?? process.env);
   const ideas = await readIdeas(db);
   const ideaUpdates = ideaUpdatesOf(ideas);
+  const answerUpdates = answerUpdatesOf(await readAnswers(db));
+  const photos = new Map<string, PhotoSource>();
   const nextBeatBy = new Date(now.getTime() + Math.max(0, beat.gapMs ?? LONGEST_GAP_MS));
-  const snapshot = await (deps.build ?? buildLightSnapshot)(db, { ...deps.snapshot, now, known, heartbeat, nextBeatBy, fromLight: lightKeys(ideas), ideaUpdates });
+  const snapshot = await (deps.build ?? buildLightSnapshot)(db, { ...deps.snapshot, now, known, heartbeat, nextBeatBy, fromLight: lightKeys(ideas), ideaUpdates, answerUpdates, photos });
 
   const parsed = lightSnapshotSchema.safeParse(snapshot);
   if (!parsed.success) {
@@ -113,12 +127,40 @@ export async function syncLight(db: Db, deps: LightSyncDeps, beat: Beat = {}): P
   // Light has the snapshot: what it was told about ideas is settled, and the ideas it handed back are kept.
   await markReported(db, ideaUpdates, now);
   const fresh = await receiveIdeas(db, answer.data.pending_ideas, now);
+  await markAnswersReported(db, answerUpdates, now);
+  await receiveAnswers(db, answer.data.pending_answers, now);
   await writeSync(db, { last_attempt_at: at, last_ok_at: at, projects: parsed.data.projects.length, heartbeat, error: null, blocked: [] });
   if (fresh) {
     // The new cards show in Te toca at once; the next send (this event wakes it) tells Light they arrived.
     for (const slug of new Set(answer.data.pending_ideas.map((i) => i.project_slug))) bus.publish({ type: "decision", project: slug });
   }
-  return { sent: true, projects: parsed.data.projects.length, ideas: fresh };
+  // Kept first, applied after: an answer that cannot be applied, or a process that dies here, loses nothing.
+  const applied = await applyAnswers(db, known, deps.now);
+  for (const slug of applied.projects) bus.publish({ type: "decision", project: slug });
+  const wanted = answer.data.wanted_photos.filter((id) => photos.has(id));
+  let sentPhotos = 0;
+  try {
+    sentPhotos = await sendPhotos(db, wanted, photos, async (photo) => {
+      const res = await deps.fetch(`${deps.config.url}/api/photos`, { method: "POST", headers: signedHeaders(deps.config.secret, photo, (deps.now ?? (() => new Date()))()), body: photo, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      return res.status;
+    });
+  } catch {
+    // The network failed: Light asks for what it still lacks in the next answer.
+  }
+  return { sent: true, projects: parsed.data.projects.length, ideas: fresh, answers: applied.done, photos: sentPhotos, tell: applied.done > 0 || (sentPhotos > 0 && sentPhotos < wanted.length) };
+}
+
+/** PLA-I122: asks Light whether something waits for Plania. False for no, and for any answer that is not a clear yes. */
+export async function askPending(deps: Pick<LightSyncDeps, "config" | "fetch" | "now">): Promise<boolean> {
+  const body = JSON.stringify({ schema_version: SCHEMA_VERSION, ask: "pending" });
+  try {
+    const res = await deps.fetch(`${deps.config.url}/api/pending`, { method: "POST", headers: signedHeaders(deps.config.secret, body, (deps.now ?? (() => new Date()))()), body, signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
+    if (res.status !== 200) return false;
+    const answer = pendingStateSchema.safeParse(JSON.parse(await res.text()));
+    return answer.success && answer.data.pending;
+  } catch {
+    return false;
+  }
 }
 
 export type LightSyncRunner = {
@@ -151,6 +193,8 @@ export type LightSyncOpts = {
   busyBeatMs?: number;
   idleBeatsMs?: readonly number[];
   busyWindowMs?: number;
+  /** PLA-I122: how often to ask Light whether something waits (0: never). */
+  askMs?: number;
   /** Tests: whether a run is live (default: agent_runs starting or running). */
   isBusy?: (db: Db) => Promise<boolean>;
 };
@@ -167,10 +211,14 @@ export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promis
   const idleMs = opts.idleBeatsMs ?? IDLE_BEATS_MS;
   const busyWindowMs = opts.busyWindowMs ?? BUSY_WINDOW_MS;
   const isBusy = opts.isBusy ?? hasLiveRun;
+  const askMs = opts.askMs ?? ASK_MS;
   let window: NodeJS.Timeout | null = null;
   let beat: NodeJS.Timeout | null = null;
   let inFlight: Promise<void> | null = null;
   let again = false;
+  // PLA-I122: the send in flight ended an answer: the next one goes at once instead of after the window.
+  let tell = false;
+  let asking = false;
   let stopped = false;
   // When the last plan change came (runner clock), how many idle sends in a row, and when the next heartbeat is due.
   let lastChange = Number.NEGATIVE_INFINITY;
@@ -204,6 +252,8 @@ export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promis
       return syncLight(db, deps, { heartbeat, gapMs });
     })
       .then((out) => {
+        // One send tells Light what became of its answers; it ends none itself, so this does not loop.
+        if (out.sent && out.tell) tell = true;
         if (!out.sent) log(`[jobs] light-sync: not sent (${out.reason}${"status" in out ? ` ${out.status}` : ""}${"fields" in out ? `: ${out.fields.map((f) => `${f.field} ${f.rule}`).join(", ")}` : ""})`);
       })
       .catch((e) => log(`[jobs] light-sync failed: ${e instanceof Error ? e.message : String(e)}`))
@@ -212,7 +262,11 @@ export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promis
         // A send that threw before promising still needs a next beat.
         if (dueAt === null || dueAt < startedAt) dueAt = startedAt + busyMs;
         armBeat();
-        if (again) {
+        if (tell) {
+          tell = false;
+          again = false;
+          send(false);
+        } else if (again) {
           again = false;
           schedule();
         }
@@ -233,11 +287,27 @@ export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promis
     schedule();
   };
   const unsubscribe = (opts.bus ?? bus).subscribe(onEvent);
+  const ask = askMs
+    ? setInterval(() => {
+        // A send in flight brings the answers itself.
+        if (stopped || asking || inFlight) return;
+        asking = true;
+        void askPending(deps)
+          .then((yes) => {
+            if (yes && !stopped && !inFlight) send(false);
+          })
+          .finally(() => {
+            asking = false;
+          });
+      }, askMs)
+    : null;
+  ask?.unref();
   send(false);
   return {
     stop() {
       stopped = true;
       unsubscribe();
+      if (ask) clearInterval(ask);
       if (beat) clearTimeout(beat);
       if (window) clearTimeout(window);
       beat = null;
