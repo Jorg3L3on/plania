@@ -100,7 +100,7 @@ test("PLA-158 (F-11): secret-looking parts of an old question are covered", () =
   assert.equal(r("Secret=s3cr3t; y sigue"), `Secret=${M}; y sigue`);
   assert.equal(r("api key: XYZ"), `api key: ${M}`);
   assert.equal(r("token ghp_abcdefghijklmnop1234"), `token ${M}`);
-  assert.equal(r("usa sk-ant-api03-abcdefgh123 para probar"), `usa ${M} para probar`);
+  assert.equal(r("usa sk-ant-api03-abcdefgh123 para probar"), `usa ${M} para probar`); // gitleaks:allow (fake fixture, moved from pla157-148-158-screen.test.ts)
   assert.equal(r("hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok"), `hash ${M} ok`);
   assert.equal(r("eyJhbGciOiJIUzI1NiJ9eyJzdWIiOiIxMjM0NTY3ODkwIn0"), M);
   // Ordinary words stay.
