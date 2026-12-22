@@ -445,7 +445,7 @@ test("I62-9: each old building address opens its screen in La corriente", async 
   assert.equal(ceo.ownAddress("?p=filmia"), false);
 });
 
-test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone, the .city- rules stay (PLA-I63-5 retired .bc-; the old project page took .sb-/.ahl- with it)", () => {
+test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone, and the .city- rules with Inicio's city (PLA-I123-2; PLA-I63-5 retired .bc-; the old project page took .sb-/.ahl- with it)", () => {
   const app = readFileSync(new URL("../ui/src/App.tsx", import.meta.url), "utf8");
   const ceo = readFileSync(new URL("../ui/src/pages/ceo.tsx", import.meta.url), "utf8");
   const index = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
@@ -453,8 +453,7 @@ test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone,
   assert.match(ceo, /<CorrientePage \/>/);
   assert.doesNotMatch(ceo, /edificio\//);
   assert.doesNotMatch(index, /\.edi-/);
-  assert.ok(index.includes(".city-"), ".city-");
-  for (const k of [".sb-", ".ahl"]) assert.ok(!index.includes(k), `${k} rules are gone`);
+  for (const k of [".sb-", ".ahl", ".city"]) assert.ok(!index.includes(k), `${k} rules are gone`);
   assert.ok(!index.includes(".bc-"), ".bc- rules are gone");
 });
 

@@ -1077,16 +1077,9 @@ The screen speaks the install's language, Spanish or English, chosen at first st
 `http://localhost:3737`, password login. React 19, Tailwind 4 and shadcn/ui. Dark ("Noche") by default, with light and
 system themes. Times arrive as UTC and show in the browser's local time.
 
-- **Lanes, not steps.** Each open initiative is a lane, plus "Sueltos" for tickets without one. Every lane has the
-  same five columns: Hecho (Done), En revisión (In review, Merged, Released: one PR per initiative, so phases wait
-  on its branch), En curso (In progress, Needs owner, and Blocked by anything but tickets), Siguiente (Ready, then
-  Blocked tickets that only wait on other tickets, shown as "espera F1 · F3"; or else the top Backlog ticket) and
-  Después (the rest of the Backlog). A column empty in every lane narrows to a strip. Only lanes with work in motion
-  pulse. Task rows carry `waits_on` (unsettled ticket blockers) and `held` (any other open blocker) for this. The
-  rules live in `ui/src/lib/lanes.ts` and are tested in `test/lanes.test.ts`.
-- `/` shows one track per project: progress, then an Ahora → Siguiente row per lane, and how many questions wait
-  for the owner. Past four initiatives, lanes still for a week fold behind "Ver todas". Projects without initiatives
-  show their generated line. A "Te toca a ti" strip lists Needs owner tickets across projects.
+- `/` (Inicio) is one card between two quiet rails: the card says how the day stands and links to Te toca and the brief
+  with the same counts as the top bar; the projects are on the left, active and paused, each with its seven stage bars;
+  La máquina and the goals are on the right. On a phone it is one column: the card, then the projects.
 - `/inbox` lists everything waiting on the owner: open questions, human actions, a release and footprint.
   The header shows the count. `/tokens` issues and revokes agent tokens.
 - `/p/<slug>` opens the project in La corriente (`/ceo?proyecto=<slug>`), and `?task=KEY` opens that step, idea or

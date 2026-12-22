@@ -1,7 +1,7 @@
-// Inicio's model (ui/src/lib/home.ts): the headline sentence, flights, what comes next and the tiles. Pure, no database.
+// Inicio's model (ui/src/lib/home.ts): the headline sentence, flights, what comes next. Pure, no database.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { deployOf, doneToday, flightsOf, headlineOf, joinNames, liveServersOf, nextLine, numberWord, tileOf, type HomeProject, type HomeTask } from "../ui/src/lib/home.js";
+import { doneToday, flightsOf, headlineOf, joinNames, liveServersOf, nextLine, numberWord, type HomeProject, type HomeTask } from "../ui/src/lib/home.js";
 
 const NOW = new Date("2026-10-11T05:02:00Z").getTime();
 
@@ -86,7 +86,7 @@ describe("counts", () => {
   });
 });
 
-describe("tiles", () => {
+describe("what comes next", () => {
   test("the next line comes from the server's chosen note, else the next ticket, else nothing", () => {
     assert.deepEqual(nextLine({ line: "FIL-I2: Owner: crear el cliente OAuth.\nLuego probar.", next_claimable: null }), { key: "FIL-I2", text: "Owner: crear el cliente OAuth." });
     assert.deepEqual(nextLine({ line: "Siguiente: FIL-12 · Transiciones suaves", next_claimable: null }), { key: "FIL-12", text: "Transiciones suaves" });
@@ -98,44 +98,6 @@ describe("tiles", () => {
     assert.deepEqual(nextLine({ line: "Neon at 0030.", next_claimable: null }), { key: null, text: "Neon at 0030." });
   });
 
-  test("the deploy line says when prod got code and what it lacks, without hashes", () => {
-    assert.deepEqual(deployOf([], NOW), { text: "Sin entorno registrado", lag: null });
-    assert.deepEqual(
-      deployOf([{ env: "prod", commit: "b4ef072dd4", branch: "main", deployed_at: "2026-10-09T21:37:13Z", flags: { db_ahead_of_code: "0029" }, behind: 2 }], NOW),
-      { text: "Publicado hace 1 d", lag: "2 cambios sin publicar · la base va adelante del código" },
-    );
-    assert.deepEqual(deployOf([{ env: "sandbox", commit: null, branch: null, deployed_at: null, flags: {}, behind: 0 }], NOW), { text: "Sin fecha de publicación en sandbox", lag: null });
-  });
-
-  test("state and rank: en marcha, te espera, quieto, en pausa, al día", () => {
-    const init = ticket("P-I1", "Active", { kind: "initiative", priority: null });
-    const moving = tileOf(project("a", "A", { tasks: [init, { ...claim("P-I1-1", "s1"), parent_key: "P-I1" }], activity: [0, 2, 4, 0, 0, 0, 1] }), 0, NOW);
-    assert.deepEqual([moving.state.word, moving.rank], ["en marcha", 0]);
-    assert.deepEqual(moving.progress, { closed: 0, total: 1 });
-    const waiting = tileOf(project("b", "B", { tasks: [init, ticket("P-I1-1", "Ready", { parent_key: "P-I1" })] }), 3, NOW);
-    assert.deepEqual([waiting.state.word, waiting.rank, waiting.waiting], ["te espera", 1, 3]);
-    const quiet = tileOf(project("c", "C", { tasks: [init, ticket("P-I1-1", "Backlog", { parent_key: "P-I1" })] }), 0, NOW);
-    assert.deepEqual([quiet.state.word, quiet.rank], ["quieto", 2]);
-    const paused = tileOf(project("d", "D"), 0, NOW);
-    // En marcha needs someone on it: a live claim or a PR in review, not a status left behind.
-    const review = tileOf(project("e", "E", { tasks: [init, ticket("P-I1-1", "In review", { parent_key: "P-I1" })] }), 0, NOW);
-    assert.equal(review.state.word, "en marcha");
-    const leftover = tileOf(project("f", "F", { tasks: [init, ticket("P-I1-1", "In progress", { parent_key: "P-I1" }), ticket("P-02", "Merged")] }), 0, NOW);
-    assert.equal(leftover.state.word, "quieto");
-    // Nothing open is al día, not paused; en pausa is open work all under initiatives On hold.
-    assert.deepEqual([paused.state, paused.rank], [{ word: "al día", tone: "done" }, 4]);
-    assert.deepEqual(paused.left, { initiatives: 0, tickets: 0 });
-    const hold = ticket("P-I9", "On hold", { kind: "initiative", priority: null });
-    const onHold = tileOf(project("i", "I", { tasks: [hold, ticket("P-I9-1", "Ready", { parent_key: "P-I9" }), ticket("P-I8", "Done", { kind: "initiative" })] }), 0, NOW);
-    assert.deepEqual([onHold.state.word, onHold.rank], ["en pausa", 3]);
-    const holdAndLoose = tileOf(project("j", "J", { tasks: [hold, ticket("P-3", "Ready")] }), 0, NOW);
-    assert.equal(holdAndLoose.state.word, "quieto", "a loose ticket is open work outside the pause");
-    const mixed = tileOf(project("g", "G", { tasks: [init, ticket("P-I1-1", "Done", { parent_key: "P-I1" }), ticket("P-I1-2", "Ready", { parent_key: "P-I1" }), ticket("P-I2", "Done", { kind: "initiative" }), ticket("P-I3", "Won't do", { kind: "initiative" }), ticket("P-I4", "On hold", { kind: "initiative" })] }), 0, NOW);
-    assert.deepEqual([mixed.left, mixed.onHold], [{ initiatives: 1, tickets: 1 }, 1]);
-    const withIdea = tileOf(project("h", "H", { tasks: [init, ticket("P-IDEA1", "Open", { kind: "idea", priority: null }), ticket("P-IDEA2", "Done", { kind: "idea", priority: null }), ticket("P-1", "Ready"), ticket("P-2", "Done")] }), 0, NOW);
-    assert.deepEqual(withIdea.left, { initiatives: 1, tickets: 1 });
-    assert.deepEqual(withIdea.progress, { closed: 1, total: 2 });
-  });
 });
 
 describe("liveServersOf", () => {

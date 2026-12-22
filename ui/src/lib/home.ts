@@ -1,8 +1,7 @@
-// Inicio's model, apart from the markup: the headline sentence, who is working now, each project's
-// tile and the servers en uso (the city of initiatives lives in city.ts). Pure functions over the /api shapes, so
+// Inicio's model, apart from the markup: the headline sentence, who is working now, what comes
+// next and the servers en uso. Pure functions over the /api shapes, so
 // test/home.test.ts can load this file with node:test.
-import { buildLanes, projectProgress, type LaneTask, type StationTone } from "./lanes.js";
-import { ago, span } from "./time.js";
+import { span } from "./time.js";
 import type { EnvSummary, FootprintItem, InitiativeNote, MachineTotals, NextClaimable, Readiness } from "./types.js";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
@@ -24,15 +23,8 @@ export const HOME_WORDS = defineWords({
     orphan: (n: number) => `${n} sin dueño`,
     stale: (n: number) => `${n} ${n === 1 ? "obsoleto" : "obsoletos"}`,
     machineHas: (list: string) => `, y la máquina tiene ${list}.`,
-    // a tile
+    // what comes next
     nothingQueued: "nada en cola",
-    noEnv: "Sin entorno registrado",
-    onEnv: (env: string) => ` en ${env}`,
-    published: (where: string, ago: string) => `Publicado${where} ${ago}`,
-    noPublishDate: (where: string) => `Sin fecha de publicación${where}`,
-    unpublished: (n: number) => `${n} ${n === 1 ? "cambio" : "cambios"} sin publicar`,
-    baseAhead: "la base va adelante del código",
-    state: { moving: "en marcha", waiting: "te espera", quiet: "quieto", paused: "en pausa", upToDate: "al día" },
     system: "sistema",
   },
   en: {
@@ -51,18 +43,9 @@ export const HOME_WORDS = defineWords({
     stale: (n: number) => `${n} stale`,
     machineHas: (list: string) => `, and the machine has ${list}.`,
     nothingQueued: "nothing queued",
-    noEnv: "No environment registered",
-    onEnv: (env: string) => ` on ${env}`,
-    published: (where: string, ago: string) => `Published${where} ${ago}`,
-    noPublishDate: (where: string) => `No publish date${where}`,
-    unpublished: (n: number) => `${n} unpublished ${n === 1 ? "change" : "changes"}`,
-    baseAhead: "the database is ahead of the code",
-    state: { moving: "running", waiting: "waiting on you", quiet: "quiet", paused: "paused", upToDate: "up to date" },
     system: "system",
   },
 });
-
-type Tone = StationTone;
 
 /** ":3069" for a server row (the same name the Máquina gives it). */
 function portOf(it: Pick<FootprintItem, "locator" | "details">): string {
@@ -70,7 +53,32 @@ function portOf(it: Pick<FootprintItem, "locator" | "details">): string {
   return `:${port}`;
 }
 
-export type HomeTask = LaneTask & {
+type PlanTask = {
+  key: string;
+  kind: "initiative" | "ticket" | "idea";
+  title: string;
+  summary: string;
+  status: string;
+  priority: string | null;
+  parent_key: string | null;
+  blocked_note: string | null;
+  pr_url: string | null;
+  updated_at: string;
+  branch?: string | null;
+  base_branch?: string | null;
+  /** Live lease holder, if any (v2). */
+  claimed_by?: { agent: string } | null;
+  /** Keys of tasks it still waits on. */
+  waits_on?: string[];
+  /** Held by a blocker other than a task. */
+  held?: boolean;
+  /** 2.10: the due day, YYYY-MM-DD. */
+  due_on?: string | null;
+  /** PLA-I53-2: the server's stage (src/api/etapa.ts); who holds it is read from here, not from the lease. */
+  etapa?: { etapa: string; holder: { agent: string; role: string } | null; live: boolean; since: string | null } | null;
+};
+
+export type HomeTask = PlanTask & {
   claimed_by?: { agent: string; session_id: string; model?: string } | null;
   claimed_at?: string | null;
   last_seen_at?: string | null;
@@ -205,28 +213,9 @@ export function headlineOf(input: {
   return { title, voice };
 }
 
-// ---- Project tiles
+// ---- What comes next
 
-export type Tile = {
-  slug: string;
-  title: string;
-  state: { word: string; tone: Tone };
-  rank: number;
-  /** What is left: open initiatives (Planning, Active, Shipping) and tickets not Done (Won't do left out). */
-  left: { initiatives: number; tickets: number };
-  /** Tickets Done out of all of them, for the bar. */
-  progress: { closed: number; total: number };
-  /** Decisions in the inbox waiting on the owner for this project. */
-  waiting: number;
-  /** Initiatives On hold. */
-  onHold: number;
-  /** 2.11: Orden's count, the last audit run's findings. */
-  orden: number;
-  /** "Publicado hace 3 d", and what prod still lacks, in plain words. */
-  deploy: { text: string; lag: string | null };
-};
-
-/** The one line a tile says next: the initiative's next_action note the server already chose, else the next ticket. */
+/** The one line a project says next: the initiative's next_action note the server already chose, else the next ticket. */
 export function nextLine(p: Pick<HomeProject, "line" | "next_line" | "next_claimable" | "readiness">, language: Language = getLanguage()): { key: string | null; text: string } {
   const nothing = words(HOME_WORDS, language).nothingQueued;
   if (p.readiness?.state === "no_context") return { key: null, text: nothing };
@@ -238,53 +227,6 @@ export function nextLine(p: Pick<HomeProject, "line" | "next_line" | "next_claim
   if (p.next_claimable) return { key: p.next_claimable.key, text: p.next_claimable.title };
   if (line.startsWith("En curso:") || !line.trim()) return { key: null, text: nothing };
   return { key: null, text: line };
-}
-
-/** The tile's deploy line, without commit hashes: when prod last got code, and what it still lacks. */
-export function deployOf(envs: EnvSummary[], nowMs = Date.now(), language: Language = getLanguage()): Tile["deploy"] {
-  const w = words(HOME_WORDS, language);
-  const env = envs.find((e) => e.env === "prod") ?? envs[0];
-  if (!env) return { text: w.noEnv, lag: null };
-  const where = env.env === "prod" ? "" : w.onEnv(env.env);
-  const text = env.deployed_at ? w.published(where, ago(env.deployed_at, nowMs, language)) : w.noPublishDate(where);
-  const lag: string[] = [];
-  if (env.behind > 0) lag.push(w.unpublished(env.behind));
-  if (env.flags.db_ahead_of_code) lag.push(w.baseAhead);
-  return { text, lag: lag.length ? lag.join(" · ") : null };
-}
-
-export function tileOf(p: HomeProject, waiting: number, nowMs = Date.now(), language: Language = getLanguage()): Tile {
-  const word = words(HOME_WORDS, language).state;
-  const lanes = buildLanes(p.tasks);
-  // En marcha means someone is on it now: a live claim, or a PR open for review. Merged or Released
-  // with nobody on it is waiting to be closed, not moving.
-  const moving = p.tasks.some((t) => t.kind === "ticket" && (t.claimed_by || t.status === "In review"));
-  // En pausa is what the owner paused: open work, all of it under initiatives On hold. A project with nothing open is
-  // al día, not paused (it used to read "en pausa" beside "Todo hecho", and a paused one read "quieto").
-  const paused = lanes.length > 0 && lanes.every((l) => l.initiative?.status === "On hold");
-  const state =
-    moving ? { word: word.moving, tone: "now" as Tone, rank: 0 }
-    : waiting > 0 ? { word: word.waiting, tone: "owner" as Tone, rank: 1 }
-    : paused ? { word: word.paused, tone: "pending" as Tone, rank: 3 }
-    : lanes.length > 0 ? { word: word.quiet, tone: "pending" as Tone, rank: 2 }
-    : { word: word.upToDate, tone: "done" as Tone, rank: 4 };
-  const inits = p.tasks.filter((t) => t.kind === "initiative");
-  const progress = projectProgress(p.tasks);
-  return {
-    slug: p.slug,
-    title: p.title,
-    state: { word: state.word, tone: state.tone },
-    rank: state.rank,
-    left: {
-      initiatives: inits.filter((t) => t.status === "Planning" || t.status === "Active" || t.status === "Shipping").length,
-      tickets: progress.total - progress.closed,
-    },
-    progress,
-    waiting,
-    onHold: inits.filter((t) => t.status === "On hold").length,
-    orden: p.audit_count ?? 0,
-    deploy: deployOf(p.envs, nowMs, language),
-  };
 }
 
 // ---- La máquina: servers en uso
