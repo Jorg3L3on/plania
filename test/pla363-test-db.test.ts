@@ -22,6 +22,7 @@ const writes = await import("../src/mcp/writes.js");
 const { sweepCloses } = await import("../src/runner/close.js");
 const { worktreePathFor } = await import("../src/runner/worktree.js");
 const { qaSettingsSchema } = await import("../src/runner/qa-settings.js");
+const { classifyTool } = await import("../src/runner/activity.js");
 const { dropIdleTestDbs, ownTestUrl, ownTestValues, prepareTestDbs, setTestDbDeps, testDbName } = await import("../src/runner/test-db.js");
 
 type Json = Record<string, any>;
@@ -121,6 +122,15 @@ test("PLA-363: a remote host, another engine, the app's own database and an opte
   const off = ownTestValues({ slug: "filmia", settings: { qa: { own_test_db: false } } } as never, "FIL-I84", app);
   assert.equal(off.env({ TEST_DATABASE_URL: SHARED }).TEST_DATABASE_URL, SHARED);
   assert.equal(off.command(VERIFY[0]!.command), VERIFY[0]!.command);
+});
+
+test("PLA-363: a check run on the initiative's own database still counts as running the tests", () => {
+  const listed = "TEST_DATABASE_URL=postgresql://localhost:5432/filmia_verify ./revisar.sh";
+  const own = ownTestValues({ slug: "filmia", settings: {} } as never, "FIL-I84", new Map());
+  const told = own.command(listed);
+  assert.notEqual(told, listed);
+  assert.equal(classifyTool("Bash", { command: told }, [listed]), "tests");
+  assert.equal(classifyTool("Bash", { command: "./otra.sh" }, [listed]), null);
 });
 
 class FakeChild extends EventEmitter {

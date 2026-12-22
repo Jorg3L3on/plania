@@ -24,6 +24,7 @@ const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js")
 const { seedLegacyOrg: seedOrg } = await import("./fixtures/legacy-org.js");
 const runner = await import("../src/runner/runner.js");
 const { insertRun } = await import("../src/runner/queue.js");
+const { setTestDbDeps } = await import("../src/runner/test-db.js");
 const { SKETCH_DENY_RULES, deniedBy } = await import("../src/runner/deny.js");
 const { SKETCH_MODEL, resolveMotor } = await import("../src/runner/motor.js");
 const { SKETCH_SLOTS } = await import("../src/runner/hold.js");
@@ -197,6 +198,7 @@ const taller = async () => (await store.get("agents", { slug: "taller" }))!;
 const runsOf = async () => store.find("agentRuns", { projectId: pid });
 
 before(async () => {
+  setTestDbDeps({ exec: async () => ({ code: 0, stdout: "", stderr: "" }), pgPath: async () => "/usr/bin" }); // PLA-363: no real Postgres
   raw = await resetTestDb();
   ({ db, close: closeDb } = makeDb());
   store = storeOf(db);
@@ -337,7 +339,8 @@ test("check 1 + 2: three sketch runs are live at once while ordinary work stays 
   // The ordinary run, for contrast, gets its run token, the project's variable and the app's test database.
   assert.match(workProc.env.PLANIA_RUNNER_TOKEN ?? "", /^pla_/);
   assert.equal(workProc.env.APP_SECRET, "app-secret-value-123456");
-  assert.equal(workProc.env.TEST_DATABASE_URL, APP_TEST_DB);
+  // PLA-363: on the database of its own initiative.
+  assert.match(workProc.env.TEST_DATABASE_URL ?? "", /^postgres:\/\/localhost:5432\/micasa_test_[0-9a-f]{8}$/);
   assert.ok(workProc.mcp.mcpServers.plania);
 
   // The server's own check behind it: a sketch never starts with any of them.
