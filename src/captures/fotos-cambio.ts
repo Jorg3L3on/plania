@@ -24,6 +24,8 @@ export type FotoCambio = {
   part: Part | null;
   commit: string | null;
   taken_at: string;
+  /** PLA-I121-1: taken before the owner last asked for changes on this initiative: he already saw it. */
+  old?: boolean;
 };
 export type PasoCambio = {
   key: string;
@@ -68,8 +70,9 @@ export async function stepFotos(db: Db, slug: string, t: Pick<Task, "id" | "mues
   return out.sort((a, b) => order(a.key) - order(b.key) || a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport));
 }
 
-/** The initiative's steps in plan order, each with what the owner sees of it. Null when the initiative is unknown. */
-export async function fotosDelCambio(db: Db, slug: string, key: string): Promise<FotosDelCambio | null> {
+/** The initiative's steps in plan order, each with what the owner sees of it. Null when the initiative is unknown.
+ * since: when the owner last asked for changes (PLA-I121-1); a photo taken before it is marked old. */
+export async function fotosDelCambio(db: Db, slug: string, key: string, since: Date | null = null): Promise<FotosDelCambio | null> {
   const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.slug, slug)).limit(1);
   if (!p) return null;
   const [ini] = await db.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key), eq(tasks.kind, "initiative"))).limit(1);
@@ -82,7 +85,8 @@ export async function fotosDelCambio(db: Db, slug: string, key: string): Promise
   const pasos: PasoCambio[] = [];
   for (const s of steps) {
     const se_ve = seVeOf(s);
-    pasos.push({ key: s.key, title: s.title, frase: s.muestra?.frase ?? null, se_ve, fotos: se_ve === false ? [] : await stepFotos(db, slug, s) });
+    const fotos = se_ve === false ? [] : await stepFotos(db, slug, s);
+    pasos.push({ key: s.key, title: s.title, frase: s.muestra?.frase ?? null, se_ve, fotos: fotos.map((f) => ({ ...f, old: since !== null && new Date(f.taken_at) < since })) });
   }
   return { key: ini.key, pasos };
 }

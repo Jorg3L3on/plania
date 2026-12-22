@@ -18,6 +18,13 @@ export function FotosFinal({ f }: { f: FotosDelCambio }) {
           <FotosCambio fotos={view.fotos} compact />
         </>
       )}
+      {/* PLA-I121-1: what he saw before he last asked for changes: closed, never the photo the card opens on. */}
+      {view.antes.length > 0 && (
+        <details className="cor-fotos-antes" data-fotos-antes={view.antes.length}>
+          <summary>{w.antes(view.antes.length)}</summary>
+          <FotosCambio fotos={view.antes} compact />
+        </details>
+      )}
       {view.sinPantalla.length > 0 && (
         <ul className="cor-fotos-sin" aria-label={w.sinPantalla} data-fotos-sin>
           {view.sinPantalla.map((p) => (

@@ -40,6 +40,7 @@ export const FOTOS_CAMBIO_WORDS = defineWords({
     noSize: (size: string) => `Sin foto en ${size.toLowerCase()}.`,
     whole: "La página entera; la parte que cambió va marcada.",
     count: (n: number) => (n === 1 ? "1 foto" : `${n} fotos`),
+    antes: (n: number) => (n === 1 ? "Ver 1 foto de antes del último cambio" : `Ver ${n} fotos de antes del último cambio`),
     sinPantalla: "Sin cambios en pantalla",
     sinPantallaPaso: (title: string) => `«${title}» no cambia ninguna pantalla: no hay foto que mirar.`,
     sinFotos: "Este paso cambia la pantalla pero no trae fotos.",
@@ -58,6 +59,7 @@ export const FOTOS_CAMBIO_WORDS = defineWords({
     noSize: (size: string) => `No picture on ${size.toLowerCase()}.`,
     whole: "The whole page; the part that changed is marked.",
     count: (n: number) => (n === 1 ? "1 picture" : `${n} pictures`),
+    antes: (n: number) => (n === 1 ? "See 1 picture from before the last change" : `See ${n} pictures from before the last change`),
     sinPantalla: "No change on a screen",
     sinPantallaPaso: (title: string) => `«${title}» changes no screen: there is no picture to look at.`,
     sinFotos: "This step changes the screen but brings no pictures.",
@@ -144,14 +146,19 @@ export const staleOf = (f: Foto, language: Language = getLanguage()): string | n
 export const reelFoto = (x: { key: string; label: string; image_url: string; part?: Parte | null; width?: number | null; height?: number | null }): Foto => ({ id: `${x.key}-${x.label}`, key: x.key, label: x.label, path: "", viewport: "desktop", image_url: x.image_url, width: x.width ?? null, height: x.height ?? null, part: x.part ?? null, current: true });
 
 /** PLA-I109-3: an initiative's steps as the server sends them (module review «fotos»). */
-export type PasoCambio = { key: string; title: string; frase: string | null; se_ve: boolean | null; fotos: Omit<Foto, "current" | "step">[] };
+export type PasoCambio = { key: string; title: string; frase: string | null; se_ve: boolean | null; fotos: (Omit<Foto, "current" | "step"> & { old?: boolean })[] };
 export type FotosDelCambio = { key: string; pasos: PasoCambio[] };
 
 /** The initiative's one gallery: every step's photos, each carrying its step, in step order; and the steps that change
- * no screen, each said in one line (no photo frame). Null when there is nothing to show at all. */
-export function fotosDeIniciativa(f: FotosDelCambio | null | undefined): { fotos: Foto[]; sinPantalla: { key: string; title: string }[] } | null {
+ * no screen, each said in one line (no photo frame). Null when there is nothing to show at all.
+ * PLA-I121-1: once the owner asked for changes, the gallery holds only the photos taken since; the ones he already saw
+ * go apart (antes), labeled. When nothing was photographed since, they stay in the gallery with their label. */
+export function fotosDeIniciativa(f: FotosDelCambio | null | undefined): { fotos: Foto[]; antes: Foto[]; sinPantalla: { key: string; title: string }[] } | null {
   if (!f?.pasos.length) return null;
-  const fotos: Foto[] = f.pasos.flatMap((p) => (p.se_ve === false ? [] : p.fotos.map((x) => ({ ...x, current: true, step: { key: p.key, title: p.title, frase: p.frase } }))));
+  const all: Foto[] = f.pasos.flatMap((p) => (p.se_ve === false ? [] : p.fotos.map(({ old, ...x }) => ({ ...x, current: !old, step: { key: p.key, title: p.title, frase: p.frase } }))));
+  const nuevas = all.filter((x) => x.current);
+  const fotos = nuevas.length ? nuevas : all;
+  const antes = nuevas.length ? all.filter((x) => !x.current) : [];
   const sinPantalla = f.pasos.filter((p) => p.se_ve === false).map((p) => ({ key: p.key, title: p.title }));
-  return fotos.length || sinPantalla.length ? { fotos, sinPantalla } : null;
+  return fotos.length || sinPantalla.length ? { fotos, antes, sinPantalla } : null;
 }

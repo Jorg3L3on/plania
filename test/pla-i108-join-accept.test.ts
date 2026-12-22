@@ -334,5 +334,53 @@ test("c: the screen draws the initiative's photos of the change as one gallery, 
   assert.ok(card.indexOf("<FotosFinal") < card.indexOf("<Options d={d}"), "the pictures come before the answer");
   const fotos = src("ui/src/components/corriente/fotos-final.tsx");
   assert.match(fotos, /<FotosCambio fotos=\{view\.fotos\} compact \/>/);
-  assert.doesNotMatch(fotos, /antes|Frame/);
+  assert.doesNotMatch(fotos, /Frame/);
+});
+
+// PLA-I121-1: after «Quiero cambios», the card opens on what is new; what he already saw is apart and labeled.
+test("c: the photos from before the owner's last request for changes are marked old; a withdrawn review or an approval marks none", async () => {
+  const ini = await initiative("fotos", "Ficha nueva", 2, 84);
+  await deliver(ini, ini.steps[0]!, sha("a"), ["src/app/ficha.tsx"]);
+  await seedLooks(db, "fotos", ini.steps[0]!, [{ key: "ficha", label: "Ficha", path: "/ficha" }], sha("a"));
+  await deliver(ini, ini.steps[1]!, sha("b"), ["src/app/fondo.tsx"]);
+  await seedLooks(db, "fotos", ini.steps[1]!, [{ key: "fondo", label: "Fondo", path: "/fondo" }], sha("b"));
+  const taskId = await idOf(ini.i);
+  await raw.query(`update capture_stills set taken_at = now() - interval '3 hours' where task_id = $1`, [await idOf(ini.steps[0]!)]);
+  // A review asked this many minutes ago, answered (or withdrawn by Plania) ten minutes later.
+  const review = async (askedAgo: number, answer: string | null, by = "owner") => {
+    const id = (await raw.query(
+      `insert into questions (project_id, task_id, question, asked_by, asked_at, answer, answered_by, answered_at, human_only)
+       select project_id, id, 'Revisa', '{"agent":"po-fotos","session_id":"s"}'::jsonb, now() - make_interval(mins => $2), $3::text,
+         case when $3::text is null then null else $4::jsonb end, case when $3::text is null then null else now() - make_interval(mins => $2 - 10) end, true
+       from tasks where id = $1 returning id`,
+      [taskId, askedAgo, answer, JSON.stringify({ agent: by, session_id: "s" })],
+    )).rows[0].id as string;
+    await ev(ini.i, "modulo.revision", { question_id: id, steps: ini.steps });
+    return id;
+  };
+  const olds = async (qid: string) => (await finalFotos(db, [qid])).fotos.get(qid)!.pasos.map((p) => p.fotos.map((x) => x.old));
+  const first = await review(170, "Se ve horrible");
+  assert.deepEqual(await olds(first), [[false, false], [false, false]], "a first review: its own answer marks nothing");
+  const now = await review(1, null);
+  assert.deepEqual(await olds(now), [[true, true], [false, false]], "the step photographed since is the new one");
+  // The same past, had Plania withdrawn the review or the owner approved it.
+  await raw.query(`update questions set answered_by = '{"agent":"plania","session_id":"system"}'::jsonb where id = $1`, [first]);
+  assert.deepEqual(await olds(now), [[false, false], [false, false]], "withdrawn by Plania");
+  await raw.query(`update questions set answered_by = '{"agent":"owner","session_id":"web"}'::jsonb, answer = 'Se ve bien' where id = $1`, [first]);
+  assert.deepEqual(await olds(now), [[false, false], [false, false]], "approved");
+});
+
+test("c: the final card's gallery holds the new photos, the old ones go apart, and it is never empty", () => {
+  setLanguage("es");
+  const foto = (id: string, old: boolean) => ({ id, key: id, label: id, path: "/", viewport: "desktop", image_url: `/${id}.png`, width: 1440, height: 2000, part: null, old });
+  const paso = (k: string, ...fotos: ReturnType<typeof foto>[]) => ({ key: k, title: k, frase: null, se_ve: true, fotos });
+  const ids = (v: ReturnType<typeof fotosCambio.fotosDeIniciativa>) => [v!.fotos.map((x) => x.id), v!.antes.map((x) => x.id)];
+  const mixed = fotosCambio.fotosDeIniciativa({ key: "X", pasos: [paso("1", foto("naranja", true)), paso("2", foto("neutro", false))] });
+  assert.deepEqual(ids(mixed), [["neutro"], ["naranja"]]);
+  assert.equal(fotosCambio.staleOf(mixed!.antes[0]!), "de antes del último cambio");
+  assert.equal(fotosCambio.staleOf(mixed!.fotos[0]!), null);
+  const none = fotosCambio.fotosDeIniciativa({ key: "X", pasos: [paso("1", foto("naranja", true))] });
+  assert.deepEqual(ids(none), [["naranja"], []], "nothing newer: shown, with its label");
+  assert.equal(fotosCambio.staleOf(none!.fotos[0]!), "de antes del último cambio");
+  assert.match(src("ui/src/components/corriente/fotos-final.tsx"), /<details className="cor-fotos-antes"/);
 });
