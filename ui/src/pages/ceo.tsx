@@ -3,7 +3,7 @@
 // ?nivel, ?decision, ?asistente and ?nuevo on their screen in La corriente (lib/corriente.ts fromBuilding).
 import { Navigate, useLocation } from "react-router";
 import { ceoRedirect } from "@/lib/compania";
-import { fromBuilding } from "@/lib/corriente";
+import { fromBuilding, movedPage } from "@/lib/corriente";
 import { fichaOf } from "@/lib/ficha";
 import { CorrientePage } from "@/pages/corriente";
 
@@ -15,6 +15,9 @@ export const ownAddress = (search: string) => OWN.some((k) => new URLSearchParam
 
 export const CeoPage = () => {
   const location = useLocation();
+  // PLA-I123-3: the Brief and Te toca tabs are pages of their own now.
+  const own = movedPage(location.search);
+  if (own) return <Navigate to={own} replace />;
   if (ownAddress(location.search)) return <CorrientePage />;
   const to = ceoRedirect(location.search);
   if (to) return <Navigate to={to} replace />;
