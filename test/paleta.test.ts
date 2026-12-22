@@ -3,7 +3,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { agrupar, arroba, atajo, atajoTexto, esMac, filasDe, mover, PALETA_WORDS, plano, proyectoDeRuta, proyectoInicial } from "../ui/src/lib/paleta.js";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
+import { agrupar, arroba, atajo, esMac, filasDe, hayBorrador, mover, PALETA_WORDS, plano, proyectoDeRuta, proyectoInicial } from "../ui/src/lib/paleta.js";
 
 const cerrada = { abierta: false, otroDialogo: false };
 
@@ -12,7 +15,6 @@ test("the key: ⌘K on a Mac, Ctrl+K elsewhere, from any field; it toggles, and 
   assert.equal(esMac("iPad"), true);
   assert.equal(esMac("Win32"), false);
   assert.equal(esMac("Linux x86_64"), false);
-  assert.deepEqual([atajoTexto(true), atajoTexto(false)], ["⌘K", "Ctrl K"]);
 
   assert.equal(atajo({ key: "k", meta: true }, true, cerrada), "abrir");
   assert.equal(atajo({ key: "K", meta: true }, true, cerrada), "abrir", "caps lock on");
@@ -33,6 +35,8 @@ test("the project it starts on: the screen's, else the last asked, else the firs
   assert.equal(proyectoDeRuta("/p/zeep/tareas", "?task=Z-1"), "zeep");
   assert.equal(proyectoDeRuta("/p/caf%C3%A9", ""), "café");
   assert.equal(proyectoDeRuta("/ceo", "?piso=micasa&nivel=maquinas"), "micasa", "La corriente's floor");
+  assert.equal(proyectoDeRuta("/ceo", "?proyecto=filmia&tab=todo"), "filmia", "a project's own screens");
+  assert.equal(proyectoDeRuta("/ceo", "?v=pedir&p=filmia"), "filmia", "the Pedir page's project");
   assert.equal(proyectoDeRuta("/ceo", ""), null);
   assert.equal(proyectoDeRuta("/", "?piso=x"), null);
   assert.equal(proyectoDeRuta("/inbox", ""), null);
@@ -95,14 +99,15 @@ test("the component: the shell's one palette; a failed send keeps the words; no 
   const src = readFileSync(new URL("../ui/src/components/paleta/paleta.tsx", import.meta.url), "utf8");
   const shell = readFileSync(new URL("../ui/src/components/app-shell.tsx", import.meta.url), "utf8");
   assert.match(shell, /useAtajoPaleta\(paleta, setPaleta, hayPaleta\)/);
-  assert.match(shell, /<PaletaBoton onAbrir=\{abrirPaleta\} \/>/);
+  assert.match(shell, /<PedirFlotante onAbrir=\{abrirPaleta\} proyectos=\{proyectos\} borrador=\{borrador\} \/>/);
   // It never opens over another dialog: the key reads every dialog but its own.
   assert.match(src, /\[role="dialog"\]:not\(\[data-paleta\]\)/);
   // The send clears the words only once it went; the failure path keeps them and says so.
   const enviar = src.slice(src.indexOf("async function enviar"), src.indexOf("function activar"));
   assert.ok(enviar.indexOf('setTexto("")') > enviar.indexOf("await api.askProject"));
-  assert.match(enviar.slice(enviar.indexOf("catch")), /setFallo\(true\)/);
-  assert.doesNotMatch(enviar.slice(enviar.indexOf("catch")), /setTexto/);
+  assert.match(enviar.slice(enviar.indexOf("catch")), /setFallo\(w\.fallo\)/);
+  const falla = enviar.slice(enviar.lastIndexOf("} catch {"));
+  assert.doesNotMatch(falla, /setTexto|setFotos/);
   // On a computer the overlay and the panel have no animation; only the phone's sheet moves.
   assert.match(src, /data-open:animate-none data-closed:animate-none/);
   assert.doesNotMatch(src.replace(/max-sm:[^\s"]+/g, ""), /data-open:animate-in|slide-in-from/);
@@ -123,4 +128,97 @@ test("the rows come in sections: Pedir untitled, then Proyectos, then Páginas; 
   const src = readFileSync(new URL("../ui/src/components/paleta/paleta.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(src, /w\.ir\b/);
   assert.equal("ir" in PALETA_WORDS.es, false);
+});
+
+// ---- PLA-I123-1: the floating button, and what the Pedir bar at the foot of Proyectos did, now here
+(globalThis as { React?: unknown }).React = React;
+const comp = (await import(new URL("../ui/src/components/paleta/paleta.tsx", import.meta.url).href)) as Record<string, any>;
+const { TooltipProvider } = (await import(new URL("../ui/src/components/ui/tooltip.tsx", import.meta.url).href)) as Record<string, any>;
+const leer = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
+
+test("the floating button: icon only, named Pedir, no key drawn; «Lo pedido» beside it for the screen's project", () => {
+  const h = React.createElement;
+  const out = renderToStaticMarkup(h(MemoryRouter, { initialEntries: ["/ceo?proyecto=micasa"] }, h(TooltipProvider, null, h(comp.PedirFlotante, { onAbrir: () => {}, proyectos }))));
+  assert.match(out, /<button type="button" class="bi-flota-b" aria-label="Pedir"[^>]*><svg[^]*<\/svg><\/button>/);
+  assert.equal(out.replace(/<[^>]+>/g, "").trim(), "", "no visible word and no shortcut");
+  assert.match(out, /href="\/ceo\?v=pedir&amp;p=micasa"[^>]*aria-label="Lo pedido"|aria-label="Lo pedido"[^>]*href="\/ceo\?v=pedir&amp;p=micasa"/);
+  const css = leer("barra-inicio.css");
+  assert.match(css, /\.bi-flota-b \{[^}]*width: 56px; height: 56px;/);
+  assert.match(css, /\.bi-flota-past \{[^}]*width: 44px; height: 44px;/);
+  assert.match(css, /\.bi-flota \{ right: [^}]*bottom: calc\(var\(--bi-nav, 76px\) \+ 12px/, "over the phone's tab bar");
+  // PLA-I123: the pages end clear of it, by one rule of the shell.
+  assert.match(css, /\.bi-shell:has\(\.bi-flota\) \{ --bi-libre: 96px; \}/);
+  assert.match(css, /\.bi-shell:has\(\.bi-flota\) main :is\(\.tds-page, \.pan-col, [^{]*\{ padding-bottom: var\(--bi-libre\); \}/);
+  assert.match(css, /main \.cor-bf-foot \{ padding-right: 150px; \}/, "Brief's footer ends to its left");
+});
+
+test("PLA-I123: a draft left in the palette marks the floating button, and its name says so", () => {
+  assert.equal(hayBorrador("", 0), false);
+  assert.equal(hayBorrador("  \n", 0), false);
+  assert.equal(hayBorrador("Cambia el botón", 0), true);
+  assert.equal(hayBorrador("", 1), true, "a picture alone");
+  assert.equal(hayBorrador("@casa", 0), false, "picking a project is not a draft");
+  const h = React.createElement;
+  const boton = (borrador: boolean) => renderToStaticMarkup(h(MemoryRouter, null, h(TooltipProvider, null, h(comp.PedirFlotante, { onAbrir: () => {}, proyectos, borrador }))));
+  assert.match(boton(true), /aria-label="Pedir: tienes un borrador"/);
+  assert.match(boton(true), /<span class="bi-flota-dot" aria-hidden="true"/);
+  assert.doesNotMatch(boton(false), /bi-flota-dot|borrador/);
+  assert.match(leer("components/app-shell.tsx"), /<Paleta [^>]*onBorrador=\{setBorrador\}/);
+  // Words that found a page or a project were a search: going there leaves no draft behind.
+  assert.match(leer("components/paleta/paleta.tsx"), /setTexto\(""\);\s*onAbierta\(false\);\s*navigate\(f\.to\);/);
+});
+
+test("PLA-I123: another place opens it, in a mode when it names one; the words stay and the old mode comes back", () => {
+  const g = globalThis as { window?: unknown };
+  const had = g.window;
+  const target = new EventTarget();
+  const seen: unknown[] = [];
+  target.addEventListener("plania:paleta-abrir", (e) => seen.push((e as CustomEvent).detail));
+  g.window = target;
+  try {
+    comp.abrirPaleta();
+    comp.abrirPaleta("pregunta");
+  } finally {
+    if (had === undefined) delete g.window;
+    else g.window = had;
+  }
+  assert.deepEqual(seen, [null, "pregunta"]);
+  assert.match(leer("components/pantalla/te-toca-abajo.tsx"), /onClick=\{\(\) => abrirPaleta\("pregunta"\)\}/);
+  assert.match(leer("components/corriente/todo.tsx"), /onClick=\{\(\) => abrirPaleta\(\)\}/);
+  const src = leer("components/paleta/paleta.tsx");
+  const abre = src.slice(src.indexOf("const modoAntes"), src.indexOf("const borrador"));
+  assert.match(abre, /modoAntes\.current = modo;\s*setModo\(pedido\);/);
+  assert.doesNotMatch(abre, /setTexto|setFotos/, "a waiting draft keeps its words");
+});
+
+test("one Pedir: the bar at the foot and the project's own button are gone; the palette does what they did", () => {
+  assert.throws(() => leer("components/corriente/pedir-bar.tsx"));
+  assert.doesNotMatch(leer("components/corriente/pedir-flota.tsx"), /className=\{?[`"]cor-flota[ `"$]/);
+  const src = leer("components/paleta/paleta.tsx");
+  // A paused project is marked and resumed before a request, never for a question.
+  assert.match(src, /if \(resumesOnSend\(enPausa\(slug\), modo\)\) \{\s*try \{\s*await api\.setProjectPaused\(slug, false\)/);
+  assert.match(src, /pw\.option\(/);
+  assert.match(src, /resumeAndAsk/);
+  // Pictures: chosen, pasted or dropped, sent once the request has its key; a picture that fails never resends the words.
+  assert.match(src, /uploadPedidoImages\(slug, r\.key, fotos\)/);
+  assert.match(src, /pastedFiles\(e\.clipboardData\)/);
+  assert.match(src, /e\.dataTransfer\?\.files/);
+  // A question's toast opens it, and «Lo pedido» is a press away.
+  assert.match(src, /label: p\.seeAnswer/);
+  assert.match(src, /data-control="paleta-lo-pedido"/);
+  // `/` opens it as ⌘K does.
+  assert.match(src, /slashFocuses\(/);
+});
+
+test("the bar: an icon capsule whose names are out of the flow, and a dot that says «En vivo»", () => {
+  const css = leer("barra-inicio.css");
+  assert.match(css, /\.bi-place \{[^}]*min-width: 44px; height: 44px;/);
+  assert.match(css, /\.bi-place-t \{ position: absolute;/, "a name showing never changes the capsule");
+  assert.match(css, /\.bi-nav:has\(:focus-visible\) \.bi-place-t \{ opacity: 1;/);
+  assert.match(css, /@media \(hover: none\) \{\s*\.bi-place [^]*?position: static;/, "with no hover the names stay in sight");
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.bi-place,/);
+  const shell = leer("components/app-shell.tsx");
+  assert.match(shell, /className="bi-live" role="status" aria-label=\{label\} tabIndex=\{0\}/);
+  assert.match(shell, /<TooltipContent>\{tip\}<\/TooltipContent>/);
+  assert.doesNotMatch(shell, /PaletaBoton/);
 });

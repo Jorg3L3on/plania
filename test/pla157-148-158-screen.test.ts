@@ -1,6 +1,5 @@
 // PLA-157, PLA-148 (F-3, F-5, F-6), PLA-158 (F-11, F-30): the screen rules found in a real run, tested without a
-// browser: the PR chip, «Reabrir», the soft review stops, a request's short name, the Publicar list without keys and
-// the secrets covered in «Respuestas a tus preguntas».
+// browser: the PR chip, «Reabrir», the soft review stops, a request's short name, the Publicar list without keys.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -9,7 +8,6 @@ const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import
 const paso = await load("lib/paso.ts");
 const ficha = await load("lib/ficha.ts");
 const nombre = await load("lib/nombre.ts");
-const redact = await load("lib/redact.ts");
 const { words } = await load("lib/i18n.ts");
 const { TABLERO_WORDS } = await load("lib/tablero-words.ts");
 const { FICHA_WORDS } = await load("lib/ficha-words.ts");
@@ -101,26 +99,4 @@ test("PLA-158 (F-30): the Publicar sheet lists the changes by title, without tic
   assert.ok(!list.includes("<Key>"), "no key beside a change");
   assert.match(list, /<b>\{s\.title\}<\/b>/);
   assert.match(list, /<b>\{o\.title\}<\/b>/);
-});
-
-test("PLA-158 (F-11): secret-looking parts of an old question are covered", () => {
-  const r = redact.redactSecrets;
-  const M = redact.MASK;
-  assert.equal(r("Entra con password Hunter2 y revisa el panel"), `Entra con password ${M} y revisa el panel`);
-  assert.equal(r("mi contraseña es gato123."), `mi contraseña es ${M}`);
-  assert.equal(r("contraseña: perro"), `contraseña: ${M}`);
-  assert.equal(r("the password is 'swordfish'"), `the password is '${M}'`);
-  assert.equal(r("clave=abc"), `clave=${M}`);
-  assert.equal(r("Secret=s3cr3t; y sigue"), `Secret=${M}; y sigue`);
-  assert.equal(r("api key: XYZ"), `api key: ${M}`);
-  assert.equal(r("token ghp_abcdefghijklmnop1234"), `token ${M}`);
-  assert.equal(r("usa sk-ant-api03-abcdefgh123 para probar"), `usa ${M} para probar`);
-  assert.equal(r("hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok"), `hash ${M} ok`);
-  assert.equal(r("eyJhbGciOiJIUzI1NiJ9eyJzdWIiOiIxMjM0NTY3ODkwIn0"), M);
-  // Ordinary words stay.
-  for (const s of ["¿cuántos tokens gastamos esta semana?", "la clave del éxito", "Cambia la clave del wifi", "¿Qué falta para publicar?", "unacadenamuylargadeletrassinnumerosparanadaquever"]) assert.equal(r(s), s, s);
-  assert.equal(r(null), "");
-  const t = src("components/corriente/tetoca.tsx");
-  assert.match(t, /redactSecrets\(c\.text\)/);
-  assert.match(t, /redactSecrets\(c\.answer!\.short\)/);
 });

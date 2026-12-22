@@ -1,11 +1,13 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import { LOCALE } from "./locale.js";
+import { SCREEN_PATHS } from "./pantalla.js";
 // PLA-I62: La corriente's address. Pure, so the tests call it directly.
 // PLA-I2-10: the words are in CORRIENTE_LIB_WORDS, in both languages. TAB_NAME and MODES keep their Spanish for their
 // readers; the screen reads tabName() and modesOf().
 //   (nothing)                 the stream, every project by stage
-//   ?v=tetoca|pedir|brief|piezas   the global pages (piezas is the internal kit page; brief is PLA-I63). PLA-379: the
-//                             Asistente page is gone; ?v=asistente opens Pedir
+//   ?v=pedir|piezas           the global pages (piezas is the internal kit page). PLA-379: the Asistente page is gone;
+//                             ?v=asistente opens Pedir. PLA-I123-3: ?v=brief and ?v=tetoca are old addresses: each has
+//                             a page of its own (/brief, /te-toca) and lands there (movedPage)
 //   ?proyecto=<slug>[&t=<door>] a project: its Panel (PLA-I81, the entry), its list (t=todo, PLA-I64), or a door
 //                             (hecho, equipo, motores, maquinas, ajustes)
 //   &ver=<kind>:<ref>         what a tab has open (a paso, a pedido, an idea, a PR, a doc, an entrega, a teammate…)
@@ -37,22 +39,15 @@ export const CORRIENTE_LIB_WORDS = defineWords({
       ya: { name: "Hacerlo ya", line: "Cambios pequeños y claros que se agregan directamente al tablero." },
       pregunta: { name: "Preguntar", line: "El PO analiza el código y responde sin generar ideas ni tareas." },
     },
-    // PLA-I3-6 «Un solo Pedir»: the bar's words.
+    // Pedir's words the palette takes from here.
     pedir: {
       placeholder: {
         forma: "Una idea para darle forma: el PO la entiende y te pregunta…",
         ya: "Un cambio pequeño y claro, directo al tablero…",
         pregunta: "¿Qué quieres saber? El PO lee el código y te contesta…",
       },
-      sending: "Enviando…",
-      ask: "Preguntar",
-      send: "Pedir",
       past: "Lo pedido",
       picture: "Añadir una imagen",
-      error: "No se pudo enviar. Si la máquina está dormida, intenta al despertar.",
-      held: (title: string) => `En pausa. Reanuda ${title} para pedir algo nuevo; lo que ya pediste sigue aquí.`,
-      chipAria: (mode: string) => `Cómo: ${mode}`,
-      menu: "Cómo pedirlo",
     },
     // countWords(): a count in words up to ten.
     numbers: ["Cero", "Un", "Dos", "Tres", "Cuatro", "Cinco", "Seis", "Siete", "Ocho", "Nueve", "Diez"],
@@ -71,15 +66,8 @@ export const CORRIENTE_LIB_WORDS = defineWords({
         ya: "A small, clear change, straight to the board…",
         pregunta: "What do you want to know? The PO reads the code and answers you…",
       },
-      sending: "Sending…",
-      ask: "Ask",
-      send: "Ask",
       past: "Your requests",
       picture: "Add a picture",
-      error: "It could not be sent. If the machine is asleep, try again when it wakes.",
-      held: (title: string) => `Paused. Resume ${title} to ask for something new; what you already asked for stays here.`,
-      chipAria: (mode: string) => `How: ${mode}`,
-      menu: "How to ask",
     },
     numbers: ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],
     oneFem: "One",
@@ -277,7 +265,25 @@ export const pasoAt = (slug: string, k: string | null): Partial<At> => (k ? { sl
 
 /** Where La corriente lives: Compañía (PLA-I62-9; it was built at /corriente, which now redirects here). */
 export const HOME = "/ceo";
-export const hrefOf = (at: Partial<At> & { extra?: Record<string, string> }) => `${HOME}${searchOf(at)}`;
+/** PLA-I123-3: the brief's own page. */
+export const BRIEF_PATH = "/brief";
+/** The places that left Proyectos for a page of their own. */
+const OWN_PAGE: Partial<Record<View, string>> = { brief: BRIEF_PATH, tetoca: SCREEN_PATHS.teToca };
+export const hrefOf = (at: Partial<At> & { extra?: Record<string, string> }): string => {
+  const own = at.slug || !at.view ? undefined : OWN_PAGE[at.view];
+  return own ? `${own}${searchOf({ extra: at.extra })}` : `${HOME}${searchOf(at)}`;
+};
+
+/** PLA-I123-3: where an old address of Proyectos' Brief or Te toca tab lands (null: not one of them). The rest of the
+ *  address goes along, so a link to an earlier day's brief (dia) still opens that day. */
+export function movedPage(search: string): string | null {
+  const q = new URLSearchParams(search);
+  const own = q.get("proyecto") ? undefined : OWN_PAGE[q.get("v") as View];
+  if (!own) return null;
+  q.delete("v");
+  const rest = q.toString();
+  return rest ? `${own}?${rest}` : own;
+}
 
 /** PLA-113 (guided test PLA-86, F-2): every link to /p/<slug> (Inicio, Bandeja, Máquina, the brief, a thread) opens
  * the project in La corriente, and ?task=KEY opens that step, idea or initiative there. The old project page it once
@@ -295,8 +301,7 @@ export function oldProjectHref(slug: string, search: string): string {
 export function legacyHref(at: Partial<At>): string {
   const slug = at.slug ?? null;
   if (!slug) {
-    if (at.view === "tetoca") return "/ceo?edificio";
-    if (at.view === "brief") return "/ceo?v=brief";
+    if (at.view === "tetoca" || at.view === "brief") return hrefOf({ view: at.view });
     return "/ceo";
   }
   const piso = `piso=${encodeURIComponent(slug)}`;
@@ -368,32 +373,6 @@ export function countWords(n: number, one: string, many: string, fem = false, la
 
 export const thousands = (n: number) => n.toLocaleString("en-US");
 
-/** PLA-I92-10 (F-4): the browser's own time zone (where the owner sits), never the server's. */
-export const browserTimeZone = (): string | undefined => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-/** PLA-I92-10 (F-4): the header clock, always in the browser's local time. It took the company's week time zone (the
- * server's, UTC under a service) once that read arrived and local time before it, so it changed between loads. */
-// PLA-I120-2: in sentence case, «lun 21 dic, 15:02».
-export const headerClock = (now: number): string => clockLine(now, browserTimeZone()).toLocaleLowerCase(LOCALE).replace(" · ", ", ");
-
-/** «MAR 17 NOV · 15:06» in the given time zone (the browser's when none). */
-export function clockLine(now: number, timeZone?: string): string {
-  const d = new Date(now);
-  const day = new Intl.DateTimeFormat(LOCALE, { weekday: "short", day: "numeric", month: "short", timeZone })
-    .formatToParts(d)
-    .filter((p) => p.type !== "literal")
-    .map((p) => p.value.replace(".", ""))
-    .join(" ");
-  const time = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(d);
-  return `${day} · ${time}`.toUpperCase();
-}
-
 // ---- which parts La corriente draws already (each phase of PLA-I62 adds its own); the rest link to the building.
 export const BUILT: { views: View[]; tabs: Tab[]; vers: Ver["kind"][] } = {
   views: [...VIEWS],
@@ -418,40 +397,14 @@ export const modesOf = (language: Language = getLanguage()): { id: AskMode; name
 /** The Spanish modes, kept for their readers; the screen reads modesOf(). */
 export const MODES: { id: AskMode; name: string; line: string }[] = modesOf("es");
 
-// PLA-I3-6 «Un solo Pedir»: the bar at the foot is the Pedir inside a project (ADR 0008: the ⌘K palette, lib/paleta.ts,
-// is the Pedir for the rest of the app). Its words and its keys, tested without a browser.
-/** The input's placeholder: the selected mode's line, short enough to read inside the bar. */
-export const PEDIR_PLACEHOLDER: Record<AskMode, string> = CORRIENTE_LIB_WORDS.es.pedir.placeholder;
+/** Pedir's placeholder: the selected mode's line (board Pedir). */
 export const pedirPlaceholder = (mode: AskMode, language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.placeholder[mode];
-/** The send button's word. */
-export const pedirSendLabel = (mode: AskMode, sending = false, language: Language = getLanguage()): string => {
-  const w = words(CORRIENTE_LIB_WORDS, language).pedir;
-  return sending ? w.sending : mode === "pregunta" ? w.ask : w.send;
-};
 /** Shift+Tab from the input: the next mode, round. */
 export const nextMode = (mode: AskMode): AskMode => MODE_IDS[(MODE_IDS.indexOf(mode) + 1) % MODE_IDS.length] ?? "forma";
-// PLA-I2-10: the Spanish constants are kept for their readers; the screen reads the functions.
-export const PEDIR_PAST = CORRIENTE_LIB_WORDS.es.pedir.past;
-export const PEDIR_PICTURE = CORRIENTE_LIB_WORDS.es.pedir.picture;
-export const PEDIR_ERROR = CORRIENTE_LIB_WORDS.es.pedir.error;
-export const PEDIR_MENU = CORRIENTE_LIB_WORDS.es.pedir.menu;
 export const pedirPast = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.past;
 export const pedirPicture = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.picture;
-export const pedirError = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.error;
-export const pedirMenu = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.menu;
-/** Paused: one sentence instead of a disabled input. */
-export const pedirHeld = (title: string, language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.held(title);
-/** PLA-I3-7: on a phone the mode is one chip; its menu holds the three modes, the picture button and «Lo pedido». */
-export const pedirChipAria = (mode: AskMode, language: Language = getLanguage()): string =>
-  words(CORRIENTE_LIB_WORDS, language).pedir.chipAria(modesOf(language).find((m) => m.id === mode)?.name ?? "");
-/** The key hint: `/` at rest, `↵` while the input has focus. */
-export const pedirKeyHint = (focused: boolean): string => (focused ? "↵" : "/");
-/** `/` focuses the input unless a field already has focus, a modifier is held, or a sheet is open. */
-// PLA-I114-1: the floating Pedir button shows only on a project's Panel and Todo. On the other tabs (Mapa above all)
-// it covered the page's own buttons; there the panel opens only when asked («Pedir un cambio aquí»).
-export const PEDIR_FLOTA_TABS: readonly Tab[] = ["panel", "todo"];
-export const pedirFlotaShows = (tab: Tab | null | undefined): boolean => !!tab && PEDIR_FLOTA_TABS.includes(tab);
 
+/** `/` opens Pedir unless a field already has focus, a modifier is held, or a sheet is open. */
 export function slashFocuses(e: { key: string; meta?: boolean; ctrl?: boolean; alt?: boolean }, active: { tag: string; editable?: boolean } | null, sheetOpen: boolean): boolean {
   if (e.key !== "/" || e.meta || e.ctrl || e.alt || sheetOpen) return false;
   if (!active) return true;

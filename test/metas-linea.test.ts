@@ -43,19 +43,18 @@ test("the wide panel lists the first three active company goals in the board's o
   assert.deepEqual(metasPrincipales([]), { lista: [], mas: 0 });
 });
 
-test("La máquina and Metas share the column beside the city (board Inicio); they stack below it on a narrow screen", () => {
+test("La máquina and Metas share Inicio's right column; it goes under the card, then under the projects, as the screen narrows", () => {
   const home = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
-  assert.match(home, /<div className=\{cn\("in-fila-ciudad", !\(ver\.maquina \|\| ver\.metas\) && "sola"\)\} data-fila-maquina-metas>/);
   // The side column holds both, machine first, so on a phone the machine comes before the goals.
-  const fila = home.slice(home.indexOf("data-fila-maquina-metas"));
-  assert.ok(fila.indexOf('<div className="in-lado">') < fila.indexOf("<LaMaquina"));
-  assert.ok(fila.indexOf("<LaMaquina") < fila.indexOf("<GoalsHome"));
+  const lado = home.slice(home.indexOf('<div className="in-lado">'));
+  assert.ok(lado.indexOf("<LaMaquina") > 0 && lado.indexOf("<LaMaquina") < lado.indexOf("<GoalsHome"));
   const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
   // The main goal, then the others' list.
   assert.match(src, /<div className="in-meta" data-meta-principal>/);
   assert.match(src, /<ul className="in-metas-resto" data-metas-resto>/);
   const css = readFileSync(new URL("../ui/src/barra-inicio.css", import.meta.url), "utf8");
-  assert.match(css, /@media \(max-width: 1023px\)[^}]*\.in-fila-ciudad \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(css, /@media \(max-width: 1179px\) \{\s*\.in-tres \{[^}]*"lista centro" "lista lado"/);
+  assert.match(css, /@media \(max-width: 859px\) \{\s*\.in-tres \{[^}]*"centro" "lista" "lado"/);
 });
 
 test("the main goal leads: the first active goal, its why, its share and its initiatives as segments", () => {

@@ -1,5 +1,5 @@
-// PLA-I2-10: the words of Pedir, the page (components/corriente/pedir.tsx) and the bar at the foot of La corriente
-// (components/corriente/pedir-bar.tsx), in both languages (lib/i18n.ts).
+// PLA-I2-10: the words of Pedir, the page (components/corriente/pedir.tsx) and the Mapa's Pedir panel
+// (components/corriente/pedir-flota.tsx), in both languages (lib/i18n.ts).
 // No "@/" imports: tests read lib files with node directly.
 import { defineWords } from "./i18n.js";
 

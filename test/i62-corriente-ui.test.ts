@@ -57,7 +57,6 @@ test("I62-1: words, counts and the clock", () => {
   assert.equal(lib.countWords(1, "entrega te espera", "entregas te esperan", true), "Una entrega te espera");
   assert.equal(lib.countWords(14, "x", "pasos"), "14 pasos");
   assert.equal(lib.thousands(1140), "1,140");
-  assert.match(lib.clockLine(Date.parse("2026-11-17T21:06:00Z"), "America/Mexico_City"), /^MAR 17 NOV · 15:06$/);
   assert.equal(lib.hueOf("filmia"), lib.hueOf("filmia"));
 });
 
@@ -69,16 +68,15 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   assert.match(out, /aria-pressed="true" class="cor-opt"/);
   for (const c of ["cor-dot", "cor-agent", "cor-you", "cor-flowline", "cor-logo"]) assert.match(out, new RegExp(`class="([^"]* )?${c}[ "]`), c);
   assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1);
-  const head = html(h(header.Head, { view: "corriente", waiting: 2, now: Date.parse("2026-11-17T21:06:00Z") }));
+  const head = html(h(header.Head, { view: "corriente" }));
   // PLA-I81-1: the view of every project is «Proyectos»; «Panel» is each project's entry.
   assert.match(head, /aria-current="page"[^>]*>Todos</);
-  // PLA-I120-2: what waits is the count on «Te toca»; the header repeats no page name, no pill and no Pedir.
-  assert.match(head, /data-place="tetoca"[^>]*>Te toca<span class="cor-count amber">2<\/span>/);
-  assert.ok(!/te esperan|Pedir|>Proyectos</.test(head), "nothing said twice");
-  assert.match(head, /href="\/machine"[^>]*>Plomería</);
+  // PLA-I123-3: only Todos and Plomería: Te toca and Brief are pages of their own, and the clock, the date and «En vivo»
+  // are gone (the app bar has the live light).
+  assert.deepEqual([...head.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]), [["/ceo", "Todos"], ["/machine", "Plomería"]]);
+  assert.ok(!/te esperan|Pedir|>Proyectos<|En vivo|Detenida|\d{1,2}:\d{2}|cor-count/.test(head), "nothing said twice, no clock");
   assert.ok(!/Plania/.test(head), "the interface never says Plania");
-  const none = html(h(header.Head, { view: "tetoca", waiting: 0, now: 0 }));
-  assert.ok(!none.includes("cor-count"));
+  assert.match(html(h(header.Head, { view: "plomeria" })), /aria-current="page"[^>]*>Plomería</);
   assert.match(html(h(parts.NotYet, { what: "Te toca", to: "/ceo?edificio" })), /href="\/ceo\?edificio"/);
 });
 
@@ -237,20 +235,13 @@ test("I62-3, I64-7, I3-2: Esc steps out one level at a time; one bar: the switch
 
 // ---- PLA-I62-4: Te toca, every pending kind, Entrega
 const pend = await load("components/corriente/pendiente.tsx");
-const toca = await load("components/corriente/tetoca.tsx");
 const pendLinks = { entrega: (d: { id: string }) => `/e/${d.id}`, publicar: () => "/pub", project: (s: string) => `/p/${s}` };
 const card = (d: Record<string, unknown>, p: unknown = project("filmia")) => {
   const { acts, calls } = fakeActs();
   return { out: html(h(pend.Pendiente, { d, p, acts, links: pendLinks, big: true })), calls };
 };
 
-test("I62-4: Te toca's headline, the absent kinds, and each card's word", () => {
-  assert.equal(toca.tocaHeadline([]), "Nada te espera.");
-  assert.equal(toca.tocaHeadline([decision("a", "f", "deliverable"), decision("b", "f", "pr")]), "Dos entregas esperan tu decisión.");
-  assert.equal(toca.tocaHeadline([decision("a", "f", "question")]), "Una cosa espera tu decisión.");
-  assert.equal(toca.absentLine([decision("a", "f", "deliverable")]), "Sin preguntas, planes por aprobar ni pasos tuyos pendientes.");
-  assert.equal(toca.absentLine([decision("a", "f", "question"), decision("b", "f", "plan")]), "Sin pasos tuyos pendientes.");
-  assert.equal(toca.absentLine([]), null);
+test("I62-4: each card's word", () => {
   assert.equal(pend.kindWord({ ...decision("a", "f", "deliverable"), asker: { role: "taller" } }), "Entrega · Taller");
   assert.equal(pend.kindWord({ ...decision("a", "f", "step"), actions: ["aplicar"], file_step: { path: "x" } }), "Paso tuyo · archivo");
   assert.equal(pend.kindWord({ ...decision("a", "f", "deliverable"), actions: ["verificar"], hold: "fallan" }), "Algo falló");
@@ -445,7 +436,7 @@ test("I62-9: each old building address opens its screen in La corriente", async 
   assert.equal(ceo.ownAddress("?p=filmia"), false);
 });
 
-test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone, the .city- rules stay (PLA-I63-5 retired .bc-; the old project page took .sb-/.ahl- with it)", () => {
+test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone, and the .city- rules with Inicio's city (PLA-I123-2; PLA-I63-5 retired .bc-; the old project page took .sb-/.ahl- with it)", () => {
   const app = readFileSync(new URL("../ui/src/App.tsx", import.meta.url), "utf8");
   const ceo = readFileSync(new URL("../ui/src/pages/ceo.tsx", import.meta.url), "utf8");
   const index = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
@@ -453,8 +444,7 @@ test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone,
   assert.match(ceo, /<CorrientePage \/>/);
   assert.doesNotMatch(ceo, /edificio\//);
   assert.doesNotMatch(index, /\.edi-/);
-  assert.ok(index.includes(".city-"), ".city-");
-  for (const k of [".sb-", ".ahl"]) assert.ok(!index.includes(k), `${k} rules are gone`);
+  for (const k of [".sb-", ".ahl", ".city"]) assert.ok(!index.includes(k), `${k} rules are gone`);
   assert.ok(!index.includes(".bc-"), ".bc- rules are gone");
 });
 
@@ -474,22 +464,12 @@ test("PLA-59/I66-1: a project's logo is its real logo when Plania has one; witho
   assert.match(none, /<text[^>]*>O<\/text>/);
 });
 
-test("PLA-I88-3: Te toca asks for the goal of a live project whose PO has none, and drops it once set", () => {
+test("PLA-I88-3: the goal is asked of a live project whose PO has none, and dropped once set", async () => {
+  const { sinMeta } = await load("lib/sin-meta.ts");
   const po = [member("po-filmia", "product-owner")];
-  const company = (projects: unknown[]) => ({ projects, brief: null, asistente: { thread_id: "t", state: "idle" } });
-  const { acts } = fakeActs();
-  const render = (projects: unknown[]) => html(h(toca.TeToca, { company: company(projects), decisions: [], focus: null, now: 0, timeZone: "UTC", acts, links: { ...pendLinks, consulta: () => "/c" }, onFocus: () => {}, askTo: "/pedir", onFijar: () => {} }));
-  const none = render([project("filmia", { team: po }), project("micasa", { team: po, paused: true }), project("zigzag", { team: [] })]);
-  assert.match(none, /data-sin-meta="1"/);
-  assert.match(none, /Fijar la meta de Filmia/);
-  assert.match(none, /data-action="fijar-meta"/);
-  assert.match(none, /Una cosa espera tu decisión\./);
-  assert.doesNotMatch(none, /data-toca-empty/, "no «Nada te espera» while a goal is missing");
-  assert.doesNotMatch(none, /Micasa|Zigzag/, "a paused project and one with no PO are not asked");
-  const set = render([project("filmia", { team: po, goal: "Lanzar la beta" })]);
-  assert.doesNotMatch(set, /data-sin-meta/);
-  assert.match(set, /data-toca-empty/);
-  assert.equal(toca.tocaHeadline([], "es", 2), "Dos cosas esperan tu decisión.");
+  const asked = sinMeta([project("filmia", { team: po }), project("micasa", { team: po, paused: true }), project("zigzag", { team: [] })]);
+  assert.deepEqual(asked.map((p: { slug: string }) => p.slug), ["filmia"], "a paused project and one with no PO are not asked");
+  assert.deepEqual(sinMeta([project("filmia", { team: po, goal: "Lanzar la beta" })]), []);
 });
 
 test("PLA-I88-6: a queued question says it waits, with the hold when known; only a running one says the PO reads", async () => {

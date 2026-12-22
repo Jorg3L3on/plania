@@ -60,13 +60,12 @@ test("machine: in use once it runs, stores or found anything", () => {
   assert.equal(maquinaEnUso(m({}, 1), 0), true);
 });
 
-test("the page reads the rules; the city is never gated", () => {
+test("the page reads the rules", () => {
   const src = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
   assert.match(src, /seccionesDe\(\{/);
   assert.match(src, /<Seccion show=\{ver\.metas\} id="metas"/);
   // Pedir left Inicio for the palette (ADR 0008).
   assert.doesNotMatch(src, /PedirHome/);
-  assert.doesNotMatch(src, /ver\.ciudad/);
   // Same cache as the card: no request of its own.
   assert.match(src, /queryKey: \["guia"\]/);
 });
@@ -83,16 +82,18 @@ test("the guide takes the page's mode: the welcome leads with no project, a line
   assert.match(card, /<h2 id="guia-titulo" className="in-guia-titulo">/);
   assert.doesNotMatch(card, /<h1/);
   assert.match(card, /mutationFn: api\.guiaEjemplo/);
+  // PLA-I123: no Pedir of its own: the floating button is the one.
+  assert.doesNotMatch(card, /pedirSugerido|guia-pedir/);
   // The line is the owner's light: it waits on the owner.
   assert.match(card, /<div className="in-aviso ambar" role="status">/);
   // The dialog sits after the card's presence, so hiding the card never cuts the dialog's close short.
   assert.ok(card.indexOf("<GuiaWizard") > card.lastIndexOf("</AnimatePresence>"));
 });
 
-test("La máquina is a card of labelled rows beside the city, the projects a row of tiles under them (board Inicio)", () => {
+test("La máquina is a card of labelled rows on Inicio's right, the goals under it (canvas «Inicio», PLA-I123-2)", () => {
   const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"), parts.indexOf("export function Proyectos"));
+  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
   assert.match(bloque, /<dl className="in-filas">/);
   assert.match(bloque, /data-fila="puertos"/);
   // The audit's warning: one row with each kind's count, the first finding as its title; the total rides on
@@ -101,19 +102,15 @@ test("La máquina is a card of labelled rows beside the city, the projects a row
   assert.doesNotMatch(bloque, /<button/);
   assert.equal(bloque.match(/to="\/machine"/g)?.length, 1, "one way to the machine");
   assert.match(bloque, /\{warn > 0 \? w\.seeMachineWarnings\(warn\) : w\.seeMachine\}/);
-  // Each tile carries its own ports.
-  const proyectos = parts.slice(parts.indexOf("export function Proyectos"));
-  assert.match(proyectos, /<TileCard t=\{x\} puertos=\{porProyecto\.get\(x\.slug\) \?\? \[\]\} \/>/);
-  // In the plan's order: La máquina, then the goals beside the city, then the projects (PLA-I77-4: Próximo is gone).
-  assert.doesNotMatch(page, /<Proximo/);
-  const orden = ["<Ciudad", "<LaMaquina", "<Seccion show={ver.metas}", "<Proyectos"].map((t) => page.indexOf(t));
+  // The page's order is a phone's: the card, the projects, the machine, the goals.
+  const orden = ["<Centro", "<ProyectosLista", "<LaMaquina", "<Seccion show={ver.metas}"].map((t) => page.indexOf(t));
   assert.ok(orden.every((n, k) => n > 0 && (k === 0 || n > orden[k - 1]!)), String(orden));
 });
 
 test("La máquina and Metas read the same way: a title, labelled content, the way in at the foot", () => {
   const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
   const goals = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"), parts.indexOf("export function Proyectos"));
+  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
   const metas = goals.slice(goals.indexOf("export function GoalsHome"), goals.indexOf("function MetaPrincipal"));
   assert.match(bloque, /<h2 id="la-mac-titulo" className="in-h3">\{w\.machine\}<\/h2>/);
   assert.match(metas, /<h2 id="metas-titulo" className="in-h3">\{w\.goals\}<\/h2>/);

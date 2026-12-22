@@ -21,10 +21,11 @@ import { TokensPage } from "@/pages/tokens";
 import { LightPage } from "@/pages/light";
 import { CeoPage, CorrienteRedirect } from "@/pages/ceo";
 import { CalidadPage } from "@/pages/calidad";
+import { BriefPage } from "@/pages/brief";
 import { TeTocaPage } from "@/pages/pantalla";
 import { SCREEN_PATHS } from "@/lib/pantalla";
 import { LEGACY_REDIRECTS } from "@/lib/compania";
-import { oldProjectHref } from "@/lib/corriente";
+import { BRIEF_PATH, oldProjectHref } from "@/lib/corriente";
 
 // What the cached app shows when the server can't be reached, e.g. a home-screen launch with no network.
 // It retries on its own when the network comes back. Night look (board SinConexion), styles in entrada.css.
@@ -104,8 +105,8 @@ export function App() {
         <Route path="/ceo" element={<CeoPage />} />
         {/* PLA-I62-9: La corriente was built at /corriente; it is Compañía now. */}
         <Route path="/corriente" element={<CorrienteRedirect />} />
-        {/* PLA-I63-5: the brief lives in Compañía; the old address stays for saved links and notices. */}
-        <Route path="/brief" element={<Navigate to="/ceo?v=brief" replace />} />
+        {/* PLA-I123-3: the brief has its own page; /ceo?v=brief (saved links, notices) lands here (pages/ceo.tsx). */}
+        <Route path={BRIEF_PATH} element={<BriefPage />} />
         {/* PLA-I30-2: Ahora, Metas and Equipo live on Compañía now. */}
         {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
           <Route key={from} path={from} element={<Navigate to={to} replace />} />
