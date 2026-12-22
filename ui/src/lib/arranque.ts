@@ -47,6 +47,11 @@ export const ARRANQUE_WORDS = defineWords({
         por: "No pudo preparar la copia de la base con la que trabaja el constructor",
         arregla: "Revisa que la base de la app sea local y esté encendida (Máquinas) y vuelve a intentarlo. El constructor nunca trabaja sobre la base de la app.",
       },
+      // PLA-I103-16
+      "the run's test database would be the live database": {
+        por: "La base de pruebas de esta corrida sería la base real de Plania",
+        arregla: "Plania no deja que una corrida suya toque su base real. Revisa la carpeta de trabajo de la corrida y vuelve a intentarlo.",
+      },
       "base not allowed": {
         por: "La rama de origen no está permitida",
         arregla: "El paso tiene que partir de la copia de prueba, no de la versión publicada: cámbialo en el paso.",
@@ -74,6 +79,10 @@ export const ARRANQUE_WORDS = defineWords({
       "worktree add": {
         por: "No pudo crear la carpeta de trabajo",
         arregla: "Revisa el repositorio en la máquina (espacio en disco, carpetas que ya existen) y vuelve a intentarlo.",
+      },
+      "branch in another folder": {
+        por: "La rama de este paso está abierta en otra carpeta de la máquina",
+        arregla: "Cierra lo que esté usando esa rama en la máquina (otra carpeta del repositorio) y vuelve a intentarlo.",
       },
       "read copy checkout": {
         por: "No pudo poner al día la copia de lectura",
@@ -106,6 +115,10 @@ export const ARRANQUE_WORDS = defineWords({
       },
     } as Record<string, ArranqueWords>,
     line: (por: string, arregla: string) => `No pudo arrancar: ${por}. ${arregla}`,
+    // PLA-349: the same reason on the initiative's ficha and on the step's page (it was only in Historial).
+    cap: "No pudo arrancar",
+    delPaso: (n: number) => `El paso ${n} no pudo arrancar`,
+    sinCausa: "Plania no guardó la causa. El detalle está en Historial.",
   },
   en: {
     fallos: {
@@ -141,6 +154,10 @@ export const ARRANQUE_WORDS = defineWords({
         por: "Could not prepare the database copy the builder works on",
         arregla: "Check that the app's database is local and on (Machines), then try again. The builder never works on the app's own database.",
       },
+      "the run's test database would be the live database": {
+        por: "This run's test database would be Plania's real database",
+        arregla: "Plania never lets one of its own runs touch its real database. Check the run's working folder and try again.",
+      },
       "base not allowed": {
         por: "The starting branch is not allowed",
         arregla: "The step has to start from the test copy, not from the published version: change it in the step.",
@@ -168,6 +185,10 @@ export const ARRANQUE_WORDS = defineWords({
       "worktree add": {
         por: "It couldn't make the working folder",
         arregla: "Check the repository on the machine (disk space, folders that already exist) and try again.",
+      },
+      "branch in another folder": {
+        por: "This step's branch is open in another folder on the machine",
+        arregla: "Close whatever is using that branch on the machine (another folder of the repository) and try again.",
       },
       "read copy checkout": {
         por: "It couldn't bring the reading copy up to date",
@@ -199,6 +220,9 @@ export const ARRANQUE_WORDS = defineWords({
       },
     },
     line: (por: string, arregla: string) => `Couldn't start: ${por}. ${arregla}`,
+    cap: "Couldn't start",
+    delPaso: (n: number) => `Step ${n} couldn't start`,
+    sinCausa: "Plania did not keep the cause. The detail is in History.",
   },
 });
 
@@ -223,4 +247,29 @@ export function arranqueOf(summary: string | null | undefined, language: Languag
 export function arranqueLine(summary: string | null | undefined, language: Language = getLanguage()): string | null {
   const w = arranqueOf(summary, language);
   return w ? words(ARRANQUE_WORDS, language).line(`${w.por.charAt(0).toLowerCase()}${w.por.slice(1)}`, w.arregla) : null;
+}
+
+// ---- PLA-349: a step whose start failed says why where the owner reads the step: the initiative's ficha (Resumen)
+// and the step's page. It was written only in Historial, under «avisos de máquinas plegados».
+export type PasoArranque = { key: string; status: string; phase?: number | null; arranque?: { summary: string; at: string | null } | null };
+export type ArranqueAviso = { key: string; n: number | null; cap: string; capPaso: string | null; text: string; at: string | null };
+/** Once a step is delivered or in, an old failed start is no longer news. */
+const ARRANCO = ["In review", "Merged", "Released", "Done", "Won't do"];
+
+/** One step's notice: what happened and what fixes it. Null: its newest run did start, or the step went on. */
+export function arranqueAviso(t: PasoArranque | null | undefined, language: Language = getLanguage()): ArranqueAviso | null {
+  if (!t?.arranque || ARRANCO.includes(t.status)) return null;
+  const w = words(ARRANQUE_WORDS, language);
+  const f = arranqueOf(t.arranque.summary, language);
+  const n = t.phase ?? null;
+  return { key: t.key, n, cap: w.cap, capPaso: n === null ? null : w.delPaso(n), text: f ? `${f.por}. ${f.arregla}` : w.sinCausa, at: t.arranque.at };
+}
+
+/** The initiative's notice: its first step (in plan order) whose start failed. */
+export function arranqueAvisoDe(steps: readonly PasoArranque[], language: Language = getLanguage()): ArranqueAviso | null {
+  for (const t of [...steps].sort((a, b) => (a.phase ?? 999) - (b.phase ?? 999))) {
+    const a = arranqueAviso(t, language);
+    if (a) return a;
+  }
+  return null;
 }

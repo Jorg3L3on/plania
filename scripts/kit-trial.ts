@@ -27,7 +27,17 @@ import { parseArgs } from "node:util";
 import { defaultGit, type GitFn } from "../src/runner/worktree.js";
 import { memoryRoom, readMachine, type MachineFacts } from "../src/runner/admission.js";
 import { denySettings } from "../src/runner/deny.js";
-import { claudeArgs, claudeBin, replayEnv } from "./replay.js";
+import { claudeBin, replayEnv } from "./replay.js";
+
+// A prompt trial's run: the kit file appended, no Plania server, a few turns. Ticket replays start runs the runner's
+// way instead (scripts/replay.ts replayArgs, PLA-I96-6); a prompt case only checks one answer's words.
+export function claudeArgs(input: { prompt: string; settingsPath: string; mcpConfigPath: string; maxTurns: number; rolePrompt: string | null; kit: string | null; model: string | null }): string[] {
+  const args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "--permission-prompts", "none", "--settings", input.settingsPath, "--mcp-config", input.mcpConfigPath, "--strict-mcp-config", "--max-turns", String(input.maxTurns)];
+  if (input.rolePrompt) args.push("--append-system-prompt-file", input.rolePrompt);
+  if (input.kit) args.push("--plugin-dir", input.kit);
+  if (input.model) args.push("--model", input.model);
+  return args;
+}
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 

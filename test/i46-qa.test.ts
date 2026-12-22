@@ -124,7 +124,7 @@ function runnerFakes() {
   return { deps, spawned };
 }
 let rf = runnerFakes();
-const qaDeps = () => ({ exec, git, env: rf.deps.env, worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
+const qaDeps = () => ({ exec, git, env: rf.deps.env, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
 
 const pid = async (slug: string) => (await raw.query(`select id from projects where slug = $1`, [slug])).rows[0].id as string;
 const lane = async (key: string) => (await raw.query(`select * from qa_lanes where task_key = $1 order by created_at desc limit 1`, [key])).rows[0];
@@ -250,7 +250,7 @@ test("I46-9 settings: settings.qa is validated by set_project; the review model 
   assert.equal(qa.parseReport(report("pass", ["pass"]), [1, 2]), null, "every check-list item must be marked");
 });
 
-test("I46-9 #1 #4: a code delivery gets tests, captures, a fresh review and check-list marks before Te toca; nothing is written to the repo", async () => {
+test("I46-9 #1 #4: a code delivery gets tests, a fresh review and check-list marks before Te toca; nothing is written to the repo", async () => {
   const key = await newTicket("Formulario de registro");
   await qa.setPoChecks(db, { project: "zigzag", key, items: ["El correo se guarda", "Se ve bien a 390", "Muestra el error si falta el correo"] }, A.actor);
   await deliver(key, SHA1, 11);
@@ -267,14 +267,14 @@ test("I46-9 #1 #4: a code delivery gets tests, captures, a fresh review and chec
   assert.equal(l.diff_lines, 13);
   assert.equal(l.model, "sonnet", "a 13-line change reviews on the smaller model");
   assert.deepEqual(l.verify.map((v: Json) => [v.name, v.ok, v.pass, v.fail]), [["test", true, 14, 0], ["typecheck", true, null, null]]);
-  assert.deepEqual(l.capture.still_ids.length, 2);
+  assert.equal(l.capture, null, "PLA-I109-4: QA takes no photos: the builder's are the delivery's");
   // The verify commands ran in the delivery's checkout with the shell basics only (never Plania's env).
   assert.deepEqual(execCalls.map((c) => c.command), ["pnpm test", "pnpm typecheck"]);
   assert.equal(execCalls[0]!.cwd, worktreePathFor(ROOT, "zigzag", key));
   // PLA-I2-13 #1: none of Plania's secrets, and no Claude sign-in, reach a QA command.
   for (const k of ["DATABASE_URL", "MCP_BEARER_TOKEN", "MCP_READ_TOKEN", "SESSION_SECRET", "GITHUB_TOKEN", "VAPID_PRIVATE_KEY", "PLANIA_CI_TOKEN", "ANTHROPIC_API_KEY"]) assert.equal(execCalls[0]!.env![k], undefined, k);
   assert.deepEqual(Object.keys(execCalls[0]!.env!).filter((k) => k.startsWith("PLANIA_")), []);
-  assert.deepEqual([appStarts.at(-1)!.command, appStops], ["pnpm dev --port 4455", 1]);
+  assert.deepEqual([appStarts.length, appStops], [0, 0], "no app started for photos");
   assert.equal(await card(key), null, "still QA's turn");
 
   // The review: one QA run, queued through the runner, fresh session, read-only, on the smaller model.
@@ -311,11 +311,10 @@ test("I46-9 #1 #4: a code delivery gets tests, captures, a fresh review and chec
 
   // Results on the ticket, the QA summary last.
   const results = (await raw.query(`select kind, verdict, cite, counts, attachments, commit from results where task_id = (select id from tasks where key = $1) order by created_at`, [key])).rows;
-  assert.deepEqual(results.map((r) => [r.kind, r.verdict]), [["test", "pass"], ["visual", "pass"], ["subagent", "pass"], ["verify", "pass"]]);
+  assert.deepEqual(results.map((r) => [r.kind, r.verdict]), [["test", "pass"], ["subagent", "pass"], ["verify", "pass"]], "PLA-I109-4: no visual result of QA's own");
   assert.deepEqual(results[0].counts, { pass: 14, fail: 0 });
-  assert.equal(results[1].attachments[0], "http://127.0.0.1:3737/api/projects/zigzag/captures/22222222-2222-4222-8222-222222222222.png");
-  assert.match(results[3].cite, /QA pasa \(intento 1\) · pruebas 14 de 14 · revisión pasa · check list 3 de 3 · 2 capturas/);
-  assert.equal(results[3].commit, SHA1);
+  assert.match(results[2].cite, /QA pasa \(intento 1\) · pruebas 14 de 14 · revisión pasa · check list 3 de 3$/);
+  assert.equal(results[2].commit, SHA1);
 
   // Now it is the owner's turn: the card shows, with no QA hold.
   const c = await card(key);
@@ -340,8 +339,7 @@ test("I46-9 #1 #4: a code delivery gets tests, captures, a fresh review and chec
   });
   assert.deepEqual(ev.review, { verdict: "pass", notes: "Hace lo que pide el ticket.", model: "sonnet" });
   assert.deepEqual(ev.checklist.map((x: Json) => [x.n, x.text, x.mark]), [[1, "El correo se guarda", "pass"], [2, "Se ve bien a 390", "pass"], [3, "Muestra el error si falta el correo", "pass"]]);
-  assert.deepEqual(ev.captures.ids, ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]);
-  assert.equal(ev.captures.image_urls[0], "/api/projects/zigzag/captures/22222222-2222-4222-8222-222222222222.png");
+  assert.equal(ev.captures, null, "no photos of QA's own");
   assert.deepEqual([ev.lane.attempt, ev.lane.commit, ev.lane.head_after, ev.lane.returned], [1, SHA1, SHA1, false]);
   assert.equal((await app.request(`/api/projects/zigzag/qa/${key}`)).status, 401, "screen cookie only");
   assert.equal((await app.request(`/api/projects/zigzag/qa/ZIG-999`, { headers: jorge() })).status, 404);
@@ -527,94 +525,178 @@ test("PLA-I74-9: a checkout with a build script gets the host's build as the las
   await setProject(db, { project: "zigzag", version: p2.version, settings: { qa: rest } } as never, A);
 });
 
-// PLA-191: with capture.database, QA's photos run on a throwaway copy of the app's database: the app and the photo
-// step (where the test-user command runs) get its address, and it is dropped when the photos end, even on failure.
-// The copy maker is faked: no database is made here.
-async function withCaptureDb<T>(fn: (key: string) => Promise<T>, title: string): Promise<T> {
-  const key = await newTicket(title);
-  const db0 = { env_var: "DATABASE_URL", migrate_command: "npm run db:migrate" };
-  const project = `(select project_id from tasks where key = $1)`;
-  await raw.query(`update projects set settings = jsonb_set(settings, '{capture,database}', $2::jsonb) where id = ${project}`, [key, JSON.stringify(db0)]);
-  try {
-    return await fn(key);
-  } finally {
-    await raw.query(`update projects set settings = settings #- '{capture,database}' where id = ${project}`, [key]);
-  }
-}
-const COPY_URL = "postgres://localhost:5432/app_qa";
-function copyFake(result: "ok" | "fail") {
-  const calls: Json[] = [];
-  let drops = 0;
-  const fn = async (_db: Db, input: Json) => {
-    calls.push(input);
-    return result === "ok"
-      ? { ok: true as const, env: { DATABASE_URL: COPY_URL }, name: "app_qa", drop: async () => void drops++ }
-      : { ok: false as const, error: "No se pudo copiar la base de la app (app_qa)", tail: [] };
-  };
-  return { fn, calls, drops: () => drops };
-}
+// PLA-I109-4: QA takes no photos, so it makes no copy of the app's database for them (PLA-191's tests went with it).
+
 async function tickWith(over: Json) {
   const out = await qa.sweepQa(db, new Date(), { ...(qaDeps() as Json), ...over } as never);
   await qa.waitForQa();
   return out;
 }
 
-test("PLA-191 #1: QA's app and photo step get the throwaway database, which is dropped after the photos", async () => {
-  await withCaptureDb(async (key) => {
-    await deliver(key, SHA1, 31);
-    const copy = copyFake("ok");
-    const starts: Json[] = [];
-    const caps: Json[] = [];
-    await tickWith({
-      copyDatabase: copy.fn,
-      startApp: async (i: Json) => (starts.push(i), { ok: true, error: null, stop: async () => undefined }),
-      capture: async (d: Db, i: Json) => (caps.push(i), capture(d, i as never)),
-    });
+test("PLA-I87-13: a failed install ends the lane as Plania's problem; the later steps are not counted against the delivery", async () => {
+  const p = await findProject(db, "zigzag");
+  const before = p.settings.qa;
+  await setProject(db, { project: "zigzag", version: p.version, settings: { qa: { verify: [{ name: "install", command: "npm ci --prefer-offline" }, { name: "test", command: "pnpm test" }] } } } as never, A);
+  try {
+    const key = await newTicket("Instalación rota");
+    verifyOut["npm ci --prefer-offline"] = { code: 1, out: "npm error code MODULE_NOT_FOUND\n" };
+    // PLA-I92-2: its own PR number. Reusing #12 moved an earlier ticket's PR head, reopened that ticket's lane, and the
+    // two lanes raced for the one checking slot.
+    await deliver(key, SHA1, 35);
+    await tick();
     const l = await lane(key);
-    assert.equal(copy.calls.length, 1);
-    assert.equal(copy.calls[0]!.suffix, "_qa");
-    assert.equal(copy.calls[0]!.wt, worktreePathFor(ROOT, copy.calls[0]!.slug, key), "in the delivery's own checkout");
-    assert.deepEqual(copy.calls[0]!.cfg, { env_var: "DATABASE_URL", migrate_command: "npm run db:migrate" });
-    assert.deepEqual(starts[0]!.env, { DATABASE_URL: COPY_URL }, "the app runs on the copy");
-    assert.deepEqual(caps[0]!.env, { DATABASE_URL: COPY_URL }, "the test-user command gets the copy");
-    assert.equal(copy.drops(), 1, "dropped when the photos end");
-    assert.equal(l.capture.still_ids.length, 2);
-  }, "Fotos con base propia");
+    assert.equal(l.status, "error");
+    assert.match(l.hold, /^No se pudieron instalar las dependencias \(npm ci --prefer-offline\): npm error code MODULE_NOT_FOUND/);
+    assert.equal(l.returned, false);
+    assert.equal((await ticket(key)).status, "In review", "not sent back to Taller");
+    assert.ok(!execCalls.some((c) => c.command === "pnpm test"), "the steps after a failed install do not run");
+  } finally {
+    const q = await findProject(db, "zigzag");
+    await setProject(db, { project: "zigzag", version: q.version, settings: { qa: before } } as never, A);
+  }
 });
 
-test("PLA-191 #1: the copy is dropped even when the photos fail", async () => {
-  await withCaptureDb(async (key) => {
-    await deliver(key, SHA1, 32);
-    const copy = copyFake("ok");
-    await tickWith({
-      copyDatabase: copy.fn,
-      capture: async () => {
-        throw new Error("Chrome se cerró");
-      },
-    });
-    const l = await lane(key);
-    assert.match(l.capture.error, /Chrome se cerró/);
-    assert.equal(copy.drops(), 1);
-  }, "Fotos que fallan");
+test("PLA-I87-13: installs of one project run one at a time; another project's do not wait", async () => {
+  const { withInstallLock, isInstallStep } = await import("../src/captures/install-lock.js");
+  const order: string[] = [];
+  const job = (tag: string, ms: number) => async () => {
+    order.push(`${tag}+`);
+    await new Promise((r) => setTimeout(r, ms));
+    order.push(`${tag}-`);
+  };
+  await Promise.all([withInstallLock("zigzag", job("qa", 40)), withInstallLock("zigzag", job("copia", 10)), withInstallLock("filmia", job("otro", 5))]);
+  assert.ok(order.indexOf("qa-") < order.indexOf("copia+"), order.join(" "));
+  assert.ok(order.indexOf("otro+") < order.indexOf("qa-"), "another project does not wait");
+  assert.equal(isInstallStep({ name: "install", command: "make deps" }), true);
+  assert.equal(isInstallStep({ name: "deps", command: "npm ci --prefer-offline" }), true);
+  assert.equal(isInstallStep({ name: "test", command: "pnpm test" }), false);
 });
 
-test("PLA-191 #2 #3: a copy that cannot be made is the photo step's error; without capture.database no copy is asked", async () => {
-  await withCaptureDb(async (key) => {
-    await deliver(key, SHA1, 33);
-    const copy = copyFake("fail");
-    const starts: Json[] = [];
-    await tickWith({ copyDatabase: copy.fn, startApp: async (i: Json) => (starts.push(i), { ok: true, error: null, stop: async () => undefined }) });
-    const l = await lane(key);
-    assert.equal(l.capture.error, "No se pudo copiar la base de la app (app_qa)");
-    assert.deepEqual([l.capture.ok, l.capture.failed], [0, 0]);
-    assert.equal(starts.length, 0, "the app is not started without its database");
-  }, "Sin copia posible");
-  const key = await newTicket("Sin base en los ajustes");
-  await deliver(key, SHA1, 34);
-  const copy = copyFake("ok");
-  const caps: Json[] = [];
-  await tickWith({ copyDatabase: copy.fn, capture: async (d: Db, i: Json) => (caps.push(i), capture(d, i as never)) });
-  assert.equal(copy.calls.length, 0);
-  assert.deepEqual(caps[0]!.env, {});
-  assert.equal((await lane(key)).capture.still_ids.length, 2);
+test("PLA-I87-20: the builder's re-delivery of the same commit gets its own lane and reads «en cola de QA»; an owner move opens none", async () => {
+  const { projectEtapas } = await import("../src/api/etapa.js");
+  const statusEvent = (key: string, from: string) =>
+    raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'task.status', '{"agent":"taller-zz","session_id":"run-x"}'::jsonb, $2::jsonb from tasks where key = $1`, [key, JSON.stringify({ from, to: "In review" })]);
+  const etapa = async (key: string) => (await projectEtapas(db, await findProject(db, "zigzag"))).byTicket.get(key)?.etapa;
+  const key = await newTicket("Reentrega igual");
+  verifyOut["pnpm test"] = { code: 1, out: "ℹ tests 14\nℹ pass 12\nℹ fail 2\n" };
+  await deliver(key, SHA1, 51);
+  await tick();
+  assert.equal((await lane(key)).status, "fail");
+  assert.equal((await ticket(key)).status, "Ready");
+  await new Promise((r) => setTimeout(r, 5));
+  // The builder delivers the same commit again (In progress → In review).
+  await deliver(key, SHA1, 51);
+  await statusEvent(key, "In progress");
+  const e = await etapa(key);
+  assert.deepEqual([e?.etapa, e?.qa], ["en_qa", "queued"], "not «devuelto»: the old verdict is not this delivery's");
+  const out = await tick();
+  assert.equal(out.opened, 1);
+  const l2 = await lane(key);
+  assert.equal(l2.status, "fail", "nothing holds it for photos any more: it ran, and failed again");
+  assert.equal(l2.attempt, 2, "a second fail comes to the owner, as before");
+
+  // An owner move back to In review is not a new delivery.
+  const other = await newTicket("Movida del dueño");
+  await deliver(other, SHA2, 52);
+  verifyOut["pnpm test"] = { code: 0, out: "ℹ pass 14\nℹ fail 0\n" };
+  await tick();
+  await new Promise((r) => setTimeout(r, 5));
+  await raw.query(`update tasks set status_changed_at = now() where key = $1`, [other]);
+  await statusEvent(other, "Needs owner");
+  assert.equal((await tick()).opened, 0);
+});
+
+test("PLA-I87-23: QA's checks get the app's env for names the checkout lacks, and its values never reach a tail", async () => {
+  const APP_DB = "postgres://app:pw-i87-23@localhost:5433/app_own_i87_23"; // gitleaks:allow
+  const appEnv = () => new Map([["DATABASE_URL", APP_DB], ["AUTH_SECRET", "secret-i87-23-value"]]);
+  const key = await newTicket("Build con el env de la app");
+  await deliver(key, SHA1, 43);
+  const before = execCalls.length;
+  await tickWith({ appEnv });
+  const ran = execCalls.slice(before);
+  assert.ok(ran.length > 0, "the verify list ran");
+  for (const c of ran) {
+    assert.equal(c.env?.DATABASE_URL, APP_DB, `${c.command} got the app's database address`);
+    assert.equal(c.env?.AUTH_SECRET, "secret-i87-23-value");
+  }
+  // A failing step that prints a value: the kept tail and the note never carry it.
+  const other = await newTicket("Build que imprime el env");
+  await deliver(other, SHA2, 44);
+  const cmd = ran[ran.length - 1]!.command;
+  verifyOut = { [cmd]: { code: 1, out: `connecting to ${APP_DB}\nError: build failed with secret-i87-23-value\n` } };
+  try {
+    await tickWith({ appEnv });
+    const l = await lane(other);
+    const failed = (l.verify as Json[]).find((v) => v.command === cmd)!;
+    assert.equal(failed.ok, false);
+    assert.doesNotMatch(failed.tail, /pw-i87-23|secret-i87-23-value/);
+    assert.match(failed.tail, /Error: build failed/);
+  } finally {
+    verifyOut = {};
+  }
+});
+
+test("PLA-I87-27: a failed QA step is tried once more when the commit's CI is green or the machine is loaded; never otherwise", async () => {
+  // Which commands the lane runs, from a plain pass.
+  const probe = await newTicket("Lista de QA");
+  await deliver(probe, SHA1, 45);
+  const before = execCalls.length;
+  await tickWith({});
+  const cmds = execCalls.slice(before).map((c) => c.command);
+  const target = cmds[cmds.length - 1]!;
+  // A step that fails once, then passes.
+  const flakyExec = () => {
+    let failed = false;
+    return async (command: string, opts: { cwd: string; env?: NodeJS.ProcessEnv }) => {
+      execCalls.push({ command, cwd: opts.cwd, env: opts.env });
+      if (command === target && !failed) {
+        failed = true;
+        return { code: 1, stdout: "Error: Exceeded timeout of 5000 ms for a test.\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    };
+  };
+  const rowOf = async (key: string) => ((await lane(key)).verify as Json[]).find((v) => v.command === target)!;
+
+  // CI green on this exact commit: tried again, the pass counts.
+  const green = await newTicket("CI en verde");
+  await deliver(green, SHA2, 46);
+  await raw.query(`update pull_requests set ci_state = 'success' where task_id = (select id from tasks where key = $1)`, [green]);
+  await tickWith({ exec: flakyExec() });
+  const g = await rowOf(green);
+  assert.equal(g.ok, true, JSON.stringify(g));
+  assert.equal(g.attempts, 2);
+
+  // The machine loaded around the step: tried again too.
+  const loaded = await newTicket("Máquina cargada");
+  await deliver(loaded, SHA1, 47);
+  await tickWith({ exec: flakyExec(), load: () => 3 });
+  const l = await rowOf(loaded);
+  assert.equal(l.ok, true);
+  assert.equal(l.attempts, 2);
+
+  // Neither: the failure stands, tried once.
+  const plain = await newTicket("Sin motivo para repetir");
+  await deliver(plain, SHA2, 48);
+  await tickWith({ exec: flakyExec() });
+  const p = await rowOf(plain);
+  assert.equal(p.ok, false);
+  assert.equal(p.attempts, undefined);
+  assert.match(p.tail, /Exceeded timeout/);
+});
+
+test("PLA-I87-27: QA's verify list waits while another verify list holds the heavy lane", async () => {
+  const { inHeavyLane } = await import("../src/runner/verify.js");
+  let release!: () => void;
+  const held = inHeavyLane(() => new Promise<void>((r) => (release = r)));
+  const key = await newTicket("Espera el carril pesado");
+  await deliver(key, SHA1, 49);
+  const before = execCalls.length;
+  await qa.sweepQa(db, new Date(), qaDeps());
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(execCalls.length, before, "no verify step ran while the lane was held");
+  release();
+  await held;
+  await qa.waitForQa();
+  assert.ok(execCalls.length > before, "it ran once the lane was free");
 });

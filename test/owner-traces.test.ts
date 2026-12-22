@@ -16,12 +16,12 @@ const { firstStart } = await import("../src/auth/first-start.js");
 const { issueSetupCode } = await import("../src/db/install.js");
 const state = await import("../src/install-state.js");
 const { resetOwnerName } = await import("../src/owner.js");
-const { screenTz, screenLocale, FALLBACK_TZ } = await import("../src/locale.js");
+const { screenTz, screenLocale, machineTz } = await import("../src/locale.js");
 const { defaultFolders } = await import("../src/folders.js");
 const { projectsRoot, worktreeRoot } = await import("../src/runner/worktree.js");
 const { progressSummary, clearProgressCache, dayInTz } = await import("../src/mcp/progress.js");
 const { projectName } = await import("../src/mcp/ceo-signals.js");
-const { instructions } = await import("../src/mcp/protocol.js");
+const { protocolText: instructions } = await import("../src/mcp/protocol.js");
 const { projectColor } = await import("../ui/src/lib/progress.js");
 const { pickLocale, FALLBACK_LOCALE } = await import("../ui/src/lib/locale.js");
 
@@ -39,7 +39,6 @@ const ALLOW: { path: string; why: string }[] = [
   { path: "docs/progress-mockups/", why: "design mockups drawn with the first install's data, history" },
   { path: "src/owner.ts", why: "PLA-I2-14: the old spellings, read on input until protocol 2.25" },
   { path: "ui/src/lib/city.ts", why: "PLA-I2-14: a next step written with the old name still counts until protocol 2.25" },
-  { path: "ui/src/lib/ahora.ts", why: "PLA-I2-14: waits from a server before protocol 2.24 still read" },
 ];
 const TEXT = /\.(ts|tsx|js|mjs|md|css|html|json|sql|py|sh|toml|txt|ya?ml)$/;
 // The product's own home: releases are published from this GitHub repository, so its address may appear (the
@@ -133,7 +132,7 @@ test("check 4: two projects with made-up slugs get an order, a colour and a mark
 });
 
 test("check 5: time zone and locale are read from one place", () => {
-  assert.equal(screenTz({}), FALLBACK_TZ);
+  assert.equal(screenTz({}), machineTz()); // PLA-I108-7: the machine's own zone, not UTC
   assert.equal(screenTz({ PLANIA_TZ: "Europe/Madrid" }), "Europe/Madrid");
   assert.equal(screenLocale({ PLANIA_LOCALE: "es-AR" }), "es-AR");
   assert.equal(pickLocale("es-ES"), "es-ES");

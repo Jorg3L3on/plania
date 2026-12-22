@@ -31,7 +31,7 @@ an older one.
 | `loadLoopState(db, now)` | `src/runner/loop/state.ts` | The snapshot `desired` reads, from Postgres: one read-only repeatable-read transaction, a fixed number of queries (about 15) whatever the plan's size, each bounded by status, a 14-day window or a set of ids |
 | `loopPass(db, now)` | `src/runner/loop/act.ts` | One pass in `on`: read, compute, queue every missing want (below) |
 | `shadowPass(db, now)` | `src/runner/loop/shadow.ts` | One pass in shadow: read, compute, record each new difference as `loop.diff` |
-| The simulation | `src/runner/loop/sim.ts`, `test/loop-sim.test.ts` | Seeded histories over an in-memory model: random writes, lost wakes, crashes |
+| The simulation | `src/runner/loop/sim.ts`, `test/loop-sim-pr.test.ts`, `test/loop-sim.test.ts` | Seeded histories over an in-memory world, played with production's `planPass` and admission core: random writes, lost nudges, crashes |
 
 A want is **met** by any active run (queued, starting, running) on its slot, whoever queued it. It is **answered** once
 a run of that agent on that work, queued at or after the want's time, ended having had its turn: `ok`, `skipped`, or a
@@ -77,7 +77,11 @@ Per missing want, one transaction under `writeTx`'s global advisory lock (`WRITE
 1. the ticket is read again, and the want dropped if a write since the read already met it;
 2. **`held-by-ended-run`** releases the hold an ended run left (In progress → Ready, `claim.released` by
    `{agent: "plania", session_id: "loop"}`), as the watchdog's heal did (PLA-167), so the woken run can claim it;
-3. **`po-scoped-code`** hands the ticket to Taller (`task.assigned`), as PLA-211's rule did;
+3. **`po-scoped-code`** hands the ticket to Taller (`task.assigned`), as PLA-211's rule did. A step the PO's run
+   still holds, or left waiting on the owner, is handed over when the run ends instead (PLA-334,
+   `handPoCodeToTaller`): typed code with a scope and Done when, or with changed files in its copy (then with the
+   copy's branch). A product owner's work run cannot edit the app's files, commit, push or open a PR (deny group
+   `producto`);
 4. `enqueueWake` queues the run, trigger `event`, its reason from `reasonOf` (the switches and the one active run per
    slot are checked there);
 5. the `run.wanted` domain event;
@@ -91,10 +95,79 @@ At most 50 runs a pass; the rest are still missing on the next one. A slot whose
 The loop **never ends a run**. A run something else queued meets a want on its slot, and a run nothing wants is still
 started (in shadow it is recorded as `extra`).
 
+### A seat that keeps ending without moving its step (PLA-I99-7)
+
+Each claim moves a step's status time, so a run that ended holding its step never answered the `held-by-ended-run` want
+that follows it (it was queued before the claim). A seat whose runs kept ending that way was woken again without limit:
+22 runs on one step in 55 minutes, none of which moved it. The count that stops it:
+
+- When a run ends `ok` and its session still holds its ticket In progress, `finishRun` records one
+  `turn.ended_holding` event on the ticket (`recordHeldTurn`, `src/runner/held-turns.ts`): the seat, the run, its
+  closing lines, and `moved`. A run moved its step when it left a result or a question of its own on it, or a commit
+  on its branch made since it started. Anything else is a **no-progress turn**. Failed and stopped runs are not
+  counted here: `src/runner/failed.ts` owns those.
+- `noProgressOf` counts the no-progress turns one seat had in a row since the step last changed. The loop's snapshot
+  carries it as `LTask.noProgress`. After `NO_PROGRESS_TURNS` (2), `desired()` wants no run of that seat on the step,
+  by any rule: not while the ended run still holds it, and not once its lease lapsed and the reaper set it Ready.
+- The step is then the owner's. `turnOf` in `model.ts` says `owner: no_progress`; the screen's turn
+  (`src/state/turn.ts`) says `nobody: no_progress` with no heal, and the watchdog raises its card at once, quoting the
+  last run's closing lines once: «… tomó «…» dos veces seguidas y terminó sin moverlo. Lo último que dijo: «…»».
+- The count starts again when the step changes: a question on it is answered; it moves to a status other than Ready,
+  In progress or Needs owner; anyone other than Plania's own jobs and runs writes on it (the owner on screen, a
+  person's own session); or a run of that seat ends holding it and did move it. A run's own claims and notes, the
+  loop's release, a lapsed lease and the watchdog's card are not changes. After a change the seat is woken once, and
+  has two turns again.
+- A step that stalls again after the owner answered its card gets a new card, which opens with «Otra vez»: the
+  watchdog's one-card-per-window rule holds only while the last card is unanswered, and its own card is never refused
+  as a repeat of an answered question (`ask`'s `again`). Before, the second card was refused
+  (`QUESTION_ALREADY_ANSWERED`) and the step stayed Ready with nobody's turn.
+
 **In tests**, `test/helpers.ts` sets `PLANIA_LOOP_WAIT=1`: the write awaits its pass, so a test that writes and then reads
 the queue sees what the loop queued. `loopSettled()` waits for a pending pass; call it in `beforeEach` and `after`
 before deleting rows. A test that deletes a run gives that turn back (the loop wants it again); end a run instead (status
 `ok`) when the test means "it had its turn".
+
+## Heavy work and lanes (PLA-I99-8)
+
+The machine has one heavy-work queue: `heavySlots` slots (one per 3 GB above 4 GB, so one on an 8 GB machine;
+`PLANIA_HEAVY_SLOTS` overrides it), kept as folders under `<worktrees>/.plania-heavy/slots` (`src/runner/heavy.ts`).
+Everything heavy waits there for a slot:
+
+- a builder run's own `npm`, `npx`, `pnpm` and `yarn` test, type-check and build commands (the wrapper on its `PATH`,
+  `src/runner/heavy-shim.mjs`);
+- the verification lane (PLA-I108-8, `src/runner/verification-lane.ts`): one verification at a time, and a slot **per
+  command**, released between two commands, so a builder's look or a photo pass never waits behind a whole list;
+- the verify list inside `finish` (only with `verify_on_finish: true`), the QA lane's checks and the close's
+  (`inHeavyLane`, `src/runner/verify.ts`), after the one in-process lane that keeps two lists from running together;
+- a photo pass, from its copies' start to its last picture (`src/captures/probador.ts`), taken after its wait for QA
+  so the two never hold each other; its card says it waits.
+
+The time a run's own command waits for a slot is noted by the wrapper in `slots/waits/<run id>/` and the run's limit
+timer adds it, like the time inside `finish` (PLA-I99-6): waiting for the machine never ends a run.
+
+Build lanes follow the machine: unless the owner set the project's caps by hand in Motores, a project runs
+`min(velocidad.carriles, heavySlots)` work runs at once (`lanesOf`, `src/runner/admission.ts`), so a one-slot machine
+builds one step at a time instead of two steps each waiting for the other's build.
+
+## After a resume (PLA-I92-5)
+
+Guided test 7: «Reanudar» queued nine wakes at once (eight PO «question answered» on old initiatives, Research on an old
+idea), the owner's request a minute later waited 26 minutes behind them, and the old idea went on to a 26-minute early
+skeleton. `settleResume` (in `model.ts`) now reads the project's last `project.runs_paused` (`pausedAt`) beside its last
+resume:
+
+- A want whose `since` is older than the pause is **stale**. It is queued with `not_before` = resume +
+  `RESUME_GRACE_MS` (2 min) and trigger `event`.
+- The owner's own request (his «Constrúyelo», or the PO's first turn on a request or idea he made on screen, origin
+  `owner`) is queued with trigger `owner`; admission orders owner runs before event runs, so it goes first. The screen's
+  Pedir, «Constrúyelo» and Reenviar queue their wake with trigger `owner` too.
+- Stale notices (`answer-waiting`, `po-question`, `idea-stage`, `build-asked`) are collapsed to one per seat per
+  initiative (a ticket's parent, else the key): the newest is kept, and once a run of that seat on that initiative was
+  queued since the resume the rest are answered.
+- An idea made before the pause that the owner has not written on since (`ideaUntouchedSince`) is not walked to its next
+  stage, and `deliver_stage` starts no early skeleton for it.
+- Ticket work (a Ready step, a red CI, a hold an ended run left) is delayed, never dropped: a Ready step must stay
+  someone's turn.
 
 ## What PLA-I85-1 removed, and what replaced it
 
@@ -102,7 +175,8 @@ before deleting rows. A test that deletes a run gives that turn back (the loop w
 |---|---|
 | The wake table in `src/runner/events.ts` (`onWriteEvent` and its rules, `wakePoIfWaiting`, `wakeTallerIfWaiting`, `freedBy`, `handToTaller`): about 400 lines | The loop's wants (table below). `events.ts` keeps `enqueueWake`, `eventWakesEnabled` and the helpers explicit requests use |
 | `src/runner/stalled.ts`, the sweep that re-woke an idea's stage owner when nothing moved it | `idea-stage` and `build-asked`, every pass |
-| The turn watchdog's wake (`src/jobs/turns.ts`) | The loop queues the step; the watchdog only logs `turn.healed` with `heal: "loop"`, `woke: false`, `skipped: "the loop queues it"`, and the owner's card says «Plania lo intentó» when the step is still stuck |
+| The turn watchdog's wake (`src/jobs/turns.ts`) | The loop queues the step; the watchdog only logs `turn.healed` with `heal: "loop"`, `woke: false`, `skipped: "the loop queues it"`, and the owner's card says «Plania lo intentó» when the step is still stuck. One exception (PLA-350): a Ready step no run was queued for since it became Ready and that the loop wants a run on is queued by the watchdog after its two minutes (`heal: "wake"`, `woke: true`, the run's id and rule), once. It goes through the loop's own write (`queueStepNow` in `src/runner/loop/act.ts`: the loop's seat, rule and hand-over; `wake.queued` says `source: "watchdog"`), and a want of a Ready rule is skipped while another seat's run is queued on the step, so a step never has two queued runs whichever asks first. A step the loop wants nothing on (a test ticket, one it gave up on) is not queued |
+| The early skeleton's run (`src/mcp/stage-docs.ts`) | Not a want of the loop: Plania queues it once when the plan arrives. A start of it that fails for a cause on the machine is queued again by `afterStartFailure` (`src/runner/start-retry.ts`) within a step's limits (three retries, 5 s, 20 s, 60 s; event `esqueleto.reintento`), while the idea is open and not yet an initiative. When they run out the idea's read carries `skeleton_failed` and its sheet says why (PLA-350) |
 | The wake after a failed run's release (`src/runner/failed.ts`), after a project's resume (`src/api/company-runs.ts`), after the Morning brief's actions (`src/brief/actions.ts`) and after a stage move (`src/runner/stages.ts`) | The writes stay; the loop reads the state they leave. `failed.ts` and the screen's «Seguir» mark their first write `noNudge` so a two-write step starts one pass |
 
 ## `loop.diff`: where it goes and why
@@ -135,28 +209,51 @@ and comes back; a restart records the ones still there once more. At most 50 row
 | Invariant | As code |
 |---|---|
 | At most one writer per workspace | No two live (starting, running) work runs on the same ticket's worktree, or on the same agent's scratch folder of a project; and no two active runs on one (agent, project, work key) slot |
-| Every open step is someone's turn | Every ticket in Ready, In progress, Blocked, Needs owner or In review has a turn (`turnOf`): a run on it, the owner (a delivery, a question, Needs owner, a person's step, a paused project, a plan not started, a step handed back, a run that already had its turn), or another step it waits on. Checked right after the loop acts: between a lost wake and the next pass a step may be nobody's, and that gap is what the loop closes |
+| Every open step is someone's turn | Every ticket in Ready, In progress, Blocked, Needs owner or In review has a turn (`turnOf`): a run on it, the owner (a delivery, a question, Needs owner, a person's step, a paused project, a plan not started, a step handed back, a step its seat stalled on twice in a row, a run that already had its turn), or another step it waits on. Checked right after the loop acts: between a lost wake and the next pass a step may be nobody's, and that gap is what the loop closes |
 | Nothing lands above its level | Every landing was the owner's, or Plania's automatic accept where the project's level allowed what it needed (level 0 nothing, 1 what the screen does not show, 2 everything). An agent never lands |
 
 ## The simulation
 
 `runHistory(seed)` plays one history: two projects (a PO and a Taller each), a company Asistente, a few tickets, some
-chained, then 120 random steps. Each step is one atomic write: the owner's (move to Ready, answer, accept, send back,
-CI red, park a handed-back step, a level, a pause or resume, a message), Plania's automatic accept, admission (one live
-writer per workspace), an agent run's (claim, deliver, ask, hand back, hand to Taller, fail), or a fault:
+chained, then 120 random steps, `STEP_MS` (15 s) apart. Each step is one atomic write: the owner's (move to Ready, a
+request of his own, answer, accept, send back, CI red, park a handed-back step, a level, a pause or resume, a message),
+Plania's automatic accept, admission, an agent run's (claim, deliver, ask, hand back, hand to Taller, fail), or a fault:
 
-- a **lost wake**: the write lands, its wake does not (one write in five);
+- a **lost nudge**: the write lands, the loop pass it asks for does not (one write in five);
 - a **crash in the middle of a write**: the write is worked out and never commits, then the process dies;
-- a **crash between a run's end and its wake** (`finishRun` and `wakePoIfWaiting` are two writes): the end lands, the
-  wake does not;
-- a **process crash**: live runs end `fail` with stop reason `crash`; nothing in memory survives the restart.
+- a **crash between a run's end and its pass** (`finishRun` and its nudge): the end lands, the pass does not;
+- a **process crash**: live runs end `fail` with stop reason `crash`; nothing in memory survives the restart;
+- **a run claims and ends without moving** (PLA-I99-7): a Taller run ends `ok` and leaves its step held, nothing done
+  (one hold in four). A run that takes over such a hold claims it again, which moves the step's status time as in
+  production, so only the count of no-progress turns stops the next wake. A third such turn in a row by one seat is
+  the violation `no_progress_bounded`; the owner may answer a stalled step's card, which starts the count again.
+  `runHistory(seed, { countless: true })` hides the count from the loop: the test uses it to show the check catches a
+  seat woken a third time.
 
-The simulation keeps Plania 1's wake table as a model (it queues as `events.ts` did) to show what the loop closes; the loop ticks now and then. In `on` the loop queues what is missing and
-ends queued runs nobody wants (stop reason `not_wanted`, which answers no want). Then the faults and the owner stop and
-the history must converge within 200 rounds: no live run, nothing queued outside a paused project, `diff` empty, every
-open step someone's turn. In `shadow` every tick must leave the world unchanged. In `off` (no loop) the same faults leave
-steps nobody's: the test shows the checks catch them. The time is the step number; one seed always plays the same
-history. `test/loop-sim.test.ts` runs 1,000 seeds in `on` and 1,000 in `shadow`, in about three seconds.
+PLA-I98-9: the simulation plays **production's decisions**, not copies. A pass queues what `planPass` (`model.ts`, the
+function `loopPass` runs) says, with its trigger and `not_before`; a pass runs after a nudging write, after a run ends,
+at admission and on the timer, as in production. Admission is `admission.ts`'s pure core, the pieces `admit` in
+`runner.ts` runs: `admissionOrder` (not before `not_before`; questions, then the owner's own requests, then priority,
+then age; round-robin over projects), `ceilingFull`, `capHold`, `countersFrom` and `bump`, `lockKeysOf`, and
+preflight's verdict (`agentHold`: a paused project's run ends skipped). A pause stops the project's live runs as
+`setProjectPaused` does. Its own oldest-first admission and its model of Plania 1's wake table are gone: they ignored
+the owner trigger and `not_before`, which is how the PLA-I92-5 resume bug got past it.
+
+Beside the invariants, admission is checked against PLA-I92-5's rule (`owner_first`): a resume's leftover never starts
+within `RESUME_GRACE_MS` of the resume, nor ahead of the owner's own request in its project. In `on` the faults and the
+owner then stop and the history must converge within 200 rounds: no live or queued run, nothing left for a pass to
+queue, every open step someone's turn (a slot that crashed out, `CRASH_RETRIES`, is the owner's card, as the turn
+watchdog gives it). In `shadow` every pass must leave the world unchanged. In `off` (no loop) the same faults leave
+steps nobody's: the test shows the checks catch them. One seed always plays the same history.
+
+| File | Seeds | When |
+|---|---|---|
+| `test/loop-sim-pr.test.ts` | 200 in `on`, about one second | every pull request (`test/critical.txt`) |
+| `test/loop-sim.test.ts` | 1,000 in `on`, 1,000 in `shadow` and 1,000 without the no-progress count, about eight seconds | the full suite |
+
+`PLANIA_SIM_SEEDS=<n>` plays seeds 1..n instead (`PLANIA_SIM_SEEDS=1000` on the PR file is the full run);
+`PLANIA_SIM_SEED=<n>` replays one seed. A failure lists the seeds that failed, their first violations and the command
+that replays each.
 
 ## Every wake rule and the state condition that replaces it
 
@@ -185,7 +282,6 @@ Rules of `src/runner/events.ts`, in the order of its header, then the ones its c
 | 17 | Run ended well → Taller's oldest other workable ticket it owns (`wakeTallerIfWaiting`, PLA-104) | Rule 1 | `ready-taller` |
 | 18 | A switch that is off queues nothing: the company's, a project's for all but Asistente | `desired` wants nothing under a switch that is off, with the same exception | (all) |
 | 19 | One active run per (agent, project, work key); a second wake coalesces (PLA-I60-1) | One want per slot, the first rule that wants it naming it; a want is met by any active run on the slot | (all) |
-| 20 | No wake rule: admission holds a worker (held code `scenarios`) and queues the verifier (PLA-I84-1, `src/world/admission.ts`) | A workable ticket of a project with the world on has an approved behaviour with no hidden scenario: the verifier (role qa) is wanted on it instead of its worker; once it ran without writing, it is the owner's turn. With the loop on it queues the verifier itself; a behaviour approved or retired and a scenario written nudge a pass | `scenarios-first` |
 
 Not wake rules:
 
@@ -222,7 +318,7 @@ is a count of appearances, not of passes.
 
 **What the shadow week would have shown.** The owner dropped it (2026-12-04), so no `loop.diff` from the live plan was
 read before the switch. What was compared instead, against the wake table's tests on `main`: every rule of the table
-above has a `loop-on` test (`test/loop-on.test.ts`, 25 tests, scenarios-first included), and every test of the old table that still describes a
+above has a `loop-on` test (`test/loop-on.test.ts`; the scenarios-first cases went with El mundo in PLA-I93), and every test of the old table that still describes a
 wake was ported to the loop's wording (`test/i31-events.test.ts` and the others the PR lists). The differences found,
 all by design:
 
@@ -281,3 +377,137 @@ MEASURE_WAKES=1 node --import tsx scripts/measure-writes.ts --label main        
 `MEASURE_SETTLE=1` starts each write on an idle server and `MEASURE_GAP=<ms>` idles longer first; `MEASURE_WAIT=1` makes
 each write await its pass, as tests do. Numbers move a lot with what else the Mac runs: interleave the two sides and
 take several rounds.
+
+### One branch per initiative (PLA-I99-10, ADR 0022)
+
+With `settings.velocidad.una_rama` on (the default since PLA-I99-12, for a project with a repository on GitHub), the first builder step of an initiative that
+admission takes puts the initiative on one branch, once, inside admission's transaction (`decideOneBranch`,
+`src/runner/one-branch.ts`): the initiative's branch is set and registered, and one `initiative.one_branch` event is
+written on it. An initiative any of whose steps already recorded a branch, a pull request or a workspace branch of its
+own stays in the old shape. From then on:
+
+- every step of it works in `<root>/<project>/<INITIATIVE KEY>` on that branch (`placeOf`), starting where the step
+  before it ended; the folder, its modules and its build caches are kept between steps, and no step is stacked or cut
+  from the skeleton (the skeleton's idea branch already is the initiative's);
+- the run's lock keys are that folder and branch, so admission holds a second step of the initiative while one runs
+  (`held_code` `lock`) and lanes go to other initiatives and standalone tickets. The loop's `one_writer` invariant
+  counts writers per initiative folder (`LTask.workspace`); the simulation plays the first three tickets of one project
+  as such an initiative, and with per-step locks (`stepLocks`) the check finds two writers;
+- a step waiting on a sibling counts it once it is delivered (In review), whatever `apilar` says (`blockers.ts`).
+
+### Steps built side by side (PLA-I108-12, ADR 0024)
+
+With `settings.velocidad.pasos_a_la_vez` on (the default), a builder's step of an initiative on one branch that does
+not depend on a sibling being built gets a folder and a branch of its own, so both are built at once
+(`decideStepPlace`, `src/runner/parallel-steps.ts`, in admission's transaction):
+
+- the folder is `<root>/<project>/<INITIATIVE KEY>--<STEP KEY>` and the branch `<initiative branch>--<step key>`, cut
+  from the initiative's branch as it stands; the run's lock keys are that folder and branch, so siblings do not hold
+  each other. The place is kept until the step delivers (`step.place` event on the step);
+- it needs room for more than one builder (`builderRoom`: the lanes, the seat's cap, the company's ceiling), the
+  initiative's pull request (a delivered step) and nobody's unfinished work in the initiative's folder. With one lane
+  every step is built in the initiative's folder, as before;
+- a step that takes the initiative's folder waits (`held_code` `lock`) while a sibling has unfinished work in a folder
+  of its own, so the initiative's branch never moves under a live builder;
+- `finish` joins the step onto the initiative's branch (`joinAtFinish`, `src/runner/integrate-step.ts`): the branch
+  moves forward, or gets a merge commit (first parent the branch's tip), and is pushed; one delivery per initiative at
+  a time. A clash is refused in that same `finish` (`STEP_NOT_INTEGRATED`, with the files) and the builder merges the
+  initiative's branch into its own and delivers again. The delivery recorded is the joined commit, so the verification
+  lane's quick checks run on it, and the step's range (`step.commits`) runs from the tip its join found to the joined
+  commit (`step.integrated`);
+- the `one_writer` invariant counts such a step per step; the simulation plays the same decision and also checks that
+  no builder is in the initiative's folder while a sibling is built in its own (`serialSteps` plays the rule off).
+
+## The verification lane (PLA-I108-8)
+
+Delivering takes seconds. The order of a code delivery is now:
+
+1. `finish` runs its fast checks (open Done-when items, a clash with the base, secrets, migration numbers, the
+   muestra, the owner's own «revisiones»), records the delivery (In review) and answers with
+   `verification: {state, commit}`. The next step of the chain starts.
+2. The heartbeat's `sweepVerifications` (and a kick right after the `finish` call) runs the delivery's list in the
+   lane's own folder, `<worktrees>/<project>/_verificacion`, checked out clean at exactly the delivered commit. The
+   builder's worktree is never used: the next step may already be writing in it.
+3. The result is stored once per project, commit and scope (table `verifications`, migration 0103) and read with
+   `verificationOf(db, projectId, commit, { scope?, commands? })`: `none | queued | running | pass | fail | error`.
+   The QA lane waits for it and reuses it (`finishVerifyAt`), a redelivery of the same commit runs nothing, the
+   delivery's card stays hidden while it is queued or running (`verificationGate`) and the merge refuses
+   (`landingRefusal`, `CHECKS_NOT_PASSED`): nothing lands on a commit that has not passed.
+4. **Latest wins**: a newer commit of the same branch replaces a run still queued; the older commit reads the newer
+   one's result.
+5. **GitHub**: when the repository's workflows (`.github/workflows/*.yml`) run every command of the list (the same
+   command text, install steps aside), a green run on that commit is the result: the local run is skipped, or stopped
+   before its next command. While GitHub is still running on the commit a queued run waits up to ten minutes for it.
+6. **A failing check** sends the step back (In review → Ready) with a note that names the check, its command and its
+   last lines (`verify.failed`, `lane: true`). The builder's session is resumed: nothing failed in its run and QA did
+   not send it back.
+7. **The machine's failures** (no repository, no checkout, a failed install, a vanished folder) retry 2, 10 and 30
+   minutes later (`verification.retry`), then end as `error` with their reason; the card then says so.
+8. **A restart**: a row left `running` by an earlier server goes back to `queued` at the next sweep.
+
+`settings.qa.verify_on_finish: true` keeps the list inside `finish`, exactly as before; `false` asks nothing at
+`finish` and leaves the list to the QA lane.
+
+PLA-I108-9: the install is skipped when the lockfile did not change since the folder's last install (a mark inside
+`node_modules`, `src/runner/install-skip.ts`), in this lane, the QA lane and the close; a new lane folder borrows the
+project checkout's `node_modules` as a clone instead of installing. A step of an initiative on one branch runs the
+quick part of the list (`step_command`, `src/runner/delivery-list.ts`); the whole list and the build run once, at the
+close.
+
+## The close of an initiative (PLA-I99-3)
+
+The close is not a want: it starts no agent run (PLA-I99-4 adds the one QA run it queues), so the loop does not model
+it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per delivery of an initiative's last step:
+
+- **Due** when every step of an open initiative (On hold excluded, Won't do steps ignored) is In review or landed, at
+  least one is not published yet, the project has close work (a verify entry marked `close`, or a photo set), and no
+  close ended (`close.passed`, `close.failed`, `close.error`) after the last time any step moved into In review.
+- **Where**: a working copy of the initiative's integration branch, else of the branch of the step delivered last.
+- **What**: the `close` entries in the heavy lane, then every page of the photo set on a `_cierre` copy of the app's
+  database; one result on the initiative. PLA-I108-9: on an initiative built on one branch the close runs the **whole
+  list and the build** once, on the final commit (its steps ran only the quick part), stores that result for the
+  commit (scope `full`) and reuses it when it is already there.
+- **Failing entry**: the step whose commits touched the files the failing lines name (a tie or none: the step delivered
+  last) goes back to Ready with the output, and nobody is asked. Its next delivery makes the close due again.
+- **Machine failure**: `close.retry` (hidden from the history), tried again 2, 10 and 30 minutes later
+  (`LANE_RETRY_MS`), then `close.error` on the initiative. No card, nothing on a step.
+- **The owner**: the module review (`src/api/module-review.ts`) asks only once `closeCleared` says the close passed
+  after the last delivery, or that the project has no close.
+
+### The landing of an initiative on one branch (PLA-I99-12, ADR 0022)
+
+Not a want either: no agent run lands anything. The heartbeat's `sweepLandings` (`src/api/landing.ts`) reads each open
+initiative that carries the one-branch marker and decides with `landingDecision`, a pure function:
+
+- **Waits** while a step is not accepted at its last commit, the close has not passed after the last delivery, the pull
+  request is unknown, or its checks are red or running.
+- **Asks** the owner's one module review (por_modulo) before anything merges; an open review waits, «Se ve bien» lands,
+  any other answer leaves it with the product owner. A review older than a later delivery is withdrawn.
+- **Lands** the pull request: by the owner's review, or by Plania on the accepts already given where every step is
+  reviewed by itself (never while runs are paused unless the owner accepted every step). One merge, one `pr.merged` on
+  the initiative, every step to Merged.
+- **A clash with the start branch** sends back the newest delivered step only, once (`landing.conflict`).
+
+The simulation plays it for its one-branch initiative: a step is accepted without landing, and the initiative lands each
+step as it was accepted. With `landUnaccepted` (land on deliveries alone) the `level` invariant finds steps landed above
+their project's level.
+
+## What a builder sees while it builds (PLA-I105, ADR 0023)
+
+A builder's run on a project with capture settings has two things a run did not have before: the `look` tool and a
+browser held to this machine.
+
+| Moment | What happens | Where |
+|---|---|---|
+| The run edits a screen | `look {key, views}` starts the app from the run's own worktree with a copy database `<db>_mira_<session>`, in a heavy slot, and answers one still per view and size | `src/captures/look.ts` |
+| The run looks again | The running copy is reused; stills of uncommitted edits are marked `dirty` | the same |
+| The run proves a visual item | `add_result` kind `visual` with the stills' links ticks it; any other result leaves it open | `src/mcp/visual-proof.ts` |
+| `look` cannot start | `LOOK_FAILED` names the step, a `look.failed` event is written; the run goes on to `finish` | `src/captures/look.ts` |
+| `finish` with visual items open | They wait for photos (`checks.waiting_photos_at`); the step reaches In review | `src/mcp/agent-surface.ts` |
+| The photo pass ends | Clean: the waiting items are ticked by its stills. Sent back: they are open again | `src/captures/probador.ts` |
+| The run ends, or 20 idle minutes pass | The copy's process, port footprint and database are removed | `endLooks`, `sweepLooks` |
+| The server starts | Copies left by a server that died are removed | `reapLooks`, `scripts/dev.ts` |
+
+No wake rule changes: a look is work inside a run, not a run. A waiting item is never a reason to wake a seat or to
+hold the owner's Aceptar.
+

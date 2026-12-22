@@ -105,6 +105,11 @@ test("I2-16 #2: each step ticks from data as the owner goes, and the guide goes 
   assert.deepEqual(r.proyecto, { slug: "ejemplo", title: "Ejemplo" });
   assert.equal(estados(r).proyecto, "hecho");
   assert.equal(estados(r).reanudar, "ahora");
+  // PLA-I88-3: the example has a goal; with none active the guide says so (step 3 asks for it).
+  assert.equal(r.sin_meta, false);
+  await raw.query(`update goals set status = 'done' where project_id = (select id from projects where slug = 'ejemplo')`);
+  assert.equal((await guia()).sin_meta, true);
+  await raw.query(`update goals set status = 'active' where project_id = (select id from projects where slug = 'ejemplo')`);
   // F6: both paused; the guide's one «Iniciar proyecto» resumes the two, and its words say so.
   const paso = ui.pasosDe(r as never, "es")[2]!;
   assert.equal(paso.accion, "reanudar");

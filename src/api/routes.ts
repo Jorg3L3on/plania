@@ -1,13 +1,16 @@
 import { Hono, type Context } from "hono";
+import { alcanceOf } from "../captures/codigo-real.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
+import { stalledOf } from "../state/stalled.js";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { verifyPassword } from "../auth/password.js";
 import { firstStart, firstStartOpen, fromLoopback } from "../auth/first-start.js";
+import { clearLightSettings, lightSettingsView, saveLightSettings, testLight } from "../light/settings.js";
 import { clearFailures, noteFailure, waitSeconds } from "../auth/login-limit.js";
 import { storedPasswordHash } from "../install-state.js";
 import { LANGUAGES, installLanguage, languageChosen, saveLanguage } from "../language.js";
@@ -17,8 +20,9 @@ import { withDb, type Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
 import { bus } from "../events.js";
 import { backupFindings, backupStatus } from "../jobs/backup.js";
-import { recheckGithubProject } from "../jobs/github.js";
+import { recheckGithubProject, recheckRelease } from "../jobs/github.js";
 import { machineInventory, machineTotals, thisMachine } from "../jobs/machine/index.js";
+import { ownerReleaseFootprint } from "../mcp/footprint.js";
 import { delegationEnabled, markDelegatedReviewed, setDelegationEnabled } from "../mcp/delegate.js";
 import { resolveHumanAction, SETTLED_STATUSES } from "../mcp/blockers.js";
 import { waiveCheck } from "../mcp/checks.js";
@@ -26,17 +30,17 @@ import { listDecisions } from "../mcp/decisions.js";
 import { footprintFindings } from "../mcp/footprint-audit.js";
 import { ideaWaits } from "../mcp/ideas.js";
 import { inbox } from "../mcp/inbox.js";
+import { signedOutNow } from "../runner/signed-out-now.js";
 import { auditCounts, fixFinding, projectAudit } from "../mcp/orden.js";
 import { gatingSql } from "../mcp/owner-lines.js";
 import { etapaRow, projectEtapas, tableroOf, zonasRow } from "./etapa.js";
 import { setProject } from "../mcp/project.js";
-import { shipRelease } from "../mcp/release-ship.js";
+import { shipDeps, shipRelease } from "../mcp/release-ship.js";
 import { ToolError, findProject, findTask, taskFull } from "../mcp/queries.js";
 import { answer } from "../mcp/questions.js";
 import { nextStepLine, resumeDigest, resumeLine } from "../mcp/resume.js";
 import { WEB_ACTOR, webCtx, writeTx } from "../mcp/tx.js";
 import { claim, createTask, setTask } from "../mcp/writes.js";
-import { getDigest, rememberCursor } from "../mcp/watch.js";
 import { subscribe, unsubscribe, vapidConfig } from "../push.js";
 import { teamRoutes } from "./team.js";
 import { goalsApi } from "./goals.js";
@@ -50,6 +54,7 @@ import { pedidoImageRoutes } from "./pedido-images.js";
 import { oficioRefRoutes } from "./company-oficio-refs.js";
 import { marcaRoutes } from "./marca.js";
 import { plumbing } from "./company-org.js";
+import { streamRead } from "./stream-read.js";
 import { threadRoutes } from "./threads.js";
 import { captureRoutes } from "./captures.js";
 import { maquinasRoutes, tableroRoutes } from "./maquinas.js";
@@ -58,22 +63,19 @@ import { guiaRoutes } from "./guia.js";
 import { markQuietHome, onboardingRoutes, quietHomeSlug } from "./onboarding.js";
 import { offeredFolders } from "../folders.js";
 import { helpReportRoutes } from "./help-report.js";
+import { runnerRemoteRoutes } from "./runner-remote.js";
 import { releaseRoutes } from "./release.js";
 import { limitsRoutes } from "./limits.js";
 import { selfMigrationRoutes } from "./self-migrations.js";
 import { qaRoutes } from "./qa.js";
-import { worldRoutes } from "./world.js";
 import { askingRoutes } from "./asking.js";
 import { pensarloRoutes } from "./pensarlo.js";
 import { sketchRoutes } from "./sketches.js";
-import { simulatedRoutes } from "./simulated.js"; // PLA-I86-8
-import { productoRoutes } from "./producto.js";
-import { walkRoutes } from "./walks.js";
-import { nightRoutes } from "./night.js"; // PLA-I86-4
 import { briefApi } from "./brief.js";
 import { scoreboardRoutes } from "./scoreboard.js";
 import { isOwnerAgent } from "../owner.js";
 import { screenTz } from "../locale.js";
+import { acceptHoldsOf } from "../asking/at-end.js";
 import { ownerClicks } from "./clicks.js";
 
 // JSON API for the screen, behind the plania_session cookie. Separate from /mcp:
@@ -178,7 +180,7 @@ api.post("/first-start", async (c) => {
 api.use("/first-start/machine-check", async (c, next) => {
   if (!firstStartOpen()) return c.json({ error: "FIRST_START_CLOSED" }, 410);
   if (!fromLoopback(remoteAddress(c), c.req.raw)) return c.json({ error: "NOT_LOOPBACK" }, 403);
-  await next();
+  return next();
 });
 api.route("/first-start/machine-check", machineCheckRoutes());
 
@@ -237,6 +239,9 @@ api.route("/screen", screenRoutes);
 // PLA-I32-3: the threads, the same way (src/api/threads.ts).
 api.route("/threads", threadRoutes);
 
+// PLA-I60-8: runner workers on other machines, their own token only (src/api/runner-remote.ts), before the session check.
+api.route("/runner", runnerRemoteRoutes);
+
 // PLA-I2-10: the install's language (src/language.ts). Read without a session: the login and first-start screens
 // speak it too, and it says nothing private.
 api.get("/language", (c) => c.json({ language: installLanguage(), chosen: languageChosen(), languages: LANGUAGES }));
@@ -244,7 +249,7 @@ api.get("/language", (c) => c.json({ language: installLanguage(), chosen: langua
 // Everything below needs a valid session.
 api.use("*", async (c, next) => {
   if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
-  await next();
+  return next();
 });
 
 api.get("/session", (c) => c.body(null, 204));
@@ -256,44 +261,21 @@ api.put("/language", async (c) => {
   return c.json({ language: await withDb((db) => saveLanguage(db, body.language)) });
 });
 
-// ---- Projects
+// Plania Light set up from the screen (src/light/settings.ts): the page in the ⋯ menu. Any session sees it; only a
+// browser on this machine changes it, and never while .env holds the settings. The secret never comes back.
+const lightDeps = (c: Context) => ({ loopback: fromLoopback(remoteAddress(c), c.req.raw) });
+const lightAnswer = (c: Context, out: Awaited<ReturnType<typeof saveLightSettings>>) =>
+  "error" in out ? c.json(out.error === "LIGHT_SETTINGS_INVALID" ? { error: out.error, code: out.code } : { error: out.error }, out.status) : c.json(out);
+api.get("/light", async (c) => c.json(await withDb((db) => lightSettingsView(db, lightDeps(c)))));
+api.put("/light", async (c) => {
+  const body = await readJson(c, z.object({ url: z.string().max(300), secret: z.string().max(300).optional() }).strict());
+  if (body instanceof Response) return body;
+  return lightAnswer(c, await withDb((db) => saveLightSettings(db, body, lightDeps(c))));
+});
+api.delete("/light", async (c) => lightAnswer(c, await withDb((db) => clearLightSettings(db, lightDeps(c)))));
+api.post("/light/test", async (c) => c.json(await withDb((db) => testLight(db))));
 
-// PLA-74: what the stream (/ceo) draws, without the per-project digest: open ideas and open tickets with their title
-// and stage, and how many tickets are in review and done. The full read below weighed 1.3 MB and took up to 7 s.
-const STREAM_CLOSED = ["Done", "Released", "Merged", "Won't do", "Cancelled"];
-export async function streamRead(db: Db) {
-  const [all, open, counts] = await Promise.all([
-    db.select({ id: projects.id, slug: projects.slug, title: projects.title, prefix: projects.keyPrefix }).from(projects).orderBy(asc(projects.slug)),
-    db
-      .select({ project_id: tasks.projectId, key: tasks.key, kind: tasks.kind, title: tasks.title, status: tasks.status, stage: tasks.stage, promoted_to: tasks.promotedTo })
-      .from(tasks)
-      .where(
-        sql`(${tasks.kind} = 'idea' and ${tasks.status} = 'Open' and ${tasks.promotedTo} is null)
-          or (${tasks.kind} = 'ticket' and ${tasks.status} not in (${sql.join(STREAM_CLOSED.map((x) => sql`${x}`), sql`, `)}))`,
-      )
-      .orderBy(sql`${tasks.priority} asc nulls last`, desc(tasks.updatedAt)),
-    db
-      .select({
-        project_id: tasks.projectId,
-        done: sql<number>`count(*) filter (where ${tasks.status} in ('Done', 'Released', 'Merged'))::int`,
-        revision: sql<number>`count(*) filter (where ${tasks.status} = 'In review')::int`,
-      })
-      .from(tasks)
-      .where(eq(tasks.kind, "ticket"))
-      .groupBy(tasks.projectId),
-  ]);
-  return all.map((p) => {
-    const n = counts.find((x) => x.project_id === p.id);
-    return {
-      slug: p.slug,
-      title: p.title,
-      prefix: p.prefix,
-      done: n?.done ?? 0,
-      revision: n?.revision ?? 0,
-      tasks: open.filter((t) => t.project_id === p.id).map(({ project_id: _, ...t }) => t),
-    };
-  });
-}
+// ---- Projects
 
 // Every project with its generated line, open question count, and all its tasks without scope.
 api.get("/projects", async (c) => {
@@ -526,7 +508,10 @@ api.get("/projects/:slug/tasks/:key", async (c) => {
       const p = await findProject(db, c.req.param("slug"));
       const t = await findTask(db, p.id, c.req.param("key"));
       if (!t) throw new ToolError("TASK_NOT_FOUND");
-      return taskFull(db, t, { log: true });
+      // PLA-I107-1: the screen also reads whether the step is stuck (src/state/stalled.ts); get_task does not.
+      // PLA-I108-6: and why the automatic accept stopped on it, each time it did (src/asking/at-end.ts).
+      // PLA-I111-4: «Lo que alcanza», the app's parts the step's diff reaches, once a finish read it through the map.
+      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t), accept_holds: await acceptHoldsOf(db, t.id), alcance: await alcanceOf(db, p.id, t) };
     });
     return c.json(data);
   } catch (e) {
@@ -607,7 +592,16 @@ api.post("/projects/:slug/release/ship", async (c) => {
   try {
     // PLA-I79-9: skip_backup, only after the sheet said Plania could not copy production and the owner chose to go on.
     const body = (await c.req.json().catch(() => ({}))) as { skip_backup?: unknown };
-    return c.json(await withDb((db) => shipRelease(db, c.req.param("slug"), webCtx, { skip_backup: body?.skip_backup === true })));
+    const run = () => withDb((db) => shipRelease(db, c.req.param("slug"), webCtx, { skip_backup: body?.skip_backup === true }));
+    try {
+      return c.json(await run());
+    } catch (e) {
+      // PLA-345: refused only because Plania still holds an old head for the test copy (a merge from the screen the
+      // poller has not read yet): read GitHub now and try once more, instead of telling the owner it is published.
+      if (!(e instanceof ToolError) || e.code !== "RELEASE_NOT_READY" || !e.detail.from_stale) throw e;
+      await withDb((db) => (shipDeps.recheck ?? ((d, slug) => recheckGithubProject(d, slug, { fetch: (url, init) => fetch(url, init) })))(db, c.req.param("slug")));
+      return c.json(await run());
+    }
   } catch (e) {
     return errorResponse(c, e);
   }
@@ -616,7 +610,9 @@ api.post("/projects/:slug/release/ship", async (c) => {
 // PLA-160 (F-35): the Publicar sheet asks GitHub again before it says there is nothing to publish (throttled).
 api.post("/projects/:slug/release/recheck", async (c) => {
   try {
-    return c.json(await withDb((db) => recheckGithubProject(db, c.req.param("slug"), { fetch: (url, init) => fetch(url, init) })));
+    // PLA-347: after the owner's approval the sheet asks for a read of its own, and learns whether the plan is behind.
+    const body = (await c.req.json().catch(() => ({}))) as { after_approval?: unknown };
+    return c.json(await withDb((db) => recheckRelease(db, c.req.param("slug"), { fetch: (url, init) => fetch(url, init) }, { afterApproval: body.after_approval === true })));
   } catch (e) {
     return errorResponse(c, e);
   }
@@ -684,32 +680,12 @@ api.post("/projects/:slug/questions/:id/answer", async (c) => {
 api.get("/inbox", async (c) => {
   const which = c.req.query("project") || "all";
   try {
-    const data = await withDb(async (db) => inbox(db, which === "all" ? "all" : await findProject(db, which)));
+    // PLA-356: Claude signed out stops every project, so the header says it once from here.
+    const data = await withDb(async (db) => ({ ...(await inbox(db, which === "all" ? "all" : await findProject(db, which))), signed_out: await signedOutNow(db) }));
     return c.json(data);
   } catch (e) {
     return errorResponse(c, e);
   }
-});
-
-// ---- Hoy (2.12)
-
-// The screen's reader of get_digest. The device keeps its own cursor (localStorage) and passes it as
-// since; without one the server's bookmark for "screen" applies (else the last 24 h). Reading never
-// moves the bookmark: "Visto" does, through /digest/seen.
-export const SCREEN_READER = "screen";
-
-api.get("/digest", async (c) => {
-  const raw = c.req.query("since");
-  const since = raw === undefined || raw === "" ? undefined : Number(raw);
-  if (since !== undefined && (!Number.isInteger(since) || since < 0)) return c.json({ error: "INVALID_FILTER", field: "since" }, 400);
-  return c.json(await withDb((db) => getDigest(db, { since, reader: SCREEN_READER, remember: false })));
-});
-
-api.post("/digest/seen", async (c) => {
-  const body = await readJson(c, z.object({ cursor: z.number().int().min(0) }));
-  if (body instanceof Response) return body;
-  await withDb((db) => rememberCursor(db, SCREEN_READER, body.cursor));
-  return c.json({ cursor: body.cursor });
 });
 
 // ---- Push (2.12)
@@ -744,7 +720,7 @@ api.delete("/push/subscribe", async (c) => {
 
 // What runs and is stored on this machine for agent work (the machine job's footprints plus declarations),
 // every unreleased row with its project, initiative, ticket and session, and the header totals.
-// Read-only: the screen never stops or deletes anything.
+// Read-only: the screen never stops or deletes anything (it may only take a row off the list, PLA-335).
 api.get("/machine", async (c) => {
   const { items, findings, backup, runner } = await withDb(async (db) => {
     const backup = await backupStatus(db);
@@ -759,6 +735,17 @@ api.get("/machine", async (c) => {
     };
   });
   return c.json({ machine: thisMachine(), totals: machineTotals(items), backup, findings, items, plumbing: runner });
+});
+
+// PLA-335: the owner takes one row off the machine list, whoever declared it. Bookkeeping only: the machine is
+// not touched. The screen's cookie only; a request that carries a Bearer token is a bot and is refused.
+api.post("/machine/footprints/:id/release", async (c) => {
+  if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "HUMAN_ONLY", hint: "only the owner releases another session's row, from the screen" }, 403);
+  try {
+    return c.json(await withDb((db) => ownerReleaseFootprint(db, c.req.param("id"))));
+  } catch (e) {
+    return errorResponse(c, e);
+  }
 });
 
 // ---- Agent tokens (issued here only; the secret is shown once)
@@ -834,20 +821,10 @@ api.route("/limits", limitsRoutes());
 api.route("/projects", selfMigrationRoutes);
 // PLA-I46-9: a delivery's QA evidence and the PO's check list (src/api/qa.ts).
 api.route("/projects", qaRoutes);
-// PLA-I84-1: a ticket's behaviours and hidden scenarios, for the owner (src/api/world.ts).
-api.route("/projects", worldRoutes);
 // PLA-I86-10: «Cuándo me pregunta», the asking levels per kind of work (src/api/asking.ts).
 api.route("/projects", askingRoutes);
 // PLA-I86-3: «Tres borradores», a sketch round for an idea and «Qué va a pasar» (src/api/sketches.ts).
 api.route("/projects", sketchRoutes);
-// PLA-I86-8: the owner's simulated users (src/api/simulated.ts).
-api.route("/projects", simulatedRoutes);
-// PLA-I86-7: Producto's map (src/api/producto.ts), read only, cookie only like the rest.
-api.route("/screen", productoRoutes);
-// PLA-I84-3: the owner's walks through a preview, «Así está bien» (src/api/walks.ts).
-api.route("/projects", walkRoutes);
-// PLA-I86-4: El turno de noche, the missions, the week's share and the Mac's power (src/api/night.ts).
-api.route("/projects", nightRoutes);
 // PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor», drafts, a critic and a judge for a step that cannot be undone (src/api/pensarlo.ts).
 api.route("/projects", pensarloRoutes);
 // PLA-I41-6: the Morning brief (spec §7.3).

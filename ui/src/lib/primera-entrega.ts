@@ -21,6 +21,9 @@ export type GuiaRead = {
   entrega: "nada" | "espera" | "aceptada";
   fallo: { summary: string; ticket: string | null; at: string | null; por: string; arregla: string } | null;
   est_pct_per_run: number;
+  /** PLA-I88-3: the project has no active goal, so its PO will not start: step 3 asks for one before the task.
+   *  Optional so older servers and fixtures read as «has a goal». */
+  sin_meta?: boolean;
 };
 
 // accion: the step's button acts in place instead of following href (F6: Reanudar resumes the company and the project).
@@ -164,6 +167,9 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       tareaTitulo: "Define una primera tarea",
       tareaCuerpo: "Establece una tarea sencilla y corta que permita completar una primera ejecución. El ejemplo puede modificarse.",
       tareaAntes: "Inicia el proyecto para enviarle su primera tarea.",
+      metaTitulo: "La meta del proyecto",
+      metaCuerpo: "El PO no empieza sin una meta. Una frase: adónde va este proyecto.",
+      metaFallo: "No se pudo guardar la meta. Inténtalo otra vez.",
       pedirYTerminar: "Enviar tarea",
       pidiendo: "Enviando…",
       pedidoFallo: "No se pudo enviar el pedido. Intenta de nuevo.",
@@ -305,6 +311,9 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       tareaTitulo: "Set a first task",
       tareaCuerpo: "Set a simple, short task that can finish in a first run. You can change the example.",
       tareaAntes: "Start the project to send it its first task.",
+      metaTitulo: "The project's goal",
+      metaCuerpo: "The PO does not start without a goal. One sentence: where this project is going.",
+      metaFallo: "The goal could not be saved. Try again.",
       pedirYTerminar: "Send task",
       pidiendo: "Sending…",
       pedidoFallo: "The request could not be sent. Try again.",
@@ -478,6 +487,9 @@ export function pasoInicial(pasos: Paso[]): number {
 }
 
 /** Whether the wizard may go on from a step. The machine never holds the rest back; the others need their step done. */
+/** PLA-I88-3: «Enviar tarea» goes once there is a task and, when the project has no goal, its one sentence too. */
+export const puedeEnviar = (r: Pick<GuiaRead, "sin_meta">, pedido: string, meta: string): boolean => !!pedido.trim() && (!r.sin_meta || !!meta.trim());
+
 export function puedeSeguir(id: PasoAsistente, pasos: Paso[]): boolean {
   if (id === "maquina") return true;
   return asistenteHecho(id, pasos);

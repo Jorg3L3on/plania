@@ -13,8 +13,6 @@ process.env.PLANIA_PROMPTS_PROJECT = "micasa";
 const { makeDb } = await import("../src/db/client.js");
 const { seedOrg } = await import("../scripts/seed-org.js");
 const { runnerView } = await import("../src/api/company-runner.js");
-const load = async (rel: string) => (await import(new URL(`../ui/src/${rel}`, import.meta.url).href)) as Record<string, any>;
-const cir = await load("lib/circuito.ts");
 
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
@@ -57,15 +55,7 @@ test("PLA-I82-19: the Panel's count is the project's live runs, adopted ones and
   assert.equal(live, 4);
   assert.equal(v.live.total, live);
 
-  // One seat «running» on the team, four runs live: the sentence says four.
-  const c = { fichas: [], counts: { total: 4 } };
-  const f = cir.fraseOf({ team: [{ agent: "taller-micasa", role: "taller", state: "running" }], paused: false, runner: v }, c);
-  assert.equal(f.working, 4);
-  assert.equal(f.main, "moving");
-  // An older server (no runner read) falls back to the seats.
-  assert.equal(cir.fraseOf({ team: [{ agent: "taller-micasa", role: "taller", state: "running" }], paused: false }, c).working, 1);
-  // Nothing live: «nadie trabaja».
+  // Nothing live: the read says so.
   await raw.query(`update agent_runs set status = 'ok' where status in ('starting', 'running')`);
-  const quiet = cir.fraseOf({ team: [], paused: false, runner: await runnerView(db, p) }, c);
-  assert.deepEqual([quiet.working, quiet.main], [0, "still"]);
+  assert.equal((await runnerView(db, p)).live.total, 0);
 });

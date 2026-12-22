@@ -1,7 +1,8 @@
 // PLA-261: a change accepted into the branch the start copy runs was missing from that copy until someone pressed
 // Reiniciar, so Inicio and «Lo que ya se aceptó» showed the old app. refreshAfterMerge re-makes the copy at the new
-// head, once, and leaves alone a copy that already runs that commit, one on another branch, one pinned to an older
-// commit (El mundo's "old" version), and one still starting. Fake git and processes, test DB only.
+// head, once, and leaves alone a copy that already runs that commit, one on another branch, and one still starting.
+// PLA-I93-5: a copy pinned to an older commit (El mundo's "old" version) is gone with El mundo. Fake git and
+// processes, test DB only.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,7 +60,7 @@ const until = async (f: () => boolean | Promise<boolean>, ms = 5000) => {
     await new Promise((r) => setTimeout(r, 20));
   }
 };
-const live = async (opts: { at?: string } = {}) => until(async () => (await prueba.encender(db, "workia", opts)).phase === "live");
+const live = async () => until(async () => (await prueba.encender(db, "workia")).phase === "live");
 
 before(async () => {
   raw = await resetTestDb();
@@ -108,11 +109,8 @@ test("PLA-261: a merge into the copy's branch re-makes it at the new head, once"
   assert.equal(spawned, 2, "one new start only");
 });
 
-test("PLA-261: a pinned copy (El mundo's old version), a copy still starting or none at all is left alone", async () => {
+test("PLA-261: a copy still starting or none at all is left alone", async () => {
   assert.equal(await prueba.refreshAfterMerge(db, "workia", "sandbox", "3333333333333333333333333333333333333333"), null, "no copy");
-  await prueba.encender(db, "workia", { at: head });
-  await live({ at: head });
-  assert.equal(await prueba.refreshAfterMerge(db, "workia", "sandbox", "3333333333333333333333333333333333333333"), null, "pinned");
   prueba.resetPrueba();
   prueba.setPruebaDeps({ ...deps(), up: async () => false });
   await prueba.encender(db, "workia");

@@ -1,10 +1,12 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { releasesByBranch } from "../jobs/deploy-truth.js";
+import { deployHostSight, releasesByBranch, type DeployHost } from "../jobs/deploy-truth.js";
 import { frozen, prodEnvOf, prodMigrationsFromEnv } from "../camino/prod.js";
 import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events, pollState, pullRequests, sequenceReservations, tasks, type ProdMigrations, type Project, type ReleaseSettings } from "../db/schema.js";
+import type { Discovery } from "../camino/types.js";
 import { ToolError } from "./errors.js";
 import { type Q } from "./tx.js";
+import { ST } from "../state/status.js";
 
 // 2.10 (item 2, phase one): the release is computed, never typed. A project with settings.release
 // {from, into, env} (sandbox → main, deployed to prod) has one step only the owner takes: fast-forward
@@ -114,10 +116,20 @@ export type ReleasePlan = {
   before: { blocker_id: string; key: string; text: string }[];
   open_checks: number;
   command: string;
+  // PLA-I89-3: how the command ships it: push (fast-forward `into` and push it) or pr (a pull request merged with a
+  // merge commit, because `into` takes changes only by pull request and the owner cannot skip that rule).
+  command_route: "push" | "pr";
+  // PLA-I89-3: GitHub's rule on `into`, from Camino's last read (null: no active ruleset there requires a pull
+  // request, or GitHub was not read). owner_bypass is current_user_can_bypass for the owner's token (unknown in reads
+  // made before it was kept).
+  into_rule: IntoRule | null;
   // 2.13: how the owner ships it (settings.release.mode), the merge he already made from the screen for
   // this from head (the poller has not seen it land yet), and whether Lanzar may run now.
   mode: "command" | "merge";
   merged: { sha: string; pr_url: string; at: string } | null;
+  // PLA-345: a step merged into `from` after the last release from the head Plania still holds for it: that head is
+  // old (the poller has not read the merge yet), so nothing about it says this release is done.
+  from_stale: boolean;
   ship: { ready: boolean; reason: ShipBlock | null };
   // PLA-I68-1: who migrates production (settings.release.prod_migrations, else Camino's production environment).
   prod_migrations: ProdMigrations | null;
@@ -131,6 +143,12 @@ export type ReleasePlan = {
   // PLA-I82-29 (guided test 4): the project releases by branch (nothing deploys, src/jobs/deploy-truth.ts): Publicar
   // updates the published branch and no production database is copied or migrated by a deploy.
   by_branch: boolean;
+  // PLA-I92-8: the host that deploys production (Despliegue's rule, src/jobs/deploy-truth.ts deployHostFrom); null when
+  // nothing does. Publicar says the host will deploy it and watches production reach the merge commit.
+  // PLA-I92-8 (review): only a host Plania can read (deployHostSight); one it cannot read is deploy_host_unread, and the
+  // project releases by branch, so the sheet never promises to watch a deploy it cannot see.
+  deploy_host: DeployHost | null;
+  deploy_host_unread: DeployHost | null;
   // PLA-272: every change ahead (merged PRs, and commits that came without one); null while the cached compare predates
   // it. ticket: the Plania task whose PR it is (a shipping ticket, its initiative, or another task), null when none
   // is: Plania never reviewed it. listed: the tickets above already say it. The screen counts the tickets plus the
@@ -167,6 +185,40 @@ export function checkReleaseSettings(v: unknown): ReleaseSettings {
 }
 
 export const releaseCommand = (r: ReleaseSettings) => `git fetch origin && git checkout ${r.into} && git merge --ff-only origin/${r.from} && git push origin ${r.into}`;
+
+/** PLA-I89-3: the release as a pull request (from → into, merged with a merge commit), for a branch that takes no
+ * direct push. The same route Lanzar takes (release-ship.ts), run by the owner. */
+export const releasePrCommand = (r: ReleaseSettings, repo: string | null) => {
+  const R = repo ? ` --repo ${repo}` : "";
+  return `gh pr create${R} --base ${r.into} --head ${r.from} --title "Publicar ${r.from} → ${r.into}" --body "" && gh pr merge ${r.from}${R} --merge`;
+};
+
+export type OwnerBypass = "always" | "pull_requests_only" | "never" | "exempt" | "unknown";
+export type IntoRule = { requires_pr: true; owner_bypass: OwnerBypass; rulesets: string[] };
+
+/** PLA-I89-3: whether a branch takes changes only by pull request (an active ruleset with a pull_request rule covers
+ * it), and whether the owner may skip that. Several rulesets: the strictest answer wins (never, then
+ * pull_requests_only). A read made before current_user_can_bypass was kept: no bypass actors is never (nobody may skip
+ * a ruleset with none), any is unknown. */
+export function intoRuleOf(d: Discovery | null | undefined, branch: string): IntoRule | null {
+  const g = d?.github.ok ? d.github : null;
+  if (!g || !g.rules.available) return null;
+  const covers = (bs: string[]) => bs.some((b) => b === branch || b === "~ALL" || (b === "~DEFAULT_BRANCH" && g.repo.default_branch === branch));
+  const hits = g.rules.list.filter((x) => x.enforcement === "active" && x.target === "branch" && covers(x.branches) && (x.rule_types ?? []).includes("pull_request"));
+  if (!hits.length) return null;
+  const each = hits.map((x): OwnerBypass => {
+    const v = x.can_bypass;
+    if (v === "always" || v === "pull_requests_only" || v === "never" || v === "exempt") return v;
+    return x.bypass === 0 ? "never" : "unknown";
+  });
+  const order: OwnerBypass[] = ["never", "pull_requests_only", "unknown", "always", "exempt"];
+  const owner_bypass = order.find((o) => each.includes(o))!;
+  return { requires_pr: true, owner_bypass, rulesets: hits.map((x) => x.name) };
+}
+
+/** PLA-I89-3: a direct push to `into` is refused for the owner: it takes pull requests only and they cannot skip it
+ * (or Plania cannot tell they can). */
+export const pushBlocked = (rule: IntoRule | null): boolean => !!rule && rule.owner_bypass !== "always" && rule.owner_bypass !== "exempt";
 export const compareKey = (fromHead: string, intoHead: string) => `${fromHead}...${intoHead}`;
 
 // A human action elsewhere in the project that says it comes before the release: tagged
@@ -233,7 +285,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     .map((o) => ({ blocker_id: o.b.id, key: o.key, text: String(o.b.spec.text ?? "") }));
 
   const [checksOpen] = ids.length
-    ? await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(inArray(checks.taskId, ids), eq(checks.done, false), isNull(checks.waivedAt)))
+    ? await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(inArray(checks.taskId, ids), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt)))
     : [{ n: 0 }];
 
   // PLA-I68-6: Camino's production environment: who migrates it, its freeze window, its SQL review and approval.
@@ -245,7 +297,11 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
   // who migrates; the older settings.release.prod_migrations only answers while Camino has said nothing.
   const prodMig = (cam?.config?.envs ? prodMigrationsFromEnv(prodEnv) : null) ?? r.prod_migrations ?? null;
   const mode = r.mode ?? "command";
-  const merged = fromHead ? await mergedFromScreen(db, p.id, fromHead) : null;
+  const mergedEv = fromHead ? await mergedFromScreen(db, p.id, fromHead) : null;
+  // PLA-345: between a merge into `from` made from the screen and the poller's next read, `from` still shows the head
+  // the last release shipped. A step merged after that release proves the head is old: unknown, never "already merged".
+  const from_stale = !!mergedEv && shipping.some((t) => t.status === ST.merged && !!t.statusChangedAt && t.statusChangedAt.getTime() > Date.parse(mergedEv.at));
+  const merged = from_stale ? null : mergedEv;
   const open_checks = checksOpen?.n ?? 0;
   const pending = !shipped && (ahead ?? 0) > 0 && shipping.length > 0;
   const migration_files = shipped ? [] : (fresh?.migration_files ?? []);
@@ -253,6 +309,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     mode !== "merge" ? "mode_command"
     : !p.settings.github?.repo ? "no_repo"
     : merged ? "merged"
+    : from_stale ? "no_github_data"
     // PLA-03: no compare for these heads (no token, a failed call) is unknown, not "nothing ahead".
     : !shipped && ahead === null ? "no_github_data"
     : !pending ? "nothing_to_ship"
@@ -263,6 +320,10 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     : null;
 
   const changes = shipped ? [] : fresh?.changes ? await changesOf(db, p, fresh.changes, shipping, prOf) : null;
+  const into_rule = intoRuleOf(cam?.discovery, r.into);
+  const command_route = pushBlocked(into_rule) ? "pr" : "push";
+  // PLA-I92-8 (review): the host that deploys production, and whether Plania can read it (the same rule as releasesByBranch).
+  const sight = await deployHostSight(db as Db, p);
 
   return {
     from: { branch: r.from, head_sha: fromHead },
@@ -276,9 +337,12 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     migration_files,
     before,
     open_checks,
-    command: releaseCommand(r),
+    command: command_route === "pr" ? releasePrCommand(r, p.settings.github?.repo ?? null) : releaseCommand(r),
+    command_route,
+    into_rule,
     mode,
     merged,
+    from_stale,
     ship: { ready: reason === null, reason },
     prod_migrations: prodMig ?? null,
     prod_env: prodEnv
@@ -286,6 +350,8 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
       : null,
     alerts,
     by_branch: await releasesByBranch(db as Db, p),
+    deploy_host: sight.readable ? sight.host : null,
+    deploy_host_unread: sight.readable ? null : sight.host,
     changes,
   };
 }
@@ -298,7 +364,7 @@ async function changesOf(
   p: Project,
   changes: CompareChange[],
   shipping: (typeof tasks.$inferSelect)[],
-  prOf: (id: string) => { number: number } | undefined,
+  prOf: (id: string) => { number: number; repo: string } | undefined,
 ): Promise<NonNullable<ReleasePlan["changes"]>> {
   const repo = p.settings.github?.repo ?? "";
   const prUrl = (n: number) => `https://github.com/${repo}/pull/${n}`;
@@ -320,7 +386,15 @@ async function changesOf(
   };
   const shipIds = new Set(shipping.map((t) => t.id));
   const parents = new Set(shipping.map((t) => t.parentId).filter((x): x is string => !!x));
-  const shipPrs = new Set(shipping.map((t) => prOf(t.id)?.number ?? Number(/\/pull\/(\d+)$/.exec(t.prUrl ?? "")?.[1] ?? NaN)));
+  // PLA-380: only PRs of this repo; the same number in another repo is another PR.
+  const inRepo = (r: string) => r.toLowerCase() === repo.toLowerCase();
+  const numberHere = (t: (typeof shipping)[number]): number => {
+    const pr = prOf(t.id);
+    if (pr) return inRepo(pr.repo) ? pr.number : NaN;
+    const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(t.prUrl ?? "");
+    return m && inRepo(m[1]!) ? Number(m[2]) : NaN;
+  };
+  const shipPrs = new Set(shipping.map(numberHere));
   return changes.map((c) => {
     const id = taskOf(c);
     const listed = (!!id && (shipIds.has(id) || parents.has(id))) || (c.pr !== null && shipPrs.has(c.pr));
@@ -349,3 +423,12 @@ export const releaseUnknown = (plan: ReleasePlan | null): plan is ReleasePlan =>
 /** The plan waits on the owner: `from` is ahead and carries tickets. Once the owner published this `from` head (merged),
  * it no longer waits, even before the poller's next compare catches up; a new commit on `from` clears merged. */
 export const releasePending = (plan: ReleasePlan | null): plan is ReleasePlan => !!plan && !plan.merged && !plan.shipped && (plan.ahead ?? 0) > 0 && plan.tickets.length > 0;
+
+/** PLA-347: steps are merged into `from` and the plan does not offer them yet, because what Plania holds about GitHub
+ * is older than the merge (the head of `from` it knows is the one the last release shipped, or equals `into`). Not
+ * "nothing to publish": the next read of GitHub brings them. False once the owner published this very head. */
+export function releaseBehind(plan: ReleasePlan | null): boolean {
+  if (!plan || !plan.tickets.some((t) => t.status === ST.merged)) return false;
+  const offered: boolean = releasePending(plan) || releaseUnknown(plan);
+  return !offered && (plan.from_stale || !plan.merged);
+}

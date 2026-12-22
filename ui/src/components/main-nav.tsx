@@ -1,189 +1,77 @@
-// PLA-I30-2: the nav is Inicio (the logo) · Compañía · Bandeja · Progreso · Máquina (PLA-I63-5: Brief moved into Compañía). On the machine the four sit in
-// the header; on a phone they move to a bottom tab bar, so the header never overflows at 390 px.
+// The header's nav: the logo (Inicio) and Proyectos · Te toca; on a phone the two move to a bottom tab bar, so the
+// header never overflows at 390 px. PLA-373: this is the only screen; the old nav (Compañía · Bandeja · Progreso ·
+// Máquina) and the «Pantalla nueva» switch are gone, and Bandeja, Progreso and Máquina live in the «…» menu.
 // Presentational: the counts come in as props (test/compania-ui.test.ts renders it).
-import { BuildingIcon, CpuIcon, FlameIcon, HandIcon, InboxIcon, SendIcon, WaypointsIcon } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+// The night look (canvas boards Barra and MovilBarra): pills in the bar, a count in its own colour beside the word, and
+// on a phone a floating tab bar. Styles: barra-inicio.css (bi-).
 import { Link, NavLink } from "react-router";
-import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { Cifra } from "@/components/home/cifra";
+import { Ico, type IcoName } from "@/components/noche-ico";
 import { PlaniaMark } from "@/components/plania-mark";
-import { navItems } from "@/lib/compania";
 import { screenNav } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { words } from "@/lib/i18n";
 import { SHELL } from "@/lib/shell-words";
 import { cn } from "@/lib/utils";
 
-const ICON: Record<string, typeof InboxIcon> = { "/ceo": BuildingIcon, "/inbox": InboxIcon, "/progreso": FlameIcon, "/machine": CpuIcon };
-
 export type NavCounts = { inbox: number; chores: number };
 
-// The counts watched all day. A new count rolls in (Cifra, 200ms); the badge grows in from 0.9 in 150ms when the first
-// one arrives and leaves in 120ms when the last one goes. Once, never a loop: a ping on a page open all day wears.
-const Badge = ({ to, counts }: { to: string; counts: NavCounts }) => {
-  const w = words(SHELL);
-  const reducido = useReducedMotion() ?? false;
-  const bandeja = to === "/inbox";
-  const n = bandeja ? counts.inbox : to === "/machine" ? counts.chores : 0;
-  return (
-    <AnimatePresence initial={false}>
-      {n > 0 ? (
-        <motion.span
-          key="badge"
-          className={cn(
-            "inline-flex overflow-hidden rounded-full px-1.5 text-[11px] tabular-nums",
-            bandeja ? "bg-orange-500 font-semibold text-white" : "bg-muted font-medium text-muted-foreground",
-          )}
-          aria-label={bandeja ? w.inboxWaiting(n) : w.choresWaiting(n)}
-          initial={reducido ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1, transition: { duration: 0.15, ease: [...motionTokens.ease.enter] } }}
-          exit={{ opacity: 0, scale: reducido ? 1 : 0.9, transition: { duration: 0.12, ease: [...motionTokens.ease.standard] } }}
-          data-badge={bandeja ? "bandeja" : "limpieza"}
-        >
-          <Cifra value={n} />
-        </motion.span>
-      ) : null}
-    </AnimatePresence>
-  );
-};
 
 export const Logo = () => (
-  <Link to="/" aria-label={words(SHELL).home} className="flex min-h-9 shrink-0 items-center gap-2 font-display text-lg font-extrabold tracking-tight" data-nav="logo">
-    <PlaniaMark className="size-6" />
-    Plania
+  <Link to="/" aria-label={words(SHELL).home} className="bi-logo" data-nav="logo">
+    {/* PLA-370: the real mark, not the board's placeholder «P» tile. */}
+    <PlaniaMark className="bi-p" />
+    <b>Plania</b>
   </Link>
 );
 
-// The machine header's five links. Hidden on phones, where TabBar takes over.
-export const HeaderNav = ({ counts }: { counts: NavCounts }) => (
-  <nav aria-label={words(SHELL).navMain} className="hidden items-center gap-1 sm:flex" data-nav="header">
-    {navItems().map(({ to, label }) => {
-      const Icon = ICON[to]!;
-      return (
-        <NavLink
-          key={to}
-          to={to}
-          className={({ isActive }) =>
-            cn(
-              "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition hover:text-foreground",
-              isActive ? "bg-foreground text-background" : "text-muted-foreground",
-            )
-          }
-        >
-          <Icon className="size-4" aria-hidden />
-          {label}
-          <Badge to={to} counts={counts} />
-        </NavLink>
-      );
-    })}
-  </nav>
-);
 
-// The phone's bottom tab bar: five destinations, no "Más".
-export const TabBar = ({ counts }: { counts: NavCounts }) => (
-  <nav
-    aria-label={words(SHELL).navMain}
-    data-nav="tabs"
-    className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
-  >
-    <ul className="grid grid-cols-4">
-      {navItems().map(({ to, label }) => {
-        const Icon = ICON[to]!;
-        return (
-          <li key={to}>
-            <NavLink
-              to={to}
-              className={({ isActive }) =>
-                cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium", isActive ? "text-foreground" : "text-muted-foreground")
-              }
-            >
-              <span className="relative">
-                <Icon className="size-5" aria-hidden />
-                <span className="absolute -top-1.5 left-3.5">
-                  <Badge to={to} counts={counts} />
-                </span>
-              </span>
-              {label}
-            </NavLink>
-          </li>
-        );
-      })}
-    </ul>
-  </nav>
-);
+// PLA-I86-11, PLA-372, PLA-373: the header is Proyectos · Te toca (with its count); the logo still goes to Inicio.
+const SCREEN_ICON: Record<"teToca" | "compania", IcoName> = { teToca: "inbox", compania: "folder" };
 
-// PLA-I86-11 (mockup pass 1, item 1): with «Pantalla nueva» on, the header is Te toca (with its count) · Pedir (⌘K) ·
-// Producto · Compañía; Bandeja, Progreso and Máquina move into the «…» menu. The logo still goes to Inicio. With the
-// switch off neither of these renders and the nav above is exactly as before.
-const SCREEN_ICON = { teToca: HandIcon, pedir: SendIcon, producto: WaypointsIcon, compania: BuildingIcon } as const;
-
-const ScreenBadge = ({ n }: { n: number }) =>
+const ScreenBadge = ({ n, tab }: { n: number; tab?: boolean }) =>
   n > 0 ? (
-    <span className="inline-flex rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold text-black tabular-nums" data-badge="te-toca">
+    <b className={cn(tab ? "bi-tab-n" : "bi-n", "toca")} data-badge="te-toca">
       <Cifra value={n} />
-    </span>
+    </b>
   ) : null;
 
 export const ScreenHeaderNav = ({ waiting }: { waiting: number }) => {
-  const nav = screenNav("nueva")!;
+  const nav = screenNav();
   const w = words(PANTALLA_WORDS);
   return (
-    <nav aria-label={w.navAria} className="hidden items-center gap-1 sm:flex" data-nav="screen">
-      {nav.map(({ to, label, place }) => {
-        const Icon = SCREEN_ICON[place];
-        return (
-          <NavLink
-            key={to}
-            to={to}
-            aria-label={place === "teToca" && waiting > 0 ? `${label}: ${w.teTocaCount(waiting)}` : undefined}
-            className={({ isActive }) =>
-              cn(
-                // PLA-I3-32 (fork #32): the active tab keeps its dark label under the pointer.
-                "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition",
-                isActive ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
-              )
-            }
-            data-nav-place={place}
-          >
-            <Icon className="size-4" aria-hidden />
-            {label}
-            {place === "teToca" && <ScreenBadge n={waiting} />}
-            {place === "pedir" && (
-              <kbd className="hidden rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground lg:inline" aria-hidden>
-                ⌘K
-              </kbd>
-            )}
-          </NavLink>
-        );
-      })}
+    <nav aria-label={w.navAria} className="bi-nav hidden sm:flex" data-nav="screen">
+      {nav.map(({ to, label, place }) => (
+        <NavLink
+          key={to}
+          to={to}
+          aria-label={place === "teToca" && waiting > 0 ? `${label}: ${w.teTocaCount(waiting)}` : undefined}
+          className="bi-pill"
+          data-nav-place={place}
+        >
+          {label}
+          {place === "teToca" && <ScreenBadge n={waiting} />}
+        </NavLink>
+      ))}
     </nav>
   );
 };
 
 export const ScreenTabBar = ({ waiting }: { waiting: number }) => {
-  const nav = screenNav("nueva")!;
+  const nav = screenNav();
   const w = words(PANTALLA_WORDS);
   return (
-    <nav aria-label={w.navAria} data-nav="screen-tabs" className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden">
-      <ul className="grid grid-cols-4">
-        {nav.map(({ to, label, place }) => {
-          const Icon = SCREEN_ICON[place];
-          return (
-            <li key={to}>
-              <NavLink to={to} className={({ isActive }) => cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium", isActive ? "text-foreground" : "text-muted-foreground")}>
-                <span className="relative">
-                  <Icon className="size-5" aria-hidden />
-                  {place === "teToca" && (
-                    <span className="absolute -top-1.5 left-3.5">
-                      <ScreenBadge n={waiting} />
-                    </span>
-                  )}
-                </span>
-                {label}
-              </NavLink>
-            </li>
-          );
-        })}
+    <nav aria-label={w.navAria} data-nav="screen-tabs" className="bi-tabs sm:hidden">
+      <ul className="grid grid-cols-2">
+        {nav.map(({ to, label, place }) => (
+          <li key={to}>
+            <NavLink to={to} className="bi-tab">
+              <Ico name={SCREEN_ICON[place]} size={18} />
+              {label}
+              {place === "teToca" && <ScreenBadge n={waiting} tab />}
+            </NavLink>
+          </li>
+        ))}
       </ul>
     </nav>
   );

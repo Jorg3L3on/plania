@@ -43,7 +43,7 @@ function workspace(): { dir: string; head: string } {
   return { dir, head: git("rev-parse", "HEAD") };
 }
 async function startTicket(title: string, dir: string, verify: { name: string; command: string }[]): Promise<string> {
-  await raw.query(`update projects set settings = settings || $2::jsonb where id = $1`, [pid, JSON.stringify({ github: { repo: REPO }, qa: { verify } })]);
+  await raw.query(`update projects set settings = settings || $2::jsonb where id = $1`, [pid, JSON.stringify({ github: { repo: REPO }, qa: { verify, verify_on_finish: true } })]);
   const key = ((await writes.createTask(db, { project: "micasa", title, scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, me)) as { key: string }).key;
   await surface.start(db, { project: "micasa", key, workspace: { worktree_path: dir, branch: `jl/${key.toLowerCase()}` } }, me as never);
   return key;
@@ -170,9 +170,77 @@ test("#3 a test failure that changes between two runs while the PR head's CI is 
   assert.equal(calls, 1);
 });
 
+// PLA-I87-16: in a real run the first finish ran the whole suite (5 minutes), then said two checks were open; the second
+// ran it twice more. Open checks are named before anything runs, and a flaky suite with green CI runs twice at most.
+test("PLA-I87-16: finish names open checks before running the verify list; a flaky suite with green CI stops after one retry, and its time is kept", async () => {
+  const { dir, head } = workspace();
+  const key = await startTicket("Paso con tres checks", dir, [{ name: "test", command: "jest" }]);
+  await writes.setTask(db, { project: "micasa", key, checks: [{ n: 1, text: "c" }, { text: "a 390" }, { text: "a 1440" }] } as never, me as never).catch(async () => {
+    const v = (await raw.query(`select version from tasks where key = $1`, [key])).rows[0].version;
+    await writes.setTask(db, { project: "micasa", key, version: v, checks: [{ n: 1, text: "c" }, { text: "a 390" }, { text: "a 1440" }] } as never, me as never);
+  });
+  const pr = await storedPr(key, head, "success");
+  let calls = 0;
+  const differs: Exec = async (command) => {
+    if (command !== "jest") return { code: 0, stdout: "", stderr: "" };
+    calls += 1;
+    return { code: 1, stdout: calls % 2 ? "FAIL src/a.test.tsx\n● Agenda › muestra la cita" : "FAIL src/b.test.tsx\n● Pagos › cobra", stderr: "" };
+  };
+  await assert.rejects(surface.finish(db, finishInput(key, pr) as never, me as never, { exec: differs, appEnv: () => new Map(), load: () => 0 }), (e: { code: string; detail: { open: number[] } }) => {
+    assert.equal(e.code, "CHECKS_OPEN");
+    assert.deepEqual(e.detail.open, [2, 3]);
+    return true;
+  });
+  assert.equal(calls, 0, "nothing ran before the refusal");
+
+  const all = { ...finishInput(key, pr), result: { kind: "unit", verdict: "pass", cite: "ok", check_ns: [1, 2, 3] } };
+  const out = (await surface.finish(db, all as never, me as never, { exec: differs, appEnv: () => new Map(), load: () => 0 })) as { status: string; verified: { flaky?: boolean; attempts?: number }[] };
+  assert.equal(out.status, "In review");
+  assert.equal(calls, 2, "one retry, no third run");
+  assert.deepEqual([out.verified[0]!.flaky, out.verified[0]!.attempts], [true, 2]);
+  const kept = (await raw.query(`select payload from events where task_key = $1 and type = 'verify.local'`, [key])).rows;
+  assert.equal(kept.length, 1);
+  assert.equal(typeof kept[0].payload.duration_s, "number");
+  assert.deepEqual(kept[0].payload.checks.map((c: Record<string, unknown>) => [c.name, c.attempts, c.flaky]), [["test", 2, true], ["build", undefined, undefined]]);
+});
+
 test("failing tests are read from node, jest and vitest tails", () => {
   assert.deepEqual(failingTests("✖ suma dos (3.2ms)\nok\nFAIL src/x.test.ts\n● Grupo › caso\n✖ failing tests:"), ["Grupo › caso", "src/x.test.ts", "suma dos"]);
   assert.equal(sameFailures("✖ a", "✖ a"), true);
   assert.equal(sameFailures("✖ a", "✖ b"), false);
   assert.equal(sameFailures("", ""), false, "nothing named is not the same failure");
+});
+
+// Sent back to Taller (Ready) and claimed again, as a real redelivery is.
+async function retake(key: string, dir: string): Promise<void> {
+  await raw.query(`update tasks set status = 'Ready', owner = null where key = $1`, [key]);
+  await surface.start(db, { project: "micasa", key, workspace: { worktree_path: dir, branch: `jl/${key.toLowerCase()}` } }, me as never);
+}
+
+// PLA-I101-2: a delivery sent back only for its photos is delivered again on the same commit; the list is not run again.
+test("a redelivery on the same clean commit reuses the passing list; a new commit runs it", async () => {
+  const { dir } = workspace();
+  // A clean tree: only a committed worktree proves the commit (PLA-I92-12).
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "app"], { cwd: dir });
+  const key = await startTicket("Paso reentregado", dir, [{ name: "test", command: "jest" }, { name: "lint", command: "eslint" }]);
+  let runs = 0;
+  const ok: Exec = async (command) => {
+    if (command === "jest" || command === "eslint") runs += 1;
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const deps = { exec: ok, appEnv: () => new Map(), load: () => 0 };
+  await surface.finish(db, finishInput(key, "https://github.com/o/micasa/pull/91") as never, me as never, deps);
+  assert.equal(runs, 2);
+  await retake(key, dir);
+  const again = (await surface.finish(db, finishInput(key, "https://github.com/o/micasa/pull/91") as never, me as never, deps)) as { status: string; warnings?: string[] };
+  assert.equal(again.status, "In review");
+  assert.equal(runs, 2, "not run again on the same commit");
+  assert.ok((again.warnings ?? []).some((w) => /not run again/.test(w)), JSON.stringify(again.warnings));
+
+  // A new commit: the list runs.
+  execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "d"], { cwd: dir });
+  await retake(key, dir);
+  await surface.finish(db, finishInput(key, "https://github.com/o/micasa/pull/91") as never, me as never, deps);
+  assert.equal(runs, 4);
 });

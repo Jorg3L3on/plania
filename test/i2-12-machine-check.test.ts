@@ -30,7 +30,7 @@ const AUTH: Record<Gh, ExecResult> = {
 const GONE: ExecResult = { code: null, stdout: "", stderr: "spawn ENOENT" };
 
 /** A machine with everything, minus the programs named in `missing`. */
-function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string } = {}): MachineCheckDeps & { calls: string[] } {
+function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string; noTools?: string[] } = {}): MachineCheckDeps & { calls: string[] } {
   const missing = new Set(o.missing ?? []);
   const calls: string[] = [];
   const exec: ExecFn = async (cmd, args) => {
@@ -45,7 +45,7 @@ function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string } = {}): Mach
   };
   return {
     calls,
-    env: { HOME: "/home/someone", DATABASE_URL: "postgres://localhost:5432/plania_fake", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_PG_BIN: "/fake/pg" },
+    env: { HOME: "/home/someone", DATABASE_URL: "postgres://localhost:5432/plania_fake", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_PG_BIN: "/fake/pg", PLANIA_RUN_ISOLATION: "project" },
     exec,
     nodeVersion: "22.11.0",
     pgProbe: async () => ({ ok: true, versionNum: 160002 }),
@@ -53,6 +53,8 @@ function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string } = {}): Mach
     freeDisk: async () => 120 * GB,
     totalMemory: () => 16 * GB,
     findChrome: () => "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    // PLA-I100-3: the fake machine's own disk, never this one's.
+    missingRunTools: () => (o.noTools ?? []),
   };
 }
 const byId = (items: MachineItem[]) => new Map(items.map((i) => [i.id, i]));
@@ -116,8 +118,26 @@ test("I2-12 #1: the install gate goes on when only the optional Chrome is missin
   assert.ok(gate.text.includes("· Chrome, para las fotos de pantalla:"));
   assert.ok(gate.text.includes("(opcional)"));
   assert.equal(new Set(deps.calls).size, deps.calls.length, deps.calls.join(" | "));
-  // Only gh (F2: needed before the first project with code, not to install) and Chrome are optional.
-  assert.deepEqual(MACHINE_ITEMS.filter((id) => !REQUIRED[id]), ["gh", "chrome"]);
+  // Only gh (F2: needed before the first project with code, not to install), run isolation (PLA-I95-2) and Chrome
+  // are optional.
+  assert.deepEqual(MACHINE_ITEMS.filter((id) => !REQUIRED[id]), ["gh", "isolation", "chrome"]);
+});
+
+test("PLA-I95-2: run isolation unset or off is a caution, in plain words, with how to turn it on; it never stops the install", async () => {
+  for (const value of [undefined, "off", "bare"]) {
+    const base = machine();
+    const env = { ...base.env, PLANIA_RUN_ISOLATION: value };
+    const deps = { ...base, env };
+    const item = byId(await machineCheck(deps)).get("isolation")!;
+    assert.deepEqual([item.state, item.reason, item.required], ["optional", "off", false], String(value));
+    assert.match(item.sentence, /^Las corridas cargan también tus skills, plugins y memoria personales de Claude/);
+    assert.equal(item.fix, "Escribe PLANIA_RUN_ISOLATION=project en el archivo .env y reinicia Plania.");
+    assert.equal((await installGate(deps)).proceed, true);
+  }
+  const on = byId(await machineCheck(machine())).get("isolation")!;
+  assert.deepEqual([on.state, on.fix], ["ready", null]);
+  const en = byId(await machineCheck({ ...machine(), env: { ...machine().env, PLANIA_RUN_ISOLATION: "" }, language: "en" })).get("isolation")!;
+  assert.equal(en.fix, "Write PLANIA_RUN_ISOLATION=project in the .env file and restart Plania.");
 });
 
 test("PLA-I2-4: PLANIA_UNSUPPORTED_SKIP_CHECK (CI only) lets the gate pass an item; unknown ids are ignored", async () => {
@@ -233,4 +253,28 @@ test("I2-12: a fix's link is split out for the page", () => {
   assert.deepEqual(fixParts("Instálala: https://cli.github.com"), { before: "Instálala: ", url: "https://cli.github.com", after: "" });
   assert.deepEqual(fixParts("Instálalo: https://x.dev/setup (o escribe su ruta)"), { before: "Instálalo: ", url: "https://x.dev/setup", after: " (o escribe su ruta)" });
   assert.deepEqual(fixParts("En una terminal corre: gh auth login"), { before: "En una terminal corre: gh auth login", url: null, after: "" });
+});
+
+test("PLA-I100-3 #2: a program a run's shell needs and this machine lacks is named, in plain words, and the install stops", async () => {
+  const one = byId(await machineCheck(machine({ noTools: ["createdb"] }))).get("run_tools")!;
+  assert.deepEqual([one.state, one.required, one.reason], ["missing", true, "absent"]);
+  assert.equal(one.name, "Programas que usan las corridas");
+  assert.equal(one.sentence, "Las corridas no encuentran createdb en esta máquina: los agentes no podrían instalar, probar ni preparar la base de datos.");
+  assert.match(one.fix!, /psql y createdb vienen con las herramientas de Postgres/);
+  const three = await machineCheck(machine({ noTools: ["npm", "npx", "psql"] }));
+  assert.match(byId(three).get("run_tools")!.sentence, /^Las corridas no encuentran npm, npx y psql en esta máquina/);
+  assert.deepEqual(blocking(three).map((i) => i.id), ["run_tools"]);
+  const gate = await installGate(machine({ noTools: ["npm", "createdb"] }));
+  assert.equal(gate.proceed, false);
+  assert.match(gate.text, /✗ Programas que usan las corridas: Las corridas no encuentran npm y createdb en esta máquina/);
+  const en = byId(await machineCheck({ ...machine({ noTools: ["npm", "createdb"] }), language: "en" })).get("run_tools")!;
+  assert.match(en.sentence, /^Runs cannot find npm and createdb on this machine/);
+  // Nothing missing: ready, with no fix.
+  const ok = byId(await machineCheck(machine())).get("run_tools")!;
+  assert.deepEqual([ok.state, ok.fix], ["ready", null]);
+  assert.equal(ok.sentence, "Las corridas encuentran node, npm, npx, psql y createdb sin que nadie les diga dónde están.");
+  // The default look is the runner's own (src/runner/run-path.ts), told the server's major and folder.
+  let asked: unknown = null;
+  await machineCheck({ ...machine(), pgProbe: async () => ({ ok: true, versionNum: 170002, binDir: "/srv/pg17/bin" }), missingRunTools: (_e, pg) => ((asked = pg), []) });
+  assert.deepEqual(asked, { major: 17, serverBinDir: "/srv/pg17/bin" });
 });

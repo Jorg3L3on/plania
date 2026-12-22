@@ -22,7 +22,8 @@ import { footprints, projects } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import type { Ctx } from "../mcp/tx.js";
-import { defaultGit, isInside, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
+import { changedFiles, defaultGit, isInside, isPlaniaCopy, pruneStaleAt, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
+import { withInstallLock } from "./install-lock.js";
 import { checkoutEnv, runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec } from "./run.js";
 import type { CaptureSettings } from "./settings.js";
 import { ENV_FILES, parseEnv, scrub as scrubLine, secretValues as secretValuesOf, type MaquinasSettings } from "../maquinas/env.js";
@@ -73,6 +74,8 @@ export const PRUEBA_WORDS = defineWords({
     notLocal: (name: string) => `${name} no es una base local de Postgres; la entrega no se prueba sobre ella`,
     noCopyDb: (name: string) => `No se pudo copiar la base de la app para la entrega (${name})`,
     migrateFailed: (cmd: string) => `Las migraciones de la entrega fallaron (${cmd})`,
+    // PLA-I92-4: the project's seed (capture.database.seed_command) failed on a copy's database.
+    seedFailed: (cmd: string) => `No se pudieron cargar los datos de prueba en la base de la copia (${cmd}); sin ellos el usuario de prueba no puede entrar`,
     dbTest: (slug: string) => `Base de la copia de prueba de ${slug} (copia de la de la app, con las migraciones de sandbox)`,
     dbDelivery: (slug: string) => `Base de la copia de la entrega de ${slug} (copia de la de la app, con las migraciones de la rama), para El Probador`,
     dbQa: (slug: string) => `Base de las fotos de QA de ${slug} (copia de la de la app, con las migraciones de la rama); se borra al terminar`,
@@ -89,14 +92,6 @@ export const PRUEBA_WORDS = defineWords({
     dbTaller: (slug: string) => `Base de trabajo de Taller en ${slug} (copia de la de la app), para que sus pruebas y migraciones no toquen la de la app`,
     tallerNotLocal: (name: string) => `${name} no es una base local de Postgres; Taller no trabaja sobre la base de la app`,
     noTallerDb: (name: string) => `No se pudo copiar la base de la app para Taller (${name})`,
-    // PLA-I84-1: the copies El mundo starts for a change's hidden scenarios.
-    worktreeWorld: (title: string, key: string) => `Copia de inicio de ${title} en la versión anterior a ${key}, para las pruebas ocultas`,
-    serverWorld: (title: string, key: string, which: string) => `Servidor de ${title} en la versión ${which} de ${key}, para las pruebas ocultas`,
-    dbBlank: (slug: string, key: string) => `Base vacía de ${slug} con personas inventadas, para las pruebas ocultas de ${key}`,
-    versionOld: "anterior",
-    versionNew: "nueva",
-    noBlankDb: (name: string) => `No se pudo crear la base vacía de la copia (${name})`,
-    otherGente: "la copia ya tiene otras personas inventadas",
   },
   en: {
     noStart: (why: string) => `Could not turn it on: ${why}`,
@@ -130,6 +125,7 @@ export const PRUEBA_WORDS = defineWords({
     notLocal: (name: string) => `${name} is not a local Postgres database; the delivery is not tested on it`,
     noCopyDb: (name: string) => `Could not copy the app's database for the delivery (${name})`,
     migrateFailed: (cmd: string) => `The delivery's migrations failed (${cmd})`,
+    seedFailed: (cmd: string) => `Could not load the test data into the copy's database (${cmd}); without it the test user cannot sign in`,
     dbTest: (slug: string) => `Database of ${slug}'s test copy (a copy of the app's, with the test branch's migrations)`,
     dbDelivery: (slug: string) => `Database of ${slug}'s delivery copy (a copy of the app's, with the branch's migrations), for El Probador`,
     dbQa: (slug: string) => `Database of ${slug}'s QA photos (a copy of the app's, with the branch's migrations); dropped when they end`,
@@ -144,13 +140,6 @@ export const PRUEBA_WORDS = defineWords({
     dbTaller: (slug: string) => `Taller's working database on ${slug} (a copy of the app's), so its tests and migrations never touch the app's own`,
     tallerNotLocal: (name: string) => `${name} is not a local Postgres database; Taller does not work on the app's database`,
     noTallerDb: (name: string) => `Could not copy the app's database for Taller (${name})`,
-    worktreeWorld: (title: string, key: string) => `Start copy of ${title} at the version before ${key}, for the hidden scenarios`,
-    serverWorld: (title: string, key: string, which: string) => `Server of ${title} at the ${which} version of ${key}, for the hidden scenarios`,
-    dbBlank: (slug: string, key: string) => `Empty database of ${slug} with invented people, for the hidden scenarios of ${key}`,
-    versionOld: "old",
-    versionNew: "new",
-    noBlankDb: (name: string) => `Could not create the copy's empty database (${name})`,
-    otherGente: "the copy already holds other invented people",
   },
 });
 
@@ -179,10 +168,13 @@ export type PruebaRead = {
   started_at: string | null;
   error: string | null;
   detail: string | null; // the last lines the start printed, for Ver detalle
+  // PLA-308: the copy failed at the machine's level (no fetch, no free port, the process did not start, closed while
+  // starting, never answered), not on the branch's own install, database or seed.
+  machine?: boolean;
+  // PLA-309: tracked files the app had changed in Plania's own copy, put back before it started.
+  reset?: string[];
   // PLA-I2-4: set when this system cannot take stills (no Chrome); the Ventana says so instead of an error.
   stills?: "unavailable";
-  // PLA-I84-1: the commit a start copy pinned for El mundo runs (absent when it runs its branch's head).
-  at?: string;
 };
 
 export type ChildLike = {
@@ -223,16 +215,21 @@ export type PruebaDeps = {
 // «entrega» is the delivery under review (a PR branch), warm while the owner decides, at most one per project.
 // PLA-I72-1: a third kind, one copy per open initiative («iniciativa»), on its integration branch with its own port,
 // worktree and base. Several per project; they are kept in maquina_copias so a restart lists them again.
-export type Lane = "sandbox" | "entrega" | "iniciativa";
-export const idOf = (slug: string, lane: Lane, key?: string | null) => (lane === "sandbox" ? slug : lane === "entrega" ? `${slug}::entrega` : `${slug}::ini::${key}`);
+// PLA-I99-11: antes, the «before» copy of a step on its initiative's one branch: that branch at the commit where the
+// step began (photoRefsOf), so the pictures compare the step with the steps before it, not with the start branch.
+export type Lane = "sandbox" | "entrega" | "iniciativa" | "antes";
+export const idOf = (slug: string, lane: Lane, key?: string | null) => (lane === "sandbox" ? slug : lane === "entrega" ? `${slug}::entrega` : lane === "antes" ? `${slug}::antes` : `${slug}::ini::${key}`);
 /** The folder and database suffix of an initiative's copy: _ini_<key lowercased, dashes as underscores>. */
 export const iniSuffix = (key: string): `_ini_${string}` => `_ini_${key.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30)}`;
-const folderOf = (c: { lane: Lane; taskKey: string | null }) => (c.lane === "sandbox" ? "_prueba" : c.lane === "entrega" ? "_entrega" : iniSuffix(c.taskKey ?? ""));
+const folderOf = (c: { lane: Lane; taskKey: string | null }) => (c.lane === "sandbox" ? "_prueba" : c.lane === "entrega" ? "_entrega" : c.lane === "antes" ? "_antes" : iniSuffix(c.taskKey ?? ""));
 
 type Copy = {
   id: string;
   lane: Lane;
   ref: string; // the branch it runs: sandbox, or the delivery's branch
+  // PLA-I99-11: a delivery copy of a step on its initiative's one branch runs that step's own last commit (on ref),
+  // not the branch's tip, which may already hold later steps. Null: the branch's tip.
+  at?: string | null;
   taskKey: string | null; // the delivery's ticket (entrega only)
   slug: string;
   phase: Phase;
@@ -266,16 +263,12 @@ type Copy = {
   keep: boolean;
   // PLA-I72-1: the copy's own database name (when it has one), for Máquinas and Borrar.
   database: string | null;
-  // PLA-I84-1 (El mundo): the commit a start copy is pinned to (a change's merge base, its "old" version) instead of
-  // its branch's head; null runs the head as always.
-  at: string | null;
-  // PLA-I84-1: the copy's database was made empty (no dump of the app's) and holds only invented people.
-  blank: boolean;
-  // PLA-I84-1: the hash of the invented people loaded into this copy's database (a slot apart from datos, so a
-  // muestra's rows and the people never refuse each other).
-  gente: string | null;
-  // PLA-I84-1: El mundo started this copy for this change and version (its footprint says so).
-  world: { key: string; version: "old" | "new" } | null;
+  // PLA-308: the failure was the machine's (see PruebaRead.machine).
+  machine: boolean;
+  // PLA-309: see PruebaRead.reset.
+  reset: string[];
+  // PLA-I93-5: El mundo's pinned (an older commit) and blank (invented people) copies went with it: every copy runs
+  // its branch's head on a copy of the app's database, seeded by the project's seed command.
 };
 
 let deps: PruebaDeps = {};
@@ -366,8 +359,8 @@ function read(c: Copy): PruebaRead {
     // PLA-I76-4: the same scrub as the copy's log (Plania's env, the copy's base, its env file), plus token shapes.
     detail: c.tail.length ? scrubText(c.tail.slice(-DETAIL_LINES).map((l) => scrubLine(l, copySecrets(c))).join("\n")) : null,
     error: c.error ? scrubText(scrubLine(c.error, copySecrets(c))) : null,
-    // PLA-I84-1: only a start copy pinned to a change's merge base says which commit it runs.
-    ...(c.at ? { at: c.at } : {}),
+    ...(c.phase === "failed" && c.machine ? { machine: true } : {}),
+    ...(c.reset.length ? { reset: c.reset } : {}),
   });
 }
 
@@ -412,49 +405,46 @@ export function pruebaOf(slug: string): PruebaRead | null {
   return c ? read(c) : null;
 }
 
+// PLA-I114-4: what a capture on the live test copy needs (the Mapa's «Tomar fotos»): null unless Plania's copy is up.
+export function liveCopyOf(slug: string): { checkout: string; base_url: string; env: Record<string, string>; branch: string } | null {
+  const c = copies.get(slug);
+  if (!c || c.phase !== "live" || !c.worktree || !c.port) return null;
+  c.seenAt = now();
+  return { checkout: c.worktree, base_url: urlOf(c.port), env: c.dbEnv ?? {}, branch: c.ref };
+}
+
 // ---- Encenderla
 
 // Starts the test copy, or returns the one already starting or running. The work goes on in the background;
 // the Ventana reads its phase (starting → capturing → live, or failed).
-// PLA-I84-1: opts.at pins the copy to one commit (a change's merge base: El mundo's "old" version); a copy running
-// another commit is stopped and started again there. blank: its database is made empty (invented people only) instead
-// of a copy of the app's; a running copy is reused for it only when it was made blank too. world: who started it.
-export async function encender(db: Db, slug: string, opts: { stills?: boolean; at?: string | null; blank?: boolean; world?: Copy["world"] } = {}): Promise<PruebaRead> {
+export async function encender(db: Db, slug: string, opts: { stills?: boolean } = {}): Promise<PruebaRead> {
   const { p, s } = await settingsOf(db, slug);
   if (!supported("test_copy")) return withStills(UNAVAILABLE);
   const had = copies.get(slug);
-  const at = opts.at?.trim() || null;
-  if (had && had.phase !== "failed" && (had.at ?? null) === at && (!opts.blank || had.blank)) {
-    if (opts.world) had.world = opts.world;
-    return read(had);
-  }
-  if (had) await apagar(db, slug); // Reintentar after a failed start, or another commit or base: clean up first
+  if (had && had.phase !== "failed") return read(had);
+  if (had) await apagar(db, slug); // Reintentar after a failed start: clean up first
   const c = newCopy(slug, "sandbox", startBranchOf(p.settings), null, "starting", true);
-  c.at = at;
-  c.blank = !!opts.blank;
-  c.world = opts.world ?? null;
   // PLA-I2-4: with no Chrome here the copy still starts and goes En vivo; the Ventana says the stills are unavailable.
-  // PLA-I84-1: a pinned copy shows an older commit: it never takes the Ventana's stills.
-  c.stills = opts.stills !== false && !at && supported("stills");
+  c.stills = opts.stills !== false && supported("stills");
   copies.set(c.id, c);
   hook();
-  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
   return read(c);
 }
 
 // Error shows only once the process is stopped and its footprint released (a footprint still being written is
 // waited for first), so whoever reads «failed» never finds the copy still registered.
 function newCopy(slug: string, lane: Lane, ref: string, taskKey: string | null, phase: Phase, managed: boolean, port: number | null = null): Copy {
-  return { id: idOf(slug, lane, taskKey), lane, ref, taskKey, slug, phase, managed, port, pid: null, worktree: null, repo: null, command: null, commit: null, startedAt: now(), seenAt: now(), error: null, tail: [], stopping: false, registering: null, dbEnv: null, datos: null, stills: true, laps: [], earlier: new Set(), keep: false, database: null, at: null, blank: false, gente: null, world: null };
+  return { id: idOf(slug, lane, taskKey), lane, ref, taskKey, slug, phase, managed, port, pid: null, worktree: null, repo: null, command: null, commit: null, startedAt: now(), seenAt: now(), error: null, tail: [], stopping: false, registering: null, dbEnv: null, datos: null, stills: true, laps: [], earlier: new Set(), keep: false, database: null, machine: false, reset: [] };
 }
 
-async function fail(db: Db, c: Copy, error: string): Promise<void> {
+async function fail(db: Db, c: Copy, error: string, machine = false): Promise<void> {
   if (copies.get(c.id) !== c) return;
   c.error = error;
+  c.machine = machine;
   if (c.registering) await c.registering;
   await stopProcess(db, c);
   if (copies.get(c.id) === c) c.phase = "failed";
-  told(c.id);
 }
 
 async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: CaptureSettings): Promise<void> {
@@ -467,31 +457,45 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   if (!existsSync(repo)) return fail(db, c, w.noRepo(p.title, repo));
   const wt = path.join(worktreeRoot(env()), p.slug, folderOf(c));
   const ref = c.ref;
-  const what = c.lane === "sandbox" ? w.testCopy : c.lane === "entrega" ? w.deliveryCopy : w.iniCopy;
+  const what = c.lane === "sandbox" ? w.testCopy : c.lane === "entrega" || c.lane === "antes" ? w.deliveryCopy : w.iniCopy;
   if (isInside(wt, repo)) return fail(db, c, w.insideRepo);
   c.worktree = wt;
 
   // The test copy is origin/sandbox (or the delivery's origin/<branch>), detached. Never main, never a checkout
   // The owner works in.
-  if ((await g(["fetch", "origin", ref], repo)).code !== 0) return fail(db, c, w.noFetch(ref));
-  // PLA-I84-1: a pinned copy checks out its commit (the merge base, reachable from the branch just fetched).
-  const target = c.at ?? `origin/${ref}`;
+  if ((await g(["fetch", "origin", ref], repo)).code !== 0) return fail(db, c, w.noFetch(ref), true);
   if (existsSync(wt)) {
     const dirty = await g(["status", "--porcelain", "--untracked-files=no"], wt);
     if (dirty.code !== 0) return fail(db, c, w.noRead(what.toLowerCase()));
-    if (dirty.stdout.trim()) return fail(db, c, w.dirty(what));
-    if ((await g(["checkout", "--detach", target], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
+    // PLA-309: changes in Plania's own copy are what the app wrote while Plania ran it (AGENTS.md on Next.js 16.5):
+    // put back and named on the pass, never a reason to stop. Before, the first pass dirtied the copy and every later
+    // pass refused it, and the owner could not accept the delivery.
+    const changed = changedFiles(dirty.stdout);
+    if (changed.length && !isPlaniaCopy(wt, worktreeRoot(env()))) return fail(db, c, w.dirty(what));
+    if ((await g(["checkout", ...(changed.length ? ["--force"] : []), "--detach", c.at || `origin/${ref}`], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
+    c.reset = changed;
   } else {
     mkdirSync(path.dirname(wt), { recursive: true });
-    if ((await g(["worktree", "add", "--detach", wt, target], repo)).code !== 0) return fail(db, c, w.noCreate(what.toLowerCase()));
+    // PLA-309: a folder that vanished while git still lists it made `worktree add` refuse the same path for good.
+    await pruneStaleAt(repo, wt, g);
+    const added = await g(["worktree", "add", "--detach", wt, c.at || `origin/${ref}`], repo);
+    if (added.code !== 0) {
+      // PLA-295: git's own reason, kept on the card's detail and in server.log (it was only «No se pudo crear…»).
+      c.tail = tailOf(added.stderr || added.stdout);
+      console.log(`[prueba] ${c.slug} ${c.lane}: git worktree add ${wt} failed: ${c.tail.find((l) => l.trim()) ?? `exit ${added.code}`}`);
+      return fail(db, c, w.noCreate(what.toLowerCase()));
+    }
     if (deps.footprints !== false) {
-      const purpose = c.world && c.lane === "sandbox" && c.at ? w.worktreeWorld(p.title, c.world.key) : c.lane === "sandbox" ? w.worktreeTest(p.title, BRANCH) : c.lane === "entrega" ? w.worktreeDelivery(p.title) : w.worktreeIni(p.title, c.taskKey ?? "", ref);
+      const purpose = c.lane === "sandbox" ? w.worktreeTest(p.title, BRANCH) : c.lane === "entrega" || c.lane === "antes" ? w.worktreeDelivery(p.title) : w.worktreeIni(p.title, c.taskKey ?? "", ref);
       await registerFootprint(db, { project: p.slug, kind: "worktree", locator: wt, purpose, teardown: `git -C ${repo} worktree remove --force ${wt}` }, ctx()).catch(() => undefined);
     }
   }
   const head = (await g(["rev-parse", "HEAD"], wt)).stdout.trim();
   c.commit = head || null;
-  const want = c.at ? (await g(["rev-parse", `${c.at}^{commit}`], repo)).stdout.trim() : (await g(["rev-parse", `origin/${ref}`], repo)).stdout.trim();
+  // PLA-I108-3: a copy pinned to a commit (c.at: «antes» where a step began, «después» at a step's last commit) is on
+  // that commit, not on the branch's tip. It was compared with the tip, so every pinned copy of a branch that had
+  // moved on failed with «not on the branch»; the fake git of the tests answered one commit for everything and hid it.
+  const want = (await g(["rev-parse", c.at ? `${c.at}^{commit}` : `origin/${ref}`], repo)).stdout.trim();
   const detached = (await g(["rev-parse", "--abbrev-ref", "HEAD"], wt)).stdout.trim();
   if (!head || head !== want || detached !== "HEAD") return fail(db, c, w.notOn(what, ref));
   if (copies.get(c.id) !== c || c.stopping) return;
@@ -507,17 +511,22 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     const hash = install.hash;
     const had = existsSync(mark) ? readFileSync(mark, "utf8").trim() : null;
     // PLA-I73-4: the project's own checkout with the same lockfile lends its modules as an instant clone.
-    if (had !== hash && (await cloneModules(repo, wt, (cmd, o) => (deps.exec ?? shellExec)(cmd, { ...o, env: checkoutEnv() })))) {
-      mkdirSync(path.dirname(mark), { recursive: true });
-      writeFileSync(mark, hash);
-    } else if (had !== hash) {
-      const r = await (deps.exec ?? shellExec)(install.command, { cwd: wt, timeoutMs: 600_000, env: checkoutEnv() });
-      if (r.code !== 0) {
-        c.tail = tailOf(r.stderr || r.stdout);
-        return fail(db, c, w.noInstall(install.command));
+    // PLA-I87-13: never at the same time as QA's install of the same project.
+    const failedInstall = await withInstallLock(c.slug, async () => {
+      if (had !== hash && (await cloneModules(repo, wt, (cmd, o) => (deps.exec ?? shellExec)(cmd, { ...o, env: checkoutEnv() })))) {
+        mkdirSync(path.dirname(mark), { recursive: true });
+        writeFileSync(mark, hash);
+      } else if (had !== hash) {
+        const r = await (deps.exec ?? shellExec)(install.command, { cwd: wt, timeoutMs: 600_000, env: checkoutEnv() });
+        if (r.code !== 0) return tailOf(r.stderr || r.stdout);
+        mkdirSync(path.dirname(mark), { recursive: true });
+        writeFileSync(mark, hash);
       }
-      mkdirSync(path.dirname(mark), { recursive: true });
-      writeFileSync(mark, hash);
+      return null;
+    });
+    if (failedInstall !== null) {
+      c.tail = failedInstall;
+      return fail(db, c, w.noInstall(install.command));
     }
   }
   lap("install");
@@ -541,7 +550,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     if (!made.ok) return fail(db, c, made.error);
     if (copies.get(c.id) !== c || c.stopping) return;
   } else if (s.database) {
-    const made = await entregaDatabase(db, c, p.slug, wt, envFile, s.database, c.lane === "sandbox" ? "_prueba" : "_entrega", c.blank);
+    const made = await entregaDatabase(db, c, p.slug, wt, envFile, s.database, c.lane === "sandbox" ? "_prueba" : c.lane === "antes" ? "_antes" : "_entrega");
     if (!made.ok) return fail(db, c, made.error);
     if (copies.get(c.id) !== c || c.stopping) return;
   }
@@ -556,7 +565,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   });
   portLock = picking.catch(() => null);
   const port = await picking;
-  if (!port) return fail(db, c, w.noPort(s.port, s.port + PORT_SPAN - 1));
+  if (!port) return fail(db, c, w.noPort(s.port, s.port + PORT_SPAN - 1), true);
   if (copies.get(c.id) !== c || c.stopping) return;
   if (self) {
     const ready = selfCopyEnvFile(wt, envFile, c.dbEnv ?? {}, port, env());
@@ -569,9 +578,9 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   try {
     child = (deps.spawn ?? defaultSpawn)(command, { cwd: wt, env: checkoutEnv({ PORT: String(port), ...(c.dbEnv ?? {}) }) });
   } catch (e) {
-    return fail(db, c, w.noSpawn(short(e)));
+    return fail(db, c, w.noSpawn(short(e)), true);
   }
-  if (!child.pid) return fail(db, c, w.noProcess);
+  if (!child.pid) return fail(db, c, w.noProcess, true);
   c.pid = child.pid;
   const keep = (d: unknown) => {
     c.tail = tailOf([...c.tail, ...String(d).split("\n")].join("\n"));
@@ -584,7 +593,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     exited = signal ? w.signal(signal) : w.code(code);
     c.pid = null;
     if (copies.get(c.id) !== c || c.stopping) return;
-    inBackground(fail(db, c, c.phase === "starting" ? w.closedAtStart(what, exited) : w.wentOff(what, exited)));
+    inBackground(fail(db, c, c.phase === "starting" ? w.closedAtStart(what, exited) : w.wentOff(what, exited), c.phase === "starting"));
   });
   if (deps.footprints !== false) {
     c.registering = registerFootprint(
@@ -593,7 +602,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
         project: p.slug,
         kind: "server",
         locator: `port:${port}`,
-        purpose: c.world ? w.serverWorld(p.title, c.world.key, c.world.version === "old" ? w.versionOld : w.versionNew) : c.lane === "sandbox" ? w.serverTest(p.title, BRANCH) : c.lane === "entrega" ? w.serverDelivery(c.taskKey ?? "", p.title, ref) : w.serverIni(p.title, c.taskKey ?? "", ref),
+        purpose: c.lane === "sandbox" ? w.serverTest(p.title, BRANCH) : c.lane === "entrega" || c.lane === "antes" ? w.serverDelivery(c.taskKey ?? "", p.title, ref) : w.serverIni(p.title, c.taskKey ?? "", ref),
         teardown: `kill -TERM -${child.pid}`,
         details: {
           pid: child.pid,
@@ -606,8 +615,6 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
           lane: c.lane,
           copy_id: c.id,
           ...(c.taskKey ? { task_key: c.taskKey } : {}),
-          // PLA-I84-1: a copy El mundo started (it counts in admission through its reservation).
-          ...(c.world ? { world: true, version: c.world.version, world_key: c.world.key } : {}),
         },
       },
       ctx(),
@@ -628,7 +635,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   for (;;) {
     if (copies.get(c.id) !== c || c.stopping || exited) return;
     if (await (deps.up ?? defaultUp)(ready)) break;
-    if (now() > until) return fail(db, c, w.noAnswer(what, Math.round(readyMs / 1000)));
+    if (now() > until) return fail(db, c, w.noAnswer(what, Math.round(readyMs / 1000)), true);
     await new Promise((r) => setTimeout(r, deps.pollMs ?? POLL_MS));
   }
 
@@ -747,12 +754,12 @@ export async function reiniciar(db: Db, slug: string, opts: { stills?: boolean }
 
 // PLA-261: the start copy ran the branch's head as it was when it was turned on; a change accepted into that branch
 // afterwards was not in it, so Inicio and «Lo que ya se aceptó» showed the old app. A merge into the branch the copy
-// runs re-makes it at the new head, once and in the background (the card says «Encendiendo» meanwhile). A copy pinned
-// to a commit, made blank, started by El mundo, started outside Plania, failed, still starting or stopping is left.
+// runs re-makes it at the new head, once and in the background (the card says «Encendiendo» meanwhile). A copy
+// started outside Plania, failed, still starting or stopping is left.
 const refreshing = new Set<string>();
 export function refreshAfterMerge(db: Db, slug: string, base: string, sha?: string | null): Promise<PruebaRead | null> {
   const c = copies.get(slug);
-  if (!c || !c.managed || c.lane !== "sandbox" || c.ref !== base || c.at || c.world || c.blank || c.stopping) return Promise.resolve(null);
+  if (!c || !c.managed || c.lane !== "sandbox" || c.ref !== base || c.stopping) return Promise.resolve(null);
   if (c.phase === "failed" || c.phase === "starting" || refreshing.has(slug)) return Promise.resolve(null);
   if (sha && c.commit === sha) return Promise.resolve(null);
   refreshing.add(slug);
@@ -820,28 +827,28 @@ async function atHead(c: Copy, branch: string, head?: string | null): Promise<bo
   return c.commit.startsWith(want.slice(0, 7)) || want.startsWith(c.commit.slice(0, 7));
 }
 
-export async function encenderEntrega(db: Db, slug: string, delivery: { key: string; branch: string; head?: string | null; blank?: boolean; world?: Copy["world"] }): Promise<EntregaRead> {
+export async function encenderEntrega(db: Db, slug: string, delivery: { key: string; branch: string; head?: string | null; at?: string | null }): Promise<EntregaRead> {
   const { p, s } = await settingsOf(db, slug);
   const branch = delivery.branch.trim();
   if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(branch) || branch.startsWith("-") || branch.includes("..")) {
     throw new ToolError("INVALID_FILTER", { field: "branch", hint: "a plain branch name" });
   }
   if (branch === "main" || branch === BRANCH || branch === startBranchOf(p.settings)) throw new ToolError("INVALID_FILTER", { field: "branch", hint: `the delivery's copy runs the PR branch, never ${branch}` });
+  const at = delivery.at?.trim() || null;
+  if (at && !/^[0-9a-f]{7,40}$/i.test(at)) throw new ToolError("INVALID_FILTER", { field: "at", hint: "a commit id" });
   if (!supported("test_copy")) return { ...withStills(UNAVAILABLE), key: delivery.key, branch, commit: null, worktree: null };
   const id = idOf(slug, "entrega");
   const had = copies.get(id);
-  if (had && had.taskKey === delivery.key && had.ref === branch && had.phase !== "failed" && (!delivery.blank || had.blank) && (await atHead(had, branch, delivery.head))) {
+  if (had && had.taskKey === delivery.key && had.ref === branch && (had.at ?? null) === at && had.phase !== "failed" && (await atHead(had, branch, at ?? delivery.head))) {
     had.seenAt = now();
-    if (delivery.world) had.world = delivery.world;
     return readEntrega(had);
   }
   if (had) await stopId(db, id);
   const c = newCopy(slug, "entrega", branch, delivery.key, "starting", true);
-  c.blank = !!delivery.blank;
-  c.world = delivery.world ?? null;
+  c.at = at;
   copies.set(id, c);
   hook();
-  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
   return readEntrega(c);
 }
 
@@ -882,25 +889,8 @@ export async function apagar(db: Db, slug: string): Promise<PruebaRead> {
   return stopId(db, idOf(slug, "sandbox"));
 }
 
-// PLA-I84-1: who wants to know a copy went off (El mundo releases its slot and its reservation).
-const stopListeners = new Set<(id: string) => void>();
-export function onCopyStop(fn: (id: string) => void): () => void {
-  stopListeners.add(fn);
-  return () => stopListeners.delete(fn);
-}
-const told = (id: string) => {
-  for (const fn of stopListeners) {
-    try {
-      fn(id);
-    } catch {
-      // a listener's trouble never stops a copy
-    }
-  }
-};
-
 async function stopId(db: Db, id: string): Promise<PruebaRead> {
   const c = copies.get(id);
-  if (c) told(id);
   // PLA-I52-5: the live proxy goes with the delivery's copy.
   if (c?.lane === "entrega") await import("./vivo.js").then((m) => m.stopVivo(c.slug)).catch(() => undefined);
   if (c && c.managed) {
@@ -932,7 +922,6 @@ export async function sweepIdle(db: Db): Promise<string[]> {
 export function stopAll(): void {
   const kill = deps.kill ?? defaultKill;
   for (const c of copies.values()) if (c.pid) kill(c.pid, "SIGTERM");
-  for (const id of copies.keys()) told(id);
   copies.clear();
 }
 
@@ -999,7 +988,7 @@ export function envValue(text: string, name: string): string | null {
 }
 
 /** The delivery database's URL: the app's URL with its database name + _entrega. Null for anything unexpected. */
-export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_qa" | "_ensayo" = "_entrega"): { url: string; name: string } | null {
+export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_chequeo" | "_qa" | "_cierre" | "_ensayo" | `_mira_${string}` = "_entrega"): { url: string; name: string } | null {
   let u: URL;
   try {
     u = new URL(base);
@@ -1022,17 +1011,6 @@ export const pgPathOf = (): string => pgSearchPath(checkoutEnv().PATH);
 // Mac dumps settings an older server rejects (pg_dump 17 → «transaction_timeout» on a 14 server), and every copy of a
 // project on that server failed to make its base. Cached per host and port; unknown servers fall back to the search.
 const pgPaths = new Map<string, string>();
-/** PLA-I84-1: the same server and login, database `postgres`: where a blank copy is created and dropped. */
-export function adminUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    u.pathname = "/postgres";
-    return u.toString();
-  } catch {
-    return url;
-  }
-}
-
 export async function pgPathFor(url: string): Promise<string> {
   let key = url;
   try {
@@ -1082,7 +1060,7 @@ export const resetPlantillasForTests = (): void => plantillas.clear();
 export type CopyDb = { ok: true; env: Record<string, string>; name: string; drop: () => Promise<void> } | { ok: false; error: string; tail: string[] };
 export async function makeCopyDatabase(
   db: Db,
-  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string }; suffix: "_entrega" | "_prueba" | "_qa"; purpose: string; footprints?: boolean; source?: "app" | "blank" },
+  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_antes" | "_qa" | "_chequeo" | "_cierre" | `_mira_${string}`; purpose: string; footprints?: boolean },
 ): Promise<CopyDb> {
   const { slug, wt, envFile, cfg, suffix } = input;
   const w = say(PRUEBA_WORDS);
@@ -1092,15 +1070,13 @@ export async function makeCopyDatabase(
   const target = entregaUrl(base, suffix);
   if (!target) return { ok: false, error: w.notLocal(cfg.env_var), tail: [] };
   const exec = deps.exec ?? shellExec;
-  // PLA-I84-1: a blank copy connects to the server's own `postgres` database to create and drop it, never the app's.
-  const conn = input.source === "blank" ? adminUrl(base) : base;
-  const pgPath = await pgPathFor(conn);
+  const pgPath = await pgPathFor(base);
   const dumpCmd = `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name}' && pg_dump --no-owner --no-privileges "$PLANIA_BASE_URL" | psql -v ON_ERROR_STOP=1 -q "$PLANIA_NEW_URL"`;
   // PLA-I73-4: a template of the app's database, refreshed every few hours, makes each copy a file copy
   // (CREATE DATABASE … TEMPLATE) instead of a dump and restore. Any trouble falls back to the dump.
-  const tpl = input.source === "blank" ? null : await plantillaOf(exec, wt, pgPath, base);
+  const tpl = await plantillaOf(exec, wt, pgPath, base);
   const tplCmd = tpl ? `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name} template ${tpl}'` : null;
-  const env = checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: conn, PLANIA_NEW_URL: target.url });
+  const env = checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: base, PLANIA_NEW_URL: target.url });
   const u = new URL(target.url);
   const host = u.hostname || "localhost";
   const port = u.port || "5432";
@@ -1110,15 +1086,11 @@ export async function makeCopyDatabase(
     await exec(`psql "$PLANIA_BASE_URL" -X -q -c 'drop database if exists ${target.name} with (force)'`, { cwd: wt, timeoutMs: 60_000, env }).catch(() => null);
     if (footprints) await releaseFootprint(db, { project: slug, kind: "database", locator }, ctx()).catch(() => undefined);
   };
-  // PLA-I84-1 (El mundo): source blank, an empty database the version's own migrations build; the app's database is
-  // never read (no dump, no template). Its rows are the invented people (cargarGente).
-  const blank = input.source === "blank";
-  const blankCmd = `psql "$PLANIA_BASE_URL" -X -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name}'`;
-  let copied = blank ? await exec(blankCmd, { cwd: wt, timeoutMs: 120_000, env }) : tplCmd ? await exec(tplCmd, { cwd: wt, timeoutMs: 120_000, env }) : null;
-  if (!blank && (!copied || copied.code !== 0)) copied = await exec(dumpCmd, { cwd: wt, timeoutMs: 300_000, env });
-  if (!copied || copied.code !== 0) {
+  let copied = tplCmd ? await exec(tplCmd, { cwd: wt, timeoutMs: 120_000, env }) : null;
+  if (!copied || copied.code !== 0) copied = await exec(dumpCmd, { cwd: wt, timeoutMs: 300_000, env });
+  if (copied.code !== 0) {
     await drop();
-    return { ok: false, error: blank ? w.noBlankDb(target.name) : w.noCopyDb(target.name), tail: tailOf(copied?.stderr || copied?.stdout || "") };
+    return { ok: false, error: w.noCopyDb(target.name), tail: tailOf(copied.stderr || copied.stdout) };
   }
   if (footprints) await registerFootprint(db, { project: slug, kind: "database", locator, purpose: input.purpose, teardown: `dropdb --if-exists -h ${host} -p ${port} ${target.name}` }, ctx()).catch(() => undefined);
   const migrated = await exec(cfg.migrate_command, { cwd: wt, timeoutMs: 300_000, env: checkoutEnv({ [cfg.env_var]: target.url }) });
@@ -1126,7 +1098,46 @@ export async function makeCopyDatabase(
     await drop();
     return { ok: false, error: w.migrateFailed(cfg.migrate_command), tail: tailOf(migrated.stderr || migrated.stdout) };
   }
+  // PLA-I92-4: every copy gets the project's seed.
+  const seeded = await seedCopy(exec, wt, envFile, cfg, target.url);
+  if (!seeded.ok) {
+    await drop();
+    return { ok: false, error: seeded.error, tail: seeded.tail };
+  }
   return { ok: true, env: { [cfg.env_var]: target.url }, name: target.name, drop };
+}
+
+/** PLA-I92-4: what a command run in a copy's checkout sees: the app's own env file (as the owner's commands do when
+ * they source it), then the copy's own variables (its database URL), which always win over the file's. */
+export function copyCommandEnv(wt: string, envFile: string | null, own: Record<string, string>): NodeJS.ProcessEnv {
+  const file = envFile ? path.join(wt, envFile) : null;
+  let fromFile: Record<string, string> = {};
+  try {
+    fromFile = file && existsSync(file) ? Object.fromEntries(parseEnv(readFileSync(file, "utf8"))) : {};
+  } catch {
+    // unreadable: the copy's own variables only
+  }
+  return checkoutEnv({ ...fromFile, ...own });
+}
+
+/** PLA-I92-4 (guided test 7): the copy's database is a copy of the app's local one, where the capture user's row did
+ * not match what the photos expect, and every photo behind the login landed on /login. The project's seed
+ * (capture.database.seed_command, PLA-290, which until now ran only in the check-up) runs after the migrations, as the
+ * check-up runs it: in the checkout, with the app's env file and the copy's database URL. Unset: nothing runs (a
+ * guessed seed script on a copy of real data could do harm). The capture password is still set per photo pass
+ * (session.password_command, src/captures/run.ts). A failing seed is the copy's failure, with its reason. */
+async function seedCopy(
+  exec: Exec,
+  wt: string,
+  envFile: string | null,
+  cfg: { env_var: string; seed_command?: string },
+  url: string,
+): Promise<{ ok: true } | { ok: false; error: string; tail: string[] }> {
+  const seed = cfg.seed_command?.trim();
+  if (!seed) return { ok: true };
+  const r = await exec(seed, { cwd: wt, timeoutMs: 300_000, env: copyCommandEnv(wt, envFile, { [cfg.env_var]: url }) });
+  if (r.code === 0) return { ok: true };
+  return { ok: false, error: say(PRUEBA_WORDS).seedFailed(seed), tail: tailOf(r.stderr || r.stdout) };
 }
 
 async function entregaDatabase(
@@ -1135,13 +1146,11 @@ async function entregaDatabase(
   slug: string,
   wt: string,
   envFile: string | null,
-  cfg: { env_var: string; migrate_command: string },
-  suffix: "_entrega" | "_prueba" = "_entrega",
-  blank = false,
+  cfg: { env_var: string; migrate_command: string; seed_command?: string },
+  suffix: "_entrega" | "_prueba" | "_antes" = "_entrega",
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const w = say(PRUEBA_WORDS);
-  const purpose = blank && c.world ? w.dbBlank(slug, c.world.key) : suffix === "_prueba" ? w.dbTest(slug) : w.dbDelivery(slug);
-  const made = await makeCopyDatabase(db, { slug, wt, envFile, cfg, suffix, purpose, source: blank ? "blank" : "app" });
+  const made = await makeCopyDatabase(db, { slug, wt, envFile, cfg, suffix, purpose: suffix === "_prueba" ? w.dbTest(slug) : w.dbDelivery(slug) });
   if (!made.ok) {
     if (made.tail.length) c.tail = made.tail;
     return { ok: false, error: made.error };
@@ -1154,11 +1163,6 @@ async function entregaDatabase(
 /** PLA-75: what a command run in the delivery copy needs to reach its own database (empty when it has none). */
 export function entregaEnv(slug: string): Record<string, string> {
   return copies.get(idOf(slug, "entrega"))?.dbEnv ?? {};
-}
-
-/** PLA-77: the same for the sandbox copy (Antes, Encenderla). */
-export function pruebaEnv(slug: string): Record<string, string> {
-  return copies.get(idOf(slug, "sandbox"))?.dbEnv ?? {};
 }
 
 // ---- PLA-78: the muestra's fake rows
@@ -1234,49 +1238,6 @@ export async function cargarDatos(slug: string, lane: Lane, sql: string, opts: {
   return { ok: true };
 }
 
-/** PLA-I84-1 (El mundo): loads the invented people's SQL into a live copy's own database, the way a muestra's rows go
- * in (PLA-78): one transaction, psql with the SQL on stdin, never the app's own database (a copy without a base of its
- * own is refused), once per copy by hash. A slot apart from datos, so a muestra and the people never refuse each other.
- * bestEffort: statement by statement when the one transaction fails (a custom template that needs the new schema, on
- * the old version). */
-export async function cargarGente(slug: string, lane: Lane, sql: string, opts: { key?: string | null; bestEffort?: boolean } = {}): Promise<{ ok: true; skipped?: true; partial?: string } | { ok: false; error: string }> {
-  const c = copies.get(idOf(slug, lane, opts.key));
-  if (!c || c.phase !== "live") return { ok: false, error: say(PRUEBA_WORDS).copyOff };
-  const target = copyDatabase(c.dbEnv);
-  if (!target) return { ok: false, error: say(PRUEBA_WORDS).noOwnDb };
-  const hash = hashDatos(sql)!;
-  if (c.gente === hash) return { ok: true, skipped: true };
-  if (c.gente) return { ok: false, error: say(PRUEBA_WORDS).otherGente };
-  const exec = deps.exec ?? shellExec;
-  const pgPath = await pgPathFor(target.url);
-  const run = (stop: 0 | 1) =>
-    exec(`psql "$PLANIA_COPY_URL" -X -q -v ON_ERROR_STOP=${stop}${stop ? " --single-transaction" : ""} -f -`, {
-      cwd: c.worktree ?? process.cwd(),
-      stdin: sql,
-      timeoutMs: 60_000,
-      env: checkoutEnv({ PATH: pgPath, PLANIA_COPY_URL: target.url }),
-    });
-  const r = await run(1);
-  if (r.code !== 0) {
-    const line = (r.stderr || r.stdout).split("\n").map((l) => l.trim()).find((l) => /ERROR/.test(l)) ?? (r.stderr || r.stdout).trim().split("\n")[0] ?? say(PRUEBA_WORDS).code(r.code);
-    const error = line.replace(/^psql:[^:]*:\d+:\s*/, "").slice(0, 200);
-    if (!opts.bestEffort) return { ok: false, error };
-    await run(0);
-    c.gente = hash;
-    return { ok: true, partial: error };
-  }
-  c.gente = hash;
-  return { ok: true };
-}
-
-/** PLA-I84-1: what El mundo needs of a copy in memory: where it runs, on which commit, with which base. */
-export type CopyWorldInfo = { id: string; phase: Phase; port: number | null; commit: string | null; worktree: string | null; database: string | null; dbEnv: Record<string, string> | null; at: string | null; blank: boolean; error: string | null; world: Copy["world"]; startedAt: number; keep: boolean };
-export function copyWorldInfo(slug: string, lane: Lane, key?: string | null): CopyWorldInfo | null {
-  const c = copies.get(idOf(slug, lane, key));
-  if (!c) return null;
-  return { id: c.id, phase: c.phase, port: c.port, commit: c.commit, worktree: c.worktree, database: c.database, dbEnv: c.dbEnv, at: c.at, blank: c.blank, error: c.error ? scrubText(scrubLine(c.error, copySecrets(c))) : null, world: c.world, startedAt: c.startedAt, keep: c.keep };
-}
-
 // ---- PLA-I72-1: one copy per open initiative
 
 export type IniRead = PruebaRead & { key: string; branch: string; commit: string | null; worktree: string | null; database: string | null; keep: boolean };
@@ -1306,7 +1267,7 @@ export function iniWorktree(slug: string, key: string): string {
 const BRANCH_RE = /^[A-Za-z0-9._\/-]{1,200}$/;
 
 /** Starts an initiative's copy on its branch, or returns the one already starting or running. keep: no idle stop. */
-export async function encenderIni(db: Db, slug: string, ini: { key: string; branch: string; keep?: boolean; blank?: boolean; world?: Copy["world"] }): Promise<IniRead> {
+export async function encenderIni(db: Db, slug: string, ini: { key: string; branch: string; keep?: boolean }): Promise<IniRead> {
   const { p, s } = await settingsOf(db, slug);
   const branch = ini.branch.trim();
   if (!BRANCH_RE.test(branch) || branch.startsWith("-") || branch.includes("..")) throw new ToolError("INVALID_FILTER", { field: "branch", hint: "a plain branch name" });
@@ -1316,17 +1277,14 @@ export async function encenderIni(db: Db, slug: string, ini: { key: string; bran
   if (had && had.phase !== "failed") {
     had.seenAt = now();
     if (ini.keep !== undefined) had.keep = ini.keep;
-    if (ini.world) had.world = ini.world;
     return readIni(had);
   }
   if (had) await stopId(db, id);
   const c = newCopy(slug, "iniciativa", branch, ini.key, "starting", true);
   c.keep = !!ini.keep;
-  c.blank = !!ini.blank;
-  c.world = ini.world ?? null;
   copies.set(id, c);
   hook();
-  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
   return readIni(c);
 }
 
@@ -1444,7 +1402,7 @@ function copyDatabaseUrlLoose(base: string, suffix: CopySuffix): { url: string; 
 
 // An initiative copy's base: made once (copied from the start copy's base when it exists, else from the app's own),
 // then migrated to the branch on every start. Kept between starts: what the owner tried stays until Borrar la copia.
-async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, envFile: string | null, cfg: { env_var: string; migrate_command: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, envFile: string | null, cfg: { env_var: string; migrate_command: string; seed_command?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   const w = say(PRUEBA_WORDS);
   const file = envFile ? path.join(wt, envFile) : null;
   const base = file && existsSync(file) ? envValue(readFileSync(file, "utf8"), cfg.env_var) : null;
@@ -1459,10 +1417,8 @@ async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, env
     await new Promise((r) => setTimeout(r, deps.pollMs ?? POLL_MS));
   }
   const exec = deps.exec ?? shellExec;
-  // PLA-I84-1: an El mundo copy talks to the server's `postgres` database, never the app's.
-  const conn = c.blank ? adminUrl(base) : base;
-  const pgPath = await pgPathFor(conn);
-  const pgEnv = (extra: Record<string, string>) => checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: conn, ...extra });
+  const pgPath = await pgPathFor(base);
+  const pgEnv = (extra: Record<string, string>) => checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: base, ...extra });
   const there = await exec(`psql "$PLANIA_BASE_URL" -X -tA -c "select datname from pg_database where datname in ('${target.name}', '${startDb.name}')"`, { cwd: wt, timeoutMs: 30_000, env: pgEnv({}) });
   if (there.code !== 0) {
     c.tail = tailOf(there.stderr || there.stdout);
@@ -1471,10 +1427,7 @@ async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, env
   const names = new Set(there.stdout.split(/\s+/).filter(Boolean));
   if (!names.has(target.name)) {
     const from = names.has(startDb.name) ? startDb.url : base;
-    // PLA-I84-1: a base El mundo makes is empty (its rows are invented people); an existing base is kept as always.
-    const make = c.blank
-      ? `psql "$PLANIA_BASE_URL" -X -v ON_ERROR_STOP=1 -q -c 'create database ${target.name}'`
-      : `psql "$PLANIA_BASE_URL" -X -v ON_ERROR_STOP=1 -q -c 'create database ${target.name}' && pg_dump --no-owner --no-privileges "$PLANIA_FROM_URL" | psql -X -v ON_ERROR_STOP=1 -q "$PLANIA_NEW_URL"`;
+    const make = `psql "$PLANIA_BASE_URL" -X -v ON_ERROR_STOP=1 -q -c 'create database ${target.name}' && pg_dump --no-owner --no-privileges "$PLANIA_FROM_URL" | psql -X -v ON_ERROR_STOP=1 -q "$PLANIA_NEW_URL"`;
     const made = await exec(make, { cwd: wt, timeoutMs: 300_000, env: pgEnv({ PLANIA_FROM_URL: from, PLANIA_NEW_URL: target.url }) });
     if (made.code !== 0) {
       c.tail = tailOf(made.stderr || made.stdout);
@@ -1495,6 +1448,12 @@ async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, env
   if (migrated.code !== 0) {
     c.tail = tailOf(migrated.stderr || migrated.stdout);
     return { ok: false, error: w.migrateFailed(cfg.migrate_command) };
+  }
+  // PLA-I92-4: the project's seed, as on every other copy.
+  const seeded = await seedCopy(exec, wt, envFile, cfg, target.url);
+  if (!seeded.ok) {
+    c.tail = seeded.tail;
+    return { ok: false, error: seeded.error };
   }
   c.dbEnv = { [cfg.env_var]: target.url };
   c.database = target.name;

@@ -1,5 +1,4 @@
-// PLA-274 (guided test, 2026-12-05): a delivery card read «Sin vista previa» right above its own ANTES / DESPUÉS
-// photos, and «Pruébala en vivo» sat on «Entrando…» for minutes after the in-app browser refused its popup, with no
+// PLA-274 (guided test, 2026-12-05): a delivery card read «Sin vista previa» right above its own photos, and «Pruébala en vivo» sat on «Entrando…» for minutes after the in-app browser refused its popup, with no
 // plain link to the copy. Pure where it can be; one render of the big card with the photos read seeded. No database.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -18,16 +17,14 @@ const copia = await load("lib/copia-vivo.ts");
 const entregaWords = await load("lib/entrega-words.ts");
 const pend = await load("components/corriente/pendiente.tsx");
 
-const still = { image_url: "/img/x.png", width: 1440, height: 900 };
-const side = (s: Json | null) => ({ still: s, missing: false, error: null });
-const vista = (antes: Json | null, despues: Json | null) => ({ key: "inicio", label: "Inicio", path: "/inicio", kind: "cambio", desktop: { antes: side(antes), despues: side(despues) }, phone: { antes: side(null), despues: side(null) } });
-const read = (vistas: Json[], muestra: Json | null = { pages: [] }) => ({ key: "ABC-1", muestra, state: null, vistas, entrega: null });
+// PLA-I109: the card's photo is the builder's desktop look photo of the change (mira), the current one first.
+const mira = (viewport: string, current = true) => ({ id: `m-${viewport}`, key: "inicio", label: "Inicio", path: "/inicio", viewport, image_url: "/img/x.png", commit: "5a4db0c", dirty: false, taken_at: "2026-12-05T10:00:00Z", current, part: null, width: 1440, height: 900 });
+const read = (shots: Json[]) => ({ key: "ABC-1", muestra: null, state: null, vistas: [], entrega: null, mira: shots });
 
-test("the card shows photos when the first view has an antes or después still", () => {
-  assert.equal(probador.hasShots(read([vista(still, still)])), true);
-  assert.equal(probador.hasShots(read([vista(null, still)])), true, "a new screen: only después");
-  assert.equal(probador.hasShots(read([vista(null, null)])), false, "frames without stills are not photos");
-  assert.equal(probador.hasShots(read([vista(still, still)], null)), false, "no muestra: the card draws no photos");
+test("the card shows photos when the builder took a desktop photo of the change", () => {
+  assert.equal(probador.hasShots(read([mira("desktop")])), true);
+  assert.equal(probador.hasShots(read([mira("desktop", false)])), true, "an older photo still shows (marked as such where it opens)");
+  assert.equal(probador.hasShots(read([mira("phone")])), false, "the card's thumbnail is a desktop one");
   assert.equal(probador.hasShots(read([])), false);
   assert.equal(probador.hasShots(undefined), false);
 });
@@ -54,12 +51,12 @@ const render = (data: Json | null, big = true) => {
 };
 
 test("the big delivery card with photos does not say «Sin vista previa»; without photos it still does", () => {
-  const withPhotos = render(read([vista(still, still)]));
+  const withPhotos = render(read([mira("desktop")]));
   assert.ok(withPhotos.includes("data-shots"), "the photos are on the card");
   assert.ok(withPhotos.includes("Pruebas: 617 pasan · 0 fallan (pnpm test) · 2 archivos cambiados"));
   assert.equal(withPhotos.includes("Sin vista previa"), false);
   assert.equal(withPhotos.includes("cambiados · <"), false, "no dangling separator");
-  const noPhotos = render(read([vista(null, null)]));
+  const noPhotos = render(read([]));
   assert.ok(noPhotos.includes("Sin vista previa"));
   assert.ok(render(null, false).includes("Sin vista previa"), "the small card draws no photos");
 });

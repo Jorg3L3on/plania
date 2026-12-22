@@ -70,6 +70,8 @@ before(async () => {
       ($2, 'FIL-9', 'ticket', 'Done', null, 'Start the taste map', '')`,
     [await pid("zigzag"), await pid("filmia")],
   );
+  // PLA-379: the brief covers active projects only, and a project starts paused.
+  await raw.query(`update projects set runs_paused = false`);
   // English texts below; Spanish is the default since PLA-I51-1.
   await saveBriefSettings(db, { github_mode: "off", language: "en", projects: { workia: { order: 0 }, zigzag: { order: 1 }, filmia: { order: 2 }, micasa: { order: 3 } } });
 });
@@ -155,7 +157,7 @@ test("waits with no cutoff while a run is live (status waiting), then runs", asy
   assert.equal(f.calls.length, 0);
   busy = false;
   assert.equal((await started.done).status, "ok");
-  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.calls.map((c) => c.pass), ["brief"], "PLA-379: nothing moved since the last ideas, so only the brief pass");
 });
 
 test("the ceiling signal while waiting stores a facts-only brief (fallback) with one cross item", async () => {
@@ -224,21 +226,45 @@ test("check 5: the Brief de hoy projection is an asistente.brief event (up to 5 
   assert.deepEqual((await companyState(db)).brief?.lines, ev.payload.lines);
 });
 
-test("D7: an open Send to Plania target waiting on paused runs gives the 'Turn on runs' item", async () => {
-  const [b] = (await raw.query(`select id from morning_briefs order by generated_at desc limit 1`)).rows;
-  await raw.query(`insert into brief_plan_requests (brief_id, codes, ideas, targets) values ($1, '{Z3}', '[]', $2::jsonb)`, [
-    b.id,
-    JSON.stringify([{ slug: "zigzag", po_agent: "po-zigzag", codes: ["Z3"], state: "waiting_paused", results: [] }]),
-  ]);
-  const res = await pipeline.runBrief(db, { trigger: "manual" }, deps({ spawnPass: fakeSpawn().spawnPass }));
-  const data = BriefData.parse((await briefRow(res.briefId!)).data);
-  assert.ok(data.items.some((i) => i.app === "zigzag" && i.status === "needs_you" && i.title === "Turn on runs for Zigzag to plan Z3"));
-
-  await raw.query(`update projects set runs_paused = false where slug = 'zigzag'`);
-  const res2 = await pipeline.runBrief(db, { trigger: "manual" }, deps({ spawnPass: fakeSpawn().spawnPass }));
-  assert.ok(!BriefData.parse((await briefRow(res2.briefId!)).data).items.some((i) => /Turn on runs/.test(i.title)), "gone once runs are on");
+test("PLA-379: a paused project is in no pass and no row; with all paused no pass runs", async () => {
   await raw.query(`update projects set runs_paused = true where slug = 'zigzag'`);
-  await raw.query(`delete from brief_plan_requests`);
+  const f = fakeSpawn();
+  const res = await pipeline.runBrief(db, { trigger: "manual" }, deps({ spawnPass: f.spawnPass }));
+  const data = BriefData.parse((await briefRow(res.briefId!)).data);
+  assert.doesNotMatch(JSON.stringify(data), /zigzag|ZIG-/i);
+  assert.ok(data.items.some((i) => i.app === "workia"));
+  for (const c of f.calls) assert.doesNotMatch(JSON.stringify(c.input), /zigzag/i);
+
+  await raw.query(`update projects set runs_paused = true`);
+  const none = fakeSpawn();
+  const quiet = await pipeline.runBrief(db, { trigger: "manual" }, deps({ spawnPass: none.spawnPass }));
+  assert.equal(none.calls.length, 0);
+  assert.equal(quiet.mode, "facts_only");
+  assert.match(JSON.stringify((await briefRow(quiet.briefId!)).data), /Every project in the brief is paused/);
+  await raw.query(`update projects set runs_paused = false`);
+});
+
+test("PLA-379: the morning run skips the ideas pass while nothing important changed, and keeps the ideas", async () => {
+  await raw.query(`delete from morning_briefs`);
+  await raw.query(`delete from brief_runs`);
+  const run = async (trigger: "schedule" | "manual") => {
+    const f = fakeSpawn();
+    const res = await pipeline.runBrief(db, { trigger }, deps({ spawnPass: f.spawnPass }));
+    return { passes: f.calls.map((c) => c.pass), run: await runRow(res.runId), data: BriefData.parse((await briefRow(res.briefId!)).data) };
+  };
+  const titles = (r: { data: { ideas: { title: string }[] } }) => r.data.ideas.map((i) => i.title).sort();
+  const first = await run("schedule");
+  assert.deepEqual(first.passes, ["brief", "ideas"], "no earlier ideas");
+  const second = await run("schedule");
+  assert.deepEqual(second.passes, ["brief"]);
+  assert.equal(second.run.passes.ideas.status, "unchanged");
+  assert.deepEqual(titles(second), titles(first));
+  assert.equal(second.data.mode, "full");
+  assert.deepEqual((await run("schedule")).passes, ["brief"], "and the morning after");
+  assert.deepEqual((await run("manual")).passes, ["brief", "ideas"], "Generate now always runs it");
+  await raw.query(`update tasks set status = 'Ready' where key = 'FIL-9'`);
+  assert.deepEqual((await run("schedule")).passes, ["brief", "ideas"], "a step moved");
+  await raw.query(`update tasks set status = 'Done' where key = 'FIL-9'`);
 });
 
 test("stale rows: a running row older than the pass timeouts + 5 min is marked fail; with the lock free, any leftover is", async () => {
