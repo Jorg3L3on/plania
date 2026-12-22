@@ -88,4 +88,57 @@ describe("I115-1: a pass that follows links", () => {
     assert.equal(done.failed, 0);
     assert.deepEqual(done.needExample, ["/producto/[id]/opiniones"]);
   });
+
+  // PLA-386: the copy is reseeded on each start, so a record seen in an earlier one may have another number now.
+  const seen = (path: string, ago = 1) =>
+    raw.query(
+      `insert into capture_stills (project_id, run_id, page_key, page_label, path, viewport, width, status, file, side, actor, taken_at)
+       select id, gen_random_uuid(), 'x', 'x', $1, 'desktop', 1440, 'ok', $2, null, '{"agent":"plania"}', now() - make_interval(hours => $3) from projects`,
+      [path, `${"a".repeat(64)}.png`, ago],
+    );
+  const pass = async (links: Record<string, string[]>, ask?: Parameters<typeof F.takeMapPhotos>[2]) => {
+    const asked: CaptureInput[] = [];
+    F.setFotosDeps({ live: () => copy, capture: capturing(links, asked) });
+    assert.ok((await F.takeMapPhotos(handle.db, "tienda", ask)).ok);
+    await F.fotosSettled("tienda");
+    return { rounds: asked.map((a) => a.views!.map((v) => v.path).sort()), done: F.fotosOf("tienda")! };
+  };
+  const REVIEWS = "/producto/[id]/opiniones";
+
+  test("PLA-386: a link in the copy that is up wins over a remembered address", async () => {
+    await seen("/producto/340");
+    const { rounds, done } = await pass({ "/buscar": ["/producto/342"] }, { routes: ["/producto/[id]"] });
+    assert.deepEqual(rounds, [["/", "/buscar"], ["/producto/342"]]);
+    assert.equal(done.taken, 1);
+  });
+
+  test("PLA-386: a page opened only for its links is looked up too, and a good photo is never risked at an old address", async () => {
+    await seen("/producto/340");
+    const linked = await pass({ "/": ["/producto/342"], "/producto/342": ["/producto/342/opiniones"] }, { routes: [REVIEWS] });
+    assert.deepEqual(linked.rounds, [["/", "/buscar"], ["/producto/342"], ["/producto/342/opiniones"]]);
+    assert.equal(linked.done.taken, 1, "the product was opened for its links only");
+    assert.equal(linked.done.total, 1);
+    F.resetFotos();
+    const alone = await pass({}, { routes: [REVIEWS] });
+    assert.deepEqual(alone.rounds, [["/", "/buscar"]], "/producto/340 is not opened");
+    assert.deepEqual(alone.done.needExample, [REVIEWS]);
+    assert.deepEqual(alone.done.searching, []);
+  });
+
+  test("PLA-386: with no link, the newest remembered address; the screens that lead to others go first", async () => {
+    await seen("/producto/9", 5);
+    await seen("/producto/12", 1);
+    await seen("/producto/9/opiniones", 5);
+    const { rounds, done } = await pass({ "/producto/12": ["/producto/12/opiniones"] }, { routes: ["/producto/[id]", REVIEWS] });
+    assert.deepEqual(rounds, [["/", "/buscar"], ["/producto/12"], ["/producto/12/opiniones"]]);
+    assert.equal(done.taken, 2);
+    assert.equal(done.total, 2);
+    assert.deepEqual(done.needExample, []);
+  });
+
+  test("PLA-386: an address typed by hand is used as it is", async () => {
+    await seen("/producto/340");
+    const { rounds } = await pass({ "/": ["/producto/342"] }, { route: "/producto/[id]", path: "/producto/7" });
+    assert.deepEqual(rounds, [["/producto/7"]]);
+  });
 });

@@ -193,7 +193,7 @@ export type TakeAsk = { routes?: string[]; route?: string; path?: string };
 export type TakeAnswer = { ok: true; fotos: MapaFotos } | { ok: false; error: "PROJECT_NOT_FOUND" | "MAP_NOT_READ" | "PHOTOS_RUNNING" | "NOTHING_TO_TAKE" | "PATH_NOT_ROUTE"; fotos?: MapaFotos | null };
 
 /** PLA-I115-1: how many rounds a pass may take to follow links (a value route behind another one). */
-const MAX_ROUNDS = 4;
+const MAX_ROUNDS = 6; // a chain of links, then the remembered addresses
 
 /**
  * PLA-I115-1: the screens to open to find a real address for a route with a value: those whose links point at it (the
@@ -255,32 +255,44 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
 
   const [p] = await db.select({ id: projects.id, settings: projects.settings }).from(projects).where(eq(projects.slug, slug)).limit(1);
   const rows = await db.execute<{ path: string; url: string | null }>(sql`
-    select distinct path, url from ${captureStills} where ${captureStills.projectId} = ${p!.id} and ${captureStills.status} = 'ok'`);
+    select path, url from ${captureStills} where ${captureStills.projectId} = ${p!.id} and ${captureStills.status} = 'ok'
+    group by path, url order by max(${captureStills.takenAt}) desc`);
   const seen = [...new Set(rows.rows.flatMap((r) => [pathOf(r.path), pathOf(r.url)]).filter((x): x is string => !!x))];
-  // Every screen's address as far as known now: the sources of a search may be screens that already have a photo.
-  const paths = resolvePaths(all, seen, all);
+  // PLA-386: a value route's address is looked up in the copy that is up, through its links: the copy is reseeded on
+  // each start, so the record of an earlier photo may be gone. The newest seen address is kept for when no link leads there.
+  const paths = resolvePaths(all, [], all);
+  const remembered = resolvePaths(all, seen, all);
   for (const [r, path] of typed) paths.set(r, path);
   const capture = p!.settings.capture;
   const shots: Shot[] = wanted.flatMap((r) => (paths.get(r) ? [{ route: r, view: viewOf(r, paths.get(r)!, capture), counts: true }] : []));
   // PLA-I115-1: a value route with no address is searched for when some page may lead there, else it needs one.
   const missing = wanted.filter((r) => !paths.get(r));
-  // A source helps when its address is known, or when it is itself searched for in this pass (a chain).
-  const visited = new Set<string>();
-  const reachable = (r: string): boolean => {
-    if (visited.has(r)) return false;
-    visited.add(r);
-    const ok = sourcesOf(r, all, links).some((s) => !!paths.get(s) || (missing.includes(s) && reachable(s)));
-    visited.delete(r);
-    return ok;
-  };
-  const searching = missing.filter((r) => reachable(r));
+  // A source helps when its address is known, or when it can itself be searched for in this pass (a chain).
+  const reached = new Set(all.filter((r) => !!paths.get(r)));
+  for (let grew = true; grew; ) {
+    const more = all.filter((r) => !reached.has(r) && sourcesOf(r, all, links).some((s) => reached.has(s)));
+    for (const r of more) reached.add(r);
+    grew = more.length > 0;
+  }
+  const searching = missing.filter((r) => reached.has(r) || !!remembered.get(r));
   const needExample = missing.filter((r) => !searching.includes(r));
+  // The value routes that may lead to those: looked up too, for their links only.
+  const helpers = new Set<string>();
+  const walk = [...searching];
+  for (let r = walk.pop(); r; r = walk.pop())
+    for (const s of sourcesOf(r, all, links)) {
+      if (paths.get(s) || wanted.includes(s) || helpers.has(s)) continue;
+      helpers.add(s);
+      walk.push(s);
+    }
+  // One with a photo is not opened at a remembered address: a record that is gone would replace its good photo.
+  for (const s of helpers) if (m.read.photos?.[s]) remembered.delete(s);
   const now = deps.now ?? Date.now;
   const pass: MapaFotos = { state: shots.length || searching.length ? "taking" : "done", asked: wanted.length, total: shots.length, taken: 0, failed: 0, needExample, searching, error: null, startedAt: new Date(now()).toISOString(), endedAt: shots.length || searching.length ? null : new Date(now()).toISOString(), failedRoutes: [], failedWhy: {}, redirected: 0 };
   passes.set(slug, pass);
   if (pass.state === "done" && needExample.length) pass.datosPedidos = await askTestData(db, slug, needExample).catch(() => false);
   if (pass.state === "taking") {
-    const work = shoot(db, slug, { shots, searching, paths, all, links, capture, files: new Map(m.read.screens.map((s) => [s.route, s.file])) }, pass).catch((e) => {
+    const work = shoot(db, slug, { shots, searching, helpers, remembered, paths, all, links, capture, files: new Map(m.read.screens.map((s) => [s.route, s.file])) }, pass).catch((e) => {
       pass.state = "failed";
       pass.error = e instanceof Error ? e.message.split("\n")[0]!.slice(0, 300) : String(e);
       pass.endedAt = new Date(now()).toISOString();
@@ -292,7 +304,7 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
 
 const ACTOR = { agent: "plania", session_id: "mapa-fotos", machine: hostname() };
 
-type Plan = { shots: Shot[]; searching: string[]; paths: Map<string, string | null>; all: string[]; links: { from: string; to: string }[]; capture: CaptureSettings | null | undefined; files: Map<string, string> };
+type Plan = { shots: Shot[]; searching: string[]; helpers: Set<string>; remembered: Map<string, string | null>; paths: Map<string, string | null>; all: string[]; links: { from: string; to: string }[]; capture: CaptureSettings | null | undefined; files: Map<string, string> };
 
 async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise<void> {
   const now = deps.now ?? Date.now;
@@ -315,11 +327,13 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
   }
   const { paths, all, links, capture } = plan;
   const fixed = new Set(all.map(fixedPath).filter((x): x is string => x !== null));
-  const pending = new Set(plan.searching);
+  const { helpers, remembered } = plan;
+  const pending = new Set([...plan.searching, ...helpers]);
+  const asked = () => [...pending].filter((r) => !helpers.has(r));
   // PLA-385: a page with a value in its address that only redirects has no link to it and nothing to photograph. It is
   // opened once with a made-up value, so its still says where it leads (mapShots), and is no longer asked for.
   const leadsAway: Shot[] = [];
-  for (const r of [...pending, ...pass.needExample]) {
+  for (const r of [...asked(), ...pass.needExample]) {
     const file = plan.files.get(r);
     const text = file ? await readFile(join(copy.checkout, file), "utf8").catch(() => null) : null;
     if (text === null || !onlyRedirects(file!, text)) continue;
@@ -328,7 +342,7 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
   }
   const away = new Set(leadsAway.map((x) => x.route));
   pass.needExample = pass.needExample.filter((r) => !away.has(r));
-  pass.searching = [...pending];
+  pass.searching = asked();
   pass.total += leadsAway.length;
   const opened = new Set<string>(); // routes photographed in this pass
   const found: string[] = []; // links seen on this pass's good photos
@@ -342,9 +356,24 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
       }
     return [...out.values()];
   };
+  // PLA-386: once the links have nothing more to give, what is still pending goes to its remembered address, the
+  // screens that lead to others first, so theirs is still found by a link.
+  const fromMemory = (): Shot[] => {
+    const left = [...pending].filter((r) => remembered.get(r));
+    const first = left.filter((r) => !sourcesOf(r, all, links).some((s) => left.includes(s)));
+    return (first.length ? first : left).map((r) => {
+      paths.set(r, remembered.get(r)!);
+      pending.delete(r);
+      return { route: r, view: viewOf(r, remembered.get(r)!, capture), counts: !helpers.has(r) };
+    });
+  };
   let round: Shot[] = [...plan.shots, ...leadsAway];
   const taking = new Set(round.map((x) => x.route));
   round.push(...sourceShots().filter((x) => !taking.has(x.route)));
+  if (!round.length) {
+    round = fromMemory();
+    pass.total += round.filter((x) => x.counts).length;
+  }
   let failedRoutes: string[] = [];
   for (let n = 0; n < MAX_ROUNDS && round.length; n++) {
     for (const x of round) opened.add(x.route);
@@ -381,16 +410,17 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
       if (!at) continue;
       paths.set(r, at);
       pending.delete(r);
-      next.push({ route: r, view: viewOf(r, at, capture), counts: true });
+      next.push({ route: r, view: viewOf(r, at, capture), counts: !helpers.has(r) });
     }
-    pass.total += next.length;
-    pass.searching = [...pending];
     const nextRoutes = new Set(next.map((x) => x.route));
     round = [...next, ...sourceShots().filter((x) => !nextRoutes.has(x.route))];
+    if (!round.length) round = fromMemory();
+    pass.total += round.filter((x) => x.counts).length;
+    pass.searching = asked();
   }
   failedRoutes = [...new Set(failedRoutes)];
   pass.failedRoutes = failedRoutes;
-  pass.needExample = [...pass.needExample, ...pending];
+  pass.needExample = [...pass.needExample, ...asked()];
   pass.searching = [];
   // PLA-I115-3: what no link led to is asked of the project's test data, by Plania, never of the owner.
   if (pass.needExample.length) pass.datosPedidos = await askTestData(db, slug, pass.needExample).catch(() => false);
