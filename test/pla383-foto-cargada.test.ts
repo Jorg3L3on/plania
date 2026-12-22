@@ -14,8 +14,9 @@ const { viewOf } = await import("../src/screen/map/fotos.js");
 type Page = Parameters<typeof shoot>[0];
 
 type El = { sel: string; label?: string; text?: string; top?: number; hidden?: boolean };
+type Moving = { pseudo?: (string | null)[]; state?: string; active?: boolean };
 /** Runs a browser-side script on a pretend page of these elements and React comments. */
-const inPage = (script: string, els: El[], comments: string[] = [], title = "MiCasa") => {
+const inPage = (script: string, els: El[], comments: string[] = [], title = "MiCasa", moving: Moving = {}) => {
   const all = els.map((e) => ({
     ...e,
     content: "not-found",
@@ -28,7 +29,8 @@ const inPage = (script: string, els: El[], comments: string[] = [], title = "MiC
   let i = -1;
   const walker = { nextNode: () => ++i < comments.length, get currentNode() { return { data: comments[i] }; } };
   const pick = (sel: string) => all.filter((e) => sel.split(", ").includes(e.sel));
-  const document = { title, body: {}, querySelectorAll: pick, querySelector: (s: string) => pick(s)[0] ?? null, createTreeWalker: () => walker };
+  const getAnimations = () => (moving.pseudo ?? []).map((pseudoElement) => ({ playState: moving.state ?? "running", effect: { pseudoElement } }));
+  const document = { title, body: {}, getAnimations, activeViewTransition: moving.active ? {} : null, querySelectorAll: pick, querySelector: (s: string) => pick(s)[0] ?? null, createTreeWalker: () => walker };
   return vm.runInNewContext(script, { document, NodeFilter: { SHOW_COMMENT: 128 }, innerHeight: 900, innerWidth: 1440 });
 };
 const loading = (els: El[], comments?: string[]) => inPage(LOADING_SCRIPT, els, comments);
@@ -47,6 +49,18 @@ describe("PLA-383: what counts as loading", () => {
     assert.equal(loading([], ["$", "/$", "$!"]), false);
     assert.equal(loading([{ sel: '[aria-busy="true"]', hidden: true }]), false);
     assert.equal(loading([{ sel: '[aria-busy="true"]', top: 2000 }]), false);
+  });
+});
+
+describe("PLA-384: a fade between screens", () => {
+  const fading = (m: Moving) => inPage(LOADING_SCRIPT, [], [], "MiCasa", m);
+  test("a view transition still paints the screen the page removed, so it is loading", () => {
+    assert.equal(fading({ active: true }), true, "before its animations start");
+    assert.equal(fading({ pseudo: ["::view-transition-old(splash)"] }), true);
+  });
+  test("a finished one, and the page's own animations, are not", () => {
+    assert.equal(fading({ pseudo: ["::view-transition-old(splash)"], state: "finished" }), false);
+    assert.equal(fading({ pseudo: [null, "::before"] }), false);
   });
 });
 
