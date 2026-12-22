@@ -45,7 +45,6 @@ import { Head } from "@/components/corriente/header";
 import { CnLoading, CnReadError, CnState } from "@/components/corriente/cn-states";
 import { CnIcon } from "@/components/corriente/cn-icons";
 import { Btn, NotYet, ReadError } from "@/components/corriente/parts";
-import { PedirBar } from "@/components/corriente/pedir-bar";
 import { PedirFlota } from "@/components/corriente/pedir-flota";
 import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Piezas } from "@/components/corriente/piezas";
@@ -67,10 +66,9 @@ import { cosasOf } from "@/lib/cosas";
 import { teamWord } from "@/lib/barra";
 import { nowLine } from "@/lib/edificio";
 import { ApiError, api, type Decision, type OrgCompany, type OrgProject } from "@/lib/api";
-import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, pedirFlotaShows, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
+import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
 import { lanesOf } from "@/lib/corriente-stream";
 import { todosOf, type TodoItem } from "@/lib/todos";
-import { TODOS_WORDS } from "@/lib/todos-words";
 import { pending } from "@/lib/v2";
 import { useMinute } from "@/lib/use-minute";
 import { words } from "@/lib/i18n";
@@ -703,10 +701,7 @@ export const CorrientePage = () => {
       return at.slug ? (
         <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />
       ) : (
-        <>
-          <CnLoading view={at.view} label={w.loadingCompany} />
-          {at.view === "corriente" && <PedirBar projects={[]} disabled onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
-        </>
+        <CnLoading view={at.view} label={w.loadingCompany} />
       );
     if (at.slug) {
       if (!project)
@@ -727,14 +722,12 @@ export const CorrientePage = () => {
       return (
         <div className="cor-project" data-project={project.slug}>
           <div className="cor-pbody">{projectBody(project)}</div>
-          {/* PLA-I112-1: Pedir floats at the bottom right of every tab and opens a panel; nothing leaves the project. */}
+          {/* PLA-I114-3: the Mapa's «Pedir un cambio aquí» opens here. PLA-I123-1: the shell's floating button is the one Pedir. */}
           <PedirFlota
             key={project.slug}
             p={project}
-            fab={pedirFlotaShows(at.tab)}
             aqui={aqui}
             onAqui={setAqui}
-            primary={!project.paused && !decisions.some((d) => d.project === project.slug && pending(d))}
             disabled={paused}
             onAsk={ask}
             onPictures={refresh}
@@ -760,7 +753,6 @@ export const CorrientePage = () => {
           onGoal={(slug) => void openHoja("meta", slug)}
           resuming={resuming}
           stopped={paused ? { busy: resumeCompany.isPending, onResume: () => resumeCompany.mutate() } : null}
-          pedir={<PedirBar projects={listed} disabled={paused} offHint={paused ? words(TODOS_WORDS).resumeToAsk : undefined} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
         />
       );
     if (at.view === "tetoca")

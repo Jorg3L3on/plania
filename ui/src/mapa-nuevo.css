@@ -292,5 +292,3 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
   .mpn-gstage img { max-width: calc(100% - 104px); }
 }
 @media (prefers-reduced-motion: reduce) { .mpn-cajon, .mpn-spin svg { animation: none !important; } }
-/* The project's Pedir button stays under an open drawer. */
-.cor:has(.mpn.open) .cor-flota { display: none; }

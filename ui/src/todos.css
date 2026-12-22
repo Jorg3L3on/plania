@@ -134,23 +134,6 @@
 /* ---- Te toca: a thing that waits on him with no decision behind it */
 .cor.cn .cn-goal .tds-act { height: 36px; }
 
-/* ---- the Pedir bar: quiet until there are words */
-.cor.cn[data-corriente="corriente"] .cor-main > .cor-pedir { margin: 0 40px 24px; }
-.cor.cn[data-corriente="corriente"] .cor-pedir-shell { gap: 12px; height: 68px; padding: 0 12px; border: 0; background: linear-gradient(180deg, #22304f, #18233d); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 60px rgba(0, 0, 0, 0.45); }
-.cor.cn[data-corriente="corriente"] .cor-pedir-shell.focused { box-shadow: inset 0 0 0 1px rgba(143, 208, 255, 0.55), 0 24px 60px rgba(0, 0, 0, 0.45), 0 0 0 5px rgba(143, 208, 255, 0.12); }
-.cor.cn[data-corriente="corriente"] .cor-pedir-pick { height: 44px; padding: 0 30px 0 46px; border-color: transparent; background-color: transparent; font-size: 14px; font-weight: 600; }
-.cor.cn[data-corriente="corriente"] .cn-pick > .cor-logo { left: 8px; width: 28px; height: 28px; margin-top: -14px; }
-.cor.cn[data-corriente="corriente"] .cor-pedir-modes { padding: 0 0 0 12px; border: 0; border-left: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0; background: none; }
-.cor.cn[data-corriente="corriente"] .cor-pedir-modes .cor-opt { height: 32px; padding: 0 13px; }
-.cor.cn[data-corriente="corriente"] .cor-pedir-modes .cor-opt[aria-pressed="true"] { background: rgba(255, 255, 255, 0.12); }
-.cor.cn[data-corriente="corriente"] .cor-pedir-text { font-size: 15px; }
-.cor.cn[data-corriente="corriente"] .cor-pedir-key { display: none; }
-.cor.cn[data-corriente="corriente"] .cor-pedir-shell > .cor-btn[data-pedir-send] { height: 44px; }
-.cor.cn[data-corriente="corriente"] .cor-pedir-shell > .cor-btn[data-pedir-send]:disabled { background: rgba(255, 255, 255, 0.08); color: var(--cn-read); box-shadow: none; opacity: 1; }
-
-@media (min-width: 900px) { .cor.cn[data-corriente="corriente"] .cor-pedir-shell { flex-wrap: nowrap; } .cor.cn[data-corriente="corriente"] .cor-pedir-field { order: 0; flex: 1 1 0; } }
-@media (min-width: 640px) and (max-width: 899px) { .cor.cn[data-corriente="corriente"] .cor-pedir-shell { height: auto; padding: 12px; border-radius: 34px; } .cor.cn[data-corriente="corriente"] .cor-pedir-field { order: 0; flex: 1 1 60%; } }
-
 /* ---- one shape on each width */
 .tds-phone, .tds-fold { display: none; }
 @media (max-width: 639px) {
@@ -215,16 +198,5 @@
   .cor.cn .tds-pop-acts .cor-btn { flex: 1; min-width: 0; height: 48px; padding: 0 12px; font-size: 15px; }
   .cor.cn .tds-pop-acts .cor-btn.quiet { background: rgba(255, 255, 255, 0.08); color: var(--cn-read); }
 
-  /* Pedir in one row; the way to ask joins it on a row of its own once he is writing. */
-  .cor.cn[data-corriente="corriente"] .cor-main > .cor-pedir { margin: 12px 14px; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-shell { flex-wrap: nowrap; gap: 8px; height: auto; padding: 8px; border-radius: 32px; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-shell > .cn-pick > .cor-pedir-pick { width: 66px; padding: 0; border-radius: 999px; background-color: rgba(255, 255, 255, 0.06); color: transparent; }
-  .cor.cn[data-corriente="corriente"] .cn-pick > .cor-logo { left: 10px; width: 24px; height: 24px; margin-top: -12px; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-field { flex: 1 1 0; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-text { padding: 0 4px; border: 0; background: none; font-size: 16px; text-overflow: ellipsis; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-shell > .cor-btn[data-pedir-send] { width: 44px; padding: 0; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-shell:not(.writing) > .cor-pedir-chip-box { display: none; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-shell.writing { flex-wrap: wrap; border-radius: 28px; }
-  .cor.cn[data-corriente="corriente"] .cor-pedir-shell.writing > .cor-pedir-field { flex: 1 1 calc(100% - 52px); padding-left: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .agent > .tds-dot { animation: none; } }

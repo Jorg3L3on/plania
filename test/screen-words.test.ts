@@ -24,21 +24,21 @@ const antes = (over: Partial<Antes> = {}): Antes => ({
 });
 const undo = (over: Partial<s.UndoFacts> = {}): s.UndoFacts => ({ data_changes: 0, service: null, manual_rollback: false, env: "prod", ...over });
 
-test("check 5 (PLA-373): one screen, its nav is Proyectos then Te toca, none of them the home", () => {
+test("check 5 (PLA-373): one screen, its nav is Proyectos, Te toca and Brief, none of them the home", () => {
   const nav = s.screenNav("es");
   assert.deepEqual(
     nav.map((n) => n.to),
-    ["/ceo", "/te-toca"],
+    ["/ceo", "/te-toca", "/brief"],
   );
   assert.deepEqual(
     nav.map((n) => n.label),
-    ["Proyectos", "Te toca"],
+    ["Proyectos", "Te toca", "Brief"],
   );
   // The home stays Inicio: no place of the nav takes "/".
   assert.ok(!nav.some((n) => n.to === "/"));
   assert.deepEqual(
     s.screenNav("en").map((n) => n.place),
-    ["compania", "teToca"],
+    ["compania", "teToca", "brief"],
   );
 });
 

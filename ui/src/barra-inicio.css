@@ -27,25 +27,48 @@
     #0b1222;
 }
 
-/* ---- the bar: 48px, 24px in, the brand, the four pills, Pedir, the live pill and «…» */
+/* ---- the bar: 48px, 24px in, the brand, the capsule of three places, the live dot and «…» (board La barra) */
 .bi-bar { border-bottom: 1px solid var(--bi-line2); background: rgba(11, 18, 34, 0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); padding-top: env(safe-area-inset-top); font-family: var(--bi-font); }
 .bi-bar-in { display: flex; align-items: center; gap: 10px; height: 48px; box-sizing: border-box; padding: 0 max(24px, env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left)); }
-.bi-logo { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; border-radius: 10px; text-decoration: none; color: var(--bi-ink); }
+.bi-logo { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; border-radius: 10px; text-decoration: none; color: var(--bi-ink); }
 .bi-logo > b { font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .bi-p { flex: none; width: 22px; height: 22px; }
-.bi-nav { align-items: center; gap: 2px; }
-.bi-pill { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--bi-mute); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; transition: background-color 0.15s, color 0.15s; }
-.bi-pill:hover { color: var(--bi-ink); background: rgba(255, 255, 255, 0.04); }
-.bi-pill.active, .bi-pill[aria-current="page"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #ffffff; }
+/* The capsule. A place is 44px each way; what lights up is its ::before, and its name hangs under the capsule, over the
+   page and out of the flow, so showing it never moves an icon. The names share one ground (.bi-nav::after), because the
+   page scrolls under them. */
+.bi-nav { position: relative; isolation: isolate; flex: none; align-items: center; gap: 2px; padding: 0 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.045); }
+.bi-place { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 20px; border-radius: 999px; color: var(--bi-mute); font-size: 13.5px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; transition: color 0.2s; }
+.bi-place::before { content: ""; position: absolute; z-index: -1; inset: 4px 1px; border-radius: 999px; transition: background-color 0.2s; }
+.bi-place > svg { flex: none; }
+.bi-place:hover, .bi-place[aria-current="page"] { color: #ffffff; }
+.bi-place:hover::before { background: rgba(255, 255, 255, 0.07); }
+.bi-place[aria-current="page"]::before { background: rgba(143, 208, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(143, 208, 255, 0.38); }
+.bi-nav::after { content: ""; position: absolute; z-index: -1; top: calc(100% + 5px); left: -10px; right: -10px; height: 26px; box-sizing: border-box; border-radius: 13px; border: 1px solid var(--bi-line); background: rgba(22, 28, 46, 0.96); pointer-events: none; opacity: 0; transform: translateY(-4px); transition: opacity 0.18s, transform 0.18s; }
+.bi-place-t { position: absolute; top: calc(100% + 7px); left: 50%; font-size: 11.5px; font-weight: 600; line-height: 22px; color: var(--bi-text); pointer-events: none; opacity: 0; transform: translate(-50%, -4px); transition: opacity 0.18s, transform 0.18s; }
+.bi-nav:has(:focus-visible)::after { opacity: 1; transform: none; }
+.bi-nav:has(:focus-visible) .bi-place-t { opacity: 1; transform: translate(-50%, 0); }
+@media (hover: hover) {
+  .bi-nav:hover::after { opacity: 1; transform: none; }
+  .bi-nav:hover .bi-place-t { opacity: 1; transform: translate(-50%, 0); }
+}
+.bi-place:hover .bi-place-t { color: #ffffff; }
+/* A tablet has no hover and no tab bar: there the names stay in sight, beside the icons. */
+@media (hover: none) {
+  .bi-place { padding: 0 14px; }
+  .bi-place-t, .bi-nav:has(:focus-visible) .bi-place-t { position: static; order: 1; opacity: 1; transform: none; font-size: 13px; line-height: 1; color: inherit; }
+  .bi-place > .bi-n { order: 2; }
+  .bi-nav::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .bi-place, .bi-place::before, .bi-place-t, .bi-nav::after { transition: none; } }
 .bi-n { display: inline-flex; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bi-ink); }
 .bi-n.toca { color: var(--bi-amber); }
 .bi-kbd { padding: 1px 6px; border-radius: 6px; border: 1px solid var(--bi-line3); background: none; color: var(--bi-dim); font-family: var(--bi-mono); font-size: 11px; font-weight: 500; line-height: 1.45; }
-.bi-pedir { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.05); color: var(--bi-text); font: 500 13px/1 var(--bi-font); white-space: nowrap; cursor: pointer; transition: background-color 0.15s, color 0.15s; }
-.bi-pedir:hover { background: rgba(255, 255, 255, 0.09); color: var(--bi-ink); }
-.bi-live { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px; font-size: 12.5px; color: var(--bi-mute); white-space: nowrap; }
-.bi-live-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }
-.bi-live[data-live-state="live"] .bi-live-dot { background: var(--bi-green); }
-.bi-ico { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.05); color: var(--bi-text); cursor: pointer; transition: background-color 0.15s, border-color 0.15s; }
+.bi-live { display: inline-grid; flex: none; place-items: center; width: 28px; height: 44px; border-radius: 14px; }
+.bi-live-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }
+.bi-live[data-live-state="live"] .bi-live-dot { background: var(--bi-green); box-shadow: 0 0 0 4px rgba(127, 224, 168, 0.14), 0 0 12px rgba(127, 224, 168, 0.55); }
+.bi-ico { display: inline-grid; flex: none; place-items: center; position: relative; box-sizing: border-box; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.05); color: var(--bi-text); cursor: pointer; transition: background-color 0.15s, border-color 0.15s; }
+/* 40px drawn, 44px to press */
+.bi-ico::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; }
 .bi-ico:hover { background: rgba(255, 255, 255, 0.09); }
 .bi-ico[data-state="open"] { border-color: rgba(143, 208, 255, 0.5); }
 /* A page's own control in the bar (#shell-actions) keeps its size; the bar only spaces it. */
@@ -63,18 +86,11 @@
 .bi-b:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: var(--bi-ink); }
 .bi-b:disabled { opacity: 0.45; cursor: default; }
 
-/* ---- the phone: 52px bar, the dot alone, Pedir and «…» as 44px circles; the tab bar floats over the page */
+/* ---- the phone: 52px bar, the dot and «…» as a 44px circle; the tab bar floats over the page */
 @media (max-width: 639px) {
   .bi-bar-in { height: 52px; gap: 10px; padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
   .bi-p { width: 24px; height: 24px; }
-  .bi-logo { min-height: 44px; }
   .bi-logo > b { font-size: 15px; font-weight: 700; }
-  .bi-live { padding: 0; min-height: 0; }
-  .bi-live-dot { width: 8px; height: 8px; }
-  .bi-pedir { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
-  .bi-bar-in > .bi-pedir { order: 1; }
-  .bi-bar-in > .bi-ico { order: 2; }
-  .bi-pedir > svg { width: 16px; height: 16px; }
   .bi-ico { width: 44px; height: 44px; }
 }
 /* Space the floating phone tabs take above the safe area: 64px bar + 12px lift. Other sheets read it as
@@ -87,6 +103,28 @@
 .bi-tab.active, .bi-tab[aria-current="page"] { background: rgba(143, 208, 255, 0.12); color: #ffffff; }
 .bi-tab-n { position: absolute; top: 6px; right: calc(50% - 26px); display: grid; place-items: center; min-width: 16px; height: 16px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.16); color: var(--bi-text); font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .bi-tab-n.toca { background: var(--bi-amber); color: var(--bi-bg); }
+
+/* ---- Pedir, floating at the bottom right of every screen (boards Inicio, InicioMovil): the round white button and, on a
+   computer, «Lo pedido» beside it. On a phone it sits over the tab bar, and «Lo pedido» is in the palette. */
+.bi-flota { position: fixed; z-index: 19; right: max(24px, env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; pointer-events: none; }
+.bi-flota > * { pointer-events: auto; }
+.bi-flota-b { display: grid; flex: none; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(180deg, #ffffff, #dfe7f7); color: var(--bi-bg); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9); cursor: pointer; }
+.bi-flota-b:hover { background: #ffffff; }
+.bi-flota-past { display: grid; flex: none; place-items: center; box-sizing: border-box; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--bi-line); background: rgba(22, 28, 46, 0.92); color: var(--bi-mute); transition: background-color 0.2s, color 0.2s; }
+.bi-flota-past:hover { background: #26304a; color: #ffffff; }
+@media (prefers-reduced-motion: reduce) { .bi-flota-past { transition: none; } }
+@media (max-width: 639px) {
+  .bi-flota { right: max(14px, env(safe-area-inset-right)); bottom: calc(var(--bi-nav, 76px) + 12px + env(safe-area-inset-bottom)); }
+  .bi-flota-past { display: none; }
+  /* A delivery's decision is a sheet at the foot, --pe-sheet tall (paso-night.css): Pedir rises over it. */
+  body:has(.cor .cor-entrega .cor-decide) .bi-flota { bottom: calc(var(--pe-sheet, 0px) + 12px); }
+  /* Pages with a control of their own fixed over the tab bar (the Pedir page's send, Equipo's add, Marca's actions):
+     Pedir sits above it, never on it. */
+  body:has(.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts, .eq.eqn .eq-add, .mn-phbar) .bi-flota { bottom: calc(var(--bi-nav, 76px) + 100px + env(safe-area-inset-bottom)); }
+  body:has(.td-cajon) .bi-flota { visibility: hidden; }
+}
+/* It steps aside while something is open over the page: a sheet, a drawer, the project's Pedir panel. */
+body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota-back:not([hidden]), .mpn.open, .ob-box.sheet.open) .bi-flota { visibility: hidden; }
 
 /* ---- «Más»: a floating sheet 300px wide under the «…», radius 20 */
 .bi-menu {
@@ -149,6 +187,18 @@
 .bi-pal .pl-campo { flex: 1; min-width: 0; min-height: 24px; max-height: 160px; margin: 0; padding: 14px 0; border: 0; resize: none; background: transparent; color: var(--bi-ink); font: 400 16px/22px var(--bi-font); outline: none; field-sizing: content; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.16) transparent; }
 .bi-pal .pl-campo::placeholder { color: var(--bi-dim); }
 .bi-pal .pl-campo:focus-visible { outline: none; }
+/* A picture: the button beside the field, and the chosen ones as thumbs under it */
+.bi-pal .pl-foto { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin: 0 -6px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bi-mute); cursor: pointer; }
+.bi-pal .pl-foto:hover { background: rgba(255, 255, 255, 0.08); color: var(--bi-ink); }
+.bi-pal .pl-foto:disabled { opacity: 0.45; cursor: default; }
+.bi-pal .pl-fotos-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 4px 8px 0; }
+.bi-pal .pl-fotos { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.bi-pal .pl-fotos[data-off] img { opacity: 0.4; }
+.bi-pal .pl-fotos > li { position: relative; display: flex; padding: 12px 12px 0 0; }
+.bi-pal .pl-fotos img { display: block; width: 56px; height: 56px; border-radius: 10px; border: 1px solid var(--bi-line); object-fit: cover; }
+/* 24px drawn, 44px to press */
+.bi-pal .pl-fotos button { position: absolute; top: -8px; right: -8px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--bi-ink); cursor: pointer; }
+.bi-pal .pl-fotos button > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--bi-line3); background: #1f2c48; font-size: 14px; line-height: 1; }
 .bi-pal .pl-modos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 0 2px 2px; }
 .bi-pal .pl-modos > .bi-seg { margin: 0; }
 .bi-pal .pl-linea { flex: 1; min-width: 0; font-size: 12px; color: var(--bi-dim); }
@@ -166,6 +216,8 @@
 .bi-pal .pl-nada { margin: 0; padding: 28px 12px; text-align: center; font-size: 13px; line-height: 1.45; color: var(--bi-mute); }
 .bi-pal .pl-fallo { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 48px; margin: 0; padding: 8px 16px; border-radius: 16px; border: 1px solid color-mix(in srgb, #ff9a9a 38%, transparent); background: color-mix(in srgb, #ff9a9a 9%, transparent); color: color-mix(in srgb, #ff9a9a 45%, #ffffff); font-size: 13.5px; line-height: 1.4; }
 .bi-pal .pl-fallo > svg { flex: none; }
+.bi-pal .pl-pasado { display: inline-flex; flex: none; align-items: center; align-self: flex-start; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 12px; color: var(--bi-mute); font-size: 13px; font-weight: 500; text-decoration: none; }
+.bi-pal .pl-pasado:hover { background: rgba(255, 255, 255, 0.06); color: var(--bi-ink); }
 .bi-pal .pl-teclas { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 8px 12px 2px; border-top: 1px solid var(--bi-line2); font-size: 11px; color: var(--bi-dim); }
 @media (max-width: 639px) {
   .bi-pal { top: auto; bottom: 0; left: 0; transform: none; width: 100%; border-radius: 28px 28px 0 0; border-bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }

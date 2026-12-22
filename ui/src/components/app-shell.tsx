@@ -14,8 +14,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Logo, ScreenHeaderNav, ScreenTabBar, type NavCounts } from "@/components/main-nav";
 import { SCREEN_QUERY } from "@/components/pantalla/header";
+import { useBriefToca } from "@/components/corriente/brief";
 import { SCREEN_PATHS } from "@/lib/pantalla";
-import { Paleta, PaletaBoton, useAbrirPaleta, useAtajoPaleta } from "@/components/paleta/paleta";
+import { Paleta, PedirFlotante, useAbrirPaleta, useAtajoPaleta } from "@/components/paleta/paleta";
 import { navItems } from "@/lib/compania";
 import { paletaWords } from "@/lib/paleta";
 import { listedProjects } from "@/lib/proyectos-visibles";
@@ -28,24 +29,22 @@ import { Ico } from "@/components/noche-ico";
 import { words } from "@/lib/i18n";
 import { SHELL } from "@/lib/shell-words";
 
-// The live pill (board Barra): a dot and its word; on a phone only the dot shows, the word stays for screen readers.
+// The live dot (board La barra): the dot alone; its word is its accessible name and its tooltip, on hover or focus. When
+// the network or the stream is down for good, a banner under the bar says so in words (OfflineBanner, StaleBanner).
 function LiveIndicator() {
   const { connected, online } = useLive();
   const w = words(SHELL);
   const label = !online ? w.offline : connected ? w.live : w.reconnecting;
+  const tip = !online ? `${label}. ${w.offlineTip}` : connected ? label : `${label}. ${w.reconnectingTip}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="bi-live" role="status" data-live-state={!online ? "offline" : connected ? "live" : "reconnecting"}>
+        <span className="bi-live" role="status" aria-label={label} tabIndex={0} data-live-state={!online ? "offline" : connected ? "live" : "reconnecting"}>
           <span aria-hidden className="bi-live-dot" />
-          <span className="sr-only sm:not-sr-only">{label}</span>
+          <span className="sr-only">{label}</span>
         </span>
       </TooltipTrigger>
-      <TooltipContent>
-        {!online
-          ? w.offlineTip
-          : connected ? w.liveTip : w.reconnectingTip}
-      </TooltipContent>
+      <TooltipContent>{tip}</TooltipContent>
     </Tooltip>
   );
 }
@@ -137,7 +136,7 @@ function PushSwitch() {
 
 // PLA-I30-2: everything that is not one of the four destinations lives in this menu, on every width:
 // agent tokens (the old key icon), Plania Light, push, theme and logout.
-// PLA-I86-11, PLA-373: Bandeja, Progreso and Máquina live here too (the header is Proyectos · Te toca).
+// PLA-I86-11, PLA-373: Bandeja, Progreso and Máquina live here too (the header is Proyectos · Te toca · Brief).
 // The night look (board BarraMas): a floating sheet under the «…», icons in the soft ink, the theme as three pills.
 function MoreMenu({ onLogout, counts }: { onLogout: () => void; counts: NavCounts }) {
   const navigate = useNavigate();
@@ -193,16 +192,18 @@ export function AppShell() {
   // PLA-29: Compañía (/ceo) is the building itself: it runs edge to edge under the header, with no gutter or
   // max width around it. The phone keeps room for the tab bar.
   // PLA-I62: La corriente (Compañía) and Plomería (/machine) too.
-  // PLA-I86-11: the new screen's three places too.
+  // PLA-I86-11, PLA-I123: Te toca and Brief too.
   const path = useLocation().pathname;
-  const fullBleed = ["/ceo", "/machine"].includes(path) || path === SCREEN_PATHS.teToca;
+  const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path);
   // Te toca's count in the nav: the same read its page shows.
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
   const waiting = screenRead.data?.cards.length ?? 0;
+  // PLA-I123-1: Brief's count, the one Proyectos' own header shows.
+  const brief = useBriefToca();
   // The Bandeja badge and Máquina's quiet Limpieza count; live changes refresh them.
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api.inbox(), staleTime: 15_000, refetchInterval: 60_000 });
   const counts = { inbox: inbox.data?.count ?? 0, chores: inbox.data?.chores ?? 0 };
-  // ADR 0008: the Pedir palette, from every screen (⌘K / Ctrl+K, or the header's button). It exists once there is a
+  // ADR 0008: the Pedir palette, from every screen (⌘K / Ctrl+K, `/`, or the floating button). It exists once there is a
   // project to ask; its projects are Inicio's (the same cache), its screens Inicio and the main nav.
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const proyectos = useMemo(() => listedProjects(projects.data ?? []).map((p) => ({ slug: p.slug, title: p.title })), [projects.data]);
@@ -228,9 +229,7 @@ export function AppShell() {
           <div className="bi-bar-in">
             <Logo />
             <span className="flex-1" />
-            <ScreenHeaderNav waiting={waiting} />
-            {/* PLA-373: there is no Pedir tab any more, so the palette button (⌘K) is the header's way to ask. */}
-            {hayPaleta ? <PaletaBoton onAbrir={abrirPaleta} /> : null}
+            <ScreenHeaderNav waiting={waiting} brief={brief} />
             {/* PLA-31: a page may put its own control here (Compañía's Asistente on Oficina). */}
             <div id="shell-actions" className="flex items-center empty:hidden" />
             <LiveIndicator />
@@ -245,12 +244,14 @@ export function AppShell() {
           className={
             fullBleed
               ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-0"
-              : "mx-auto max-w-[1480px] gutter pt-5 tiny:pt-2 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+              : "mx-auto max-w-[1480px] gutter pt-5 tiny:pt-2 pb-[calc(10rem+env(safe-area-inset-bottom))] sm:pb-[calc(6rem+env(safe-area-inset-bottom))]"
           }
         >
           <Outlet />
         </main>
-        <ScreenTabBar waiting={waiting} />
+        {/* PLA-I123-1: the one way to ask with a pointer, on every screen. */}
+        {hayPaleta ? <PedirFlotante onAbrir={abrirPaleta} proyectos={proyectos} /> : null}
+        <ScreenTabBar waiting={waiting} brief={brief} />
         {hayPaleta ? <Paleta abierta={paleta} onAbierta={setPaleta} proyectos={proyectos} pantallas={pantallas} /> : null}
       </div>
     </LiveProvider>

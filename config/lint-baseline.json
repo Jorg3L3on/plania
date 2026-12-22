@@ -1433,9 +1433,6 @@
   "ui/src/components/corriente/todo.tsx": {
     "typescript(no-misused-promises)": 1
   },
-  "ui/src/components/goals/goals-board.tsx": {
-    "knip(exports)": 1
-  },
   "ui/src/components/home/ciudad.tsx": {
     "knip(exports)": 1
   },
@@ -1559,7 +1556,7 @@
     "knip(exports)": 1
   },
   "ui/src/lib/corriente.ts": {
-    "knip(exports)": 9,
+    "knip(exports)": 4,
     "typescript(no-base-to-string)": 1
   },
   "ui/src/lib/cosas.ts": {

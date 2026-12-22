@@ -39,16 +39,15 @@ test("PLA-I92-9: the first pick is the one asked for, even paused; else the firs
   assert.equal(lib.firstPick(lib.pedirPicker([]), null), "");
 });
 
-test("PLA-I92-9: the Pedir page and bar use the picker and resume before they send", () => {
+test("PLA-I92-9: the Pedir page uses the picker and resumes before they send", () => {
   const read = (f: string) => readFileSync(new URL(`../ui/src/components/corriente/${f}`, import.meta.url), "utf8");
-  for (const f of ["pedir.tsx", "pedir-bar.tsx"]) {
+  for (const f of ["pedir.tsx"]) {
     const src = read(f);
     assert.match(src, /pedirPicker\(/, f);
     assert.doesNotMatch(src, /filter\(\(p\) => !p\.paused && p\.light !== "paused"\)/, `${f} no longer drops paused projects`);
     assert.match(src, /resumeAndAsk/, f);
   }
   assert.match(read("pedir.tsx"), /await onResume\(p\.slug\)/);
-  assert.match(read("pedir-bar.tsx"), /await api\.setProjectPaused\(project\.slug, false\)/);
   const page = readFileSync(new URL("../ui/src/pages/corriente.tsx", import.meta.url), "utf8");
   assert.match(page, /onResume=\{async \(slug\) => \(await api\.setProjectPaused\(slug, false\), refresh\(\)\)\}/);
 });
@@ -60,5 +59,4 @@ test("PLA-I92-9 (review): a question to a paused project does not resume it; a r
   assert.equal(lib.resumesOnSend(false, "pregunta"), false);
   const read = (f: string) => readFileSync(new URL(`../ui/src/components/corriente/${f}`, import.meta.url), "utf8");
   assert.match(read("pedir.tsx"), /if \(resumesOnSend\(held, input\.mode\)\) \{/);
-  assert.match(read("pedir-bar.tsx"), /if \(resumesOnSend\(pickedPaused, sentMode\)\) \{/);
 });

@@ -37,22 +37,15 @@ export const CORRIENTE_LIB_WORDS = defineWords({
       ya: { name: "Hacerlo ya", line: "Cambios pequeños y claros que se agregan directamente al tablero." },
       pregunta: { name: "Preguntar", line: "El PO analiza el código y responde sin generar ideas ni tareas." },
     },
-    // PLA-I3-6 «Un solo Pedir»: the bar's words.
+    // Pedir's words the palette takes from here.
     pedir: {
       placeholder: {
         forma: "Una idea para darle forma: el PO la entiende y te pregunta…",
         ya: "Un cambio pequeño y claro, directo al tablero…",
         pregunta: "¿Qué quieres saber? El PO lee el código y te contesta…",
       },
-      sending: "Enviando…",
-      ask: "Preguntar",
-      send: "Pedir",
       past: "Lo pedido",
       picture: "Añadir una imagen",
-      error: "No se pudo enviar. Si la máquina está dormida, intenta al despertar.",
-      held: (title: string) => `En pausa. Reanuda ${title} para pedir algo nuevo; lo que ya pediste sigue aquí.`,
-      chipAria: (mode: string) => `Cómo: ${mode}`,
-      menu: "Cómo pedirlo",
     },
     // countWords(): a count in words up to ten.
     numbers: ["Cero", "Un", "Dos", "Tres", "Cuatro", "Cinco", "Seis", "Siete", "Ocho", "Nueve", "Diez"],
@@ -71,15 +64,8 @@ export const CORRIENTE_LIB_WORDS = defineWords({
         ya: "A small, clear change, straight to the board…",
         pregunta: "What do you want to know? The PO reads the code and answers you…",
       },
-      sending: "Sending…",
-      ask: "Ask",
-      send: "Ask",
       past: "Your requests",
       picture: "Add a picture",
-      error: "It could not be sent. If the machine is asleep, try again when it wakes.",
-      held: (title: string) => `Paused. Resume ${title} to ask for something new; what you already asked for stays here.`,
-      chipAria: (mode: string) => `How: ${mode}`,
-      menu: "How to ask",
     },
     numbers: ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],
     oneFem: "One",
@@ -418,40 +404,14 @@ export const modesOf = (language: Language = getLanguage()): { id: AskMode; name
 /** The Spanish modes, kept for their readers; the screen reads modesOf(). */
 export const MODES: { id: AskMode; name: string; line: string }[] = modesOf("es");
 
-// PLA-I3-6 «Un solo Pedir»: the bar at the foot is the Pedir inside a project (ADR 0008: the ⌘K palette, lib/paleta.ts,
-// is the Pedir for the rest of the app). Its words and its keys, tested without a browser.
-/** The input's placeholder: the selected mode's line, short enough to read inside the bar. */
-export const PEDIR_PLACEHOLDER: Record<AskMode, string> = CORRIENTE_LIB_WORDS.es.pedir.placeholder;
+/** Pedir's placeholder: the selected mode's line (board Pedir). */
 export const pedirPlaceholder = (mode: AskMode, language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.placeholder[mode];
-/** The send button's word. */
-export const pedirSendLabel = (mode: AskMode, sending = false, language: Language = getLanguage()): string => {
-  const w = words(CORRIENTE_LIB_WORDS, language).pedir;
-  return sending ? w.sending : mode === "pregunta" ? w.ask : w.send;
-};
 /** Shift+Tab from the input: the next mode, round. */
 export const nextMode = (mode: AskMode): AskMode => MODE_IDS[(MODE_IDS.indexOf(mode) + 1) % MODE_IDS.length] ?? "forma";
-// PLA-I2-10: the Spanish constants are kept for their readers; the screen reads the functions.
-export const PEDIR_PAST = CORRIENTE_LIB_WORDS.es.pedir.past;
-export const PEDIR_PICTURE = CORRIENTE_LIB_WORDS.es.pedir.picture;
-export const PEDIR_ERROR = CORRIENTE_LIB_WORDS.es.pedir.error;
-export const PEDIR_MENU = CORRIENTE_LIB_WORDS.es.pedir.menu;
 export const pedirPast = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.past;
 export const pedirPicture = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.picture;
-export const pedirError = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.error;
-export const pedirMenu = (language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.menu;
-/** Paused: one sentence instead of a disabled input. */
-export const pedirHeld = (title: string, language: Language = getLanguage()): string => words(CORRIENTE_LIB_WORDS, language).pedir.held(title);
-/** PLA-I3-7: on a phone the mode is one chip; its menu holds the three modes, the picture button and «Lo pedido». */
-export const pedirChipAria = (mode: AskMode, language: Language = getLanguage()): string =>
-  words(CORRIENTE_LIB_WORDS, language).pedir.chipAria(modesOf(language).find((m) => m.id === mode)?.name ?? "");
-/** The key hint: `/` at rest, `↵` while the input has focus. */
-export const pedirKeyHint = (focused: boolean): string => (focused ? "↵" : "/");
-/** `/` focuses the input unless a field already has focus, a modifier is held, or a sheet is open. */
-// PLA-I114-1: the floating Pedir button shows only on a project's Panel and Todo. On the other tabs (Mapa above all)
-// it covered the page's own buttons; there the panel opens only when asked («Pedir un cambio aquí»).
-export const PEDIR_FLOTA_TABS: readonly Tab[] = ["panel", "todo"];
-export const pedirFlotaShows = (tab: Tab | null | undefined): boolean => !!tab && PEDIR_FLOTA_TABS.includes(tab);
 
+/** `/` opens Pedir unless a field already has focus, a modifier is held, or a sheet is open. */
 export function slashFocuses(e: { key: string; meta?: boolean; ctrl?: boolean; alt?: boolean }, active: { tag: string; editable?: boolean } | null, sheetOpen: boolean): boolean {
   if (e.key !== "/" || e.meta || e.ctrl || e.alt || sheetOpen) return false;
   if (!active) return true;

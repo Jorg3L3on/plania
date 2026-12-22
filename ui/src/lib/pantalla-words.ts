@@ -8,7 +8,7 @@ export type FixedKindWord = "payments" | "deleting_data" | "sign_in" | "releases
 export const PANTALLA_WORDS = defineWords({
   es: {
     // the nav
-    nav: { teToca: "Te toca", compania: "Proyectos" },
+    nav: { teToca: "Te toca", compania: "Proyectos", brief: "Brief" },
     navAria: "Pantalla",
     // the header: Parar todo
     stop: "Parar todo",
@@ -61,6 +61,7 @@ export const PANTALLA_WORDS = defineWords({
     teTocaTitle: "Te toca",
     teTocaEmpty: "Nada te espera. Cuando algo necesite tu decisión, aparece aquí.",
     teTocaCount: (n: number) => (n === 1 ? "Una cosa espera tu decisión." : `${n} cosas esperan tu decisión.`),
+    briefCount: (n: number) => (n === 1 ? "Una cosa del brief de hoy te espera." : `${n} cosas del brief de hoy te esperan.`),
     kinds: { antes: "Antes de empezar", listo: "Listo para ver", siempre: "Siempre me pregunta" },
     // PLA-I87-22: a plan for a request
     planLead: "El equipo propone este plan. Nada empieza hasta que digas «Empezar».",
@@ -143,7 +144,7 @@ export const PANTALLA_WORDS = defineWords({
     close: "Cerrar",
   },
   en: {
-    nav: { teToca: "Your turn", compania: "Projects" },
+    nav: { teToca: "Your turn", compania: "Projects", brief: "Brief" },
     navAria: "Screen",
     stop: "Stop everything",
     stopping: "Stopping…",
@@ -191,6 +192,7 @@ export const PANTALLA_WORDS = defineWords({
     teTocaTitle: "Your turn",
     teTocaEmpty: "Nothing waits on you. When something needs your decision, it shows here.",
     teTocaCount: (n: number) => (n === 1 ? "One thing waits for your decision." : `${n} things wait for your decision.`),
+    briefCount: (n: number) => (n === 1 ? "One thing in today's brief waits for you." : `${n} things in today's brief wait for you.`),
     kinds: { antes: "Before starting", listo: "Ready to see", siempre: "Always asks me" },
     planLead: "The team proposes this plan. Nothing starts until you say «Start».",
     planUnderstood: (s: string) => `I understood: ${s}`,

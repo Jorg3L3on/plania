@@ -242,34 +242,6 @@
 .pan-pedir { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 860px; }
 .pan-sent-ok { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 500; color: var(--pan-green); }
 .pan-sent-ok svg { flex: none; width: 16px; height: 16px; }
-.cor-card.pan-pedir-bar { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: 18px; border: 1px solid var(--pan-line); background: var(--pan-glass); }
-.pan-pedir-bar .cor-pedir { position: static; padding: 0; border: 0; background: none; }
-.pan-pedir-bar .cor-pedir-shell { flex-wrap: wrap; align-items: center; gap: 14px 8px; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-.pan-pedir-bar .cor-pedir-shell.focused { box-shadow: none; }
-.pan-pedir-bar .cor-pedir-picklabel { flex: none; font-family: var(--pan-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--pan-cap); white-space: nowrap; }
-.cor.pan .pan-pedir-bar .cor-pedir-pick { flex: 0 1 auto; width: auto; min-width: 0; min-height: 36px; height: 36px; padding: 0 34px 0 14px; border-radius: 999px; border-color: rgba(143, 208, 255, 0.35); background-color: rgba(143, 208, 255, 0.1); color: #fff; font-size: 13px; font-weight: 500; }
-.cor.pan .pan-pedir-bar .cor-pedir-pick:disabled { opacity: 0.45; }
-.pan-pedir-bar .cor-pedir-modes { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 10px; padding: 0; border: 0; }
-.cor.pan .pan-pedir-bar .cor-pedir-modes .cor-opt { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); color: var(--pan-soft); font-size: 13px; font-weight: 500; }
-.cor.pan .pan-pedir-bar .cor-pedir-modes .cor-opt:not(:disabled):hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
-.cor.pan .pan-pedir-bar .cor-pedir-modes .cor-opt[aria-pressed="true"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
-.pan-pedir-bar .cor-pedir-chip-box { display: none; }
-.pan-pedir-bar .cor-pedir-field { order: 0; flex: 1 1 100%; min-height: 56px; border-radius: 16px; border: 1px solid var(--pan-line); background: var(--pan-field); transition: border-color 0.15s; }
-.pan-pedir-bar .cor-pedir-shell.focused .cor-pedir-field { border-color: rgba(143, 208, 255, 0.5); }
-.pan-pedir-bar .cor-pedir-text { padding: 0 16px; color: var(--pan-ink); font-size: 16px; line-height: 1.5; }
-.cor.pan .pan-pedir-bar .cor-pedir-text:focus-visible { outline: none; }
-.pan-pedir-bar .cor-pedir-text::placeholder { color: var(--pan-cap); }
-.pan-pedir-bar .cor-pedir-said { inset: 0 16px; font-size: 14px; color: var(--pan-soft); }
-.pan-pedir-bar .cor-pedir-said .bad { color: var(--pan-amber-ink); }
-.pan-pedir-bar .cor-pedir-check { color: var(--pan-green); }
-/* On this page «Añadir captura» puts the picture here; the bar's own picture link (to Lo pedido) would say it twice. */
-.pan-pedir-bar .cor-pedir-shell > [data-pedir-picture] { display: none; }
-.pan-pedir-bar .cor-pedir-past { min-height: 36px; padding: 0 10px; border-radius: 999px; color: var(--pan-mute); }
-.pan-pedir-bar .cor-pedir-past:hover { color: var(--pan-ink); background: rgba(255, 255, 255, 0.05); }
-.pan-pedir-bar .cor-pedir-key { margin-left: auto; border-color: var(--pan-line); color: var(--pan-cap); }
-.pan-pedir-bar .cor-pedir-shell > .cor-btn[data-pedir-send] { min-height: 44px; padding: 0 20px; font-size: 14px; }
-.pan-pedir-bar .cor-pedir-send-i { display: none; }
-.pan-pedir-bar > .cor-cap { font-family: inherit; font-size: 12.5px; color: var(--pan-mute); }
 .pan-pedir-tools { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .cor.pan .cor-btn.pan-shot-add svg { width: 15px; height: 15px; }
 
@@ -338,19 +310,6 @@
   .pan-pins-col { align-self: stretch; }
   .cor.pan .pan-pin-row .cor-input { min-height: 44px; height: 44px; }
   /* Pedir on a phone: the modes stay in view (no chip), the words get room, the foot is two big buttons. */
-  .cor-card.pan-pedir-bar { padding: 0; border: 0; background: none; }
-  .pan-pedir-bar .cor-pedir-shell { flex-wrap: wrap; gap: 12px 6px; }
-  .cor.pan .pan-pedir-bar .cor-pedir-pick { flex: 0 1 auto; min-height: 44px; height: 44px; }
-  .pan-pedir-bar .cor-pedir-modes { display: inline-flex; flex: 1 1 100%; margin-left: 0; }
-  .cor.pan .pan-pedir-bar .cor-pedir-modes .cor-opt { min-height: 44px; }
-  .pan-pedir-bar .cor-pedir-chip-box { display: none; }
-  .pan-pedir-bar .cor-pedir-text { padding: 0 14px; }
-  .pan-pedir-bar .cor-pedir-said { inset: 0 14px; }
   .pan-pedir-tools { flex: 1 1 100%; }
   .cor.pan .cor-btn.pan-shot-add { flex: 1 1 100%; min-height: 48px; }
-  .pan-pedir-bar .cor-pedir-shell > .cor-pedir-past { display: inline-flex; min-height: 48px; }
-  .pan-pedir-bar .cor-pedir-key { display: none; }
-  .pan-pedir-bar .cor-pedir-shell > .cor-btn[data-pedir-send] { flex: 1 1 auto; width: auto; min-width: 0; min-height: 48px; padding: 0 20px; }
-  .pan-pedir-bar .cor-pedir-send-t { display: inline; }
-  .pan-pedir-bar .cor-pedir-send-i { display: none; }
 }

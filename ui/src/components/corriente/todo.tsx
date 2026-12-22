@@ -5,6 +5,7 @@
 // card with its steps as segments that open; the counts above are pills that filter; a thing's quick look and a step
 // open in a drawer floating at the right (todo-cajon.tsx, lado.tsx) without leaving the list; on a phone each thing is
 // a card and its steps come up as a sheet (tramos.tsx). Styles: todo-night.css (td-). The rules: lib/fila.ts.
+import { abrirPaleta } from "@/components/paleta/paleta";
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { ChevronDown, ChevronRight, ChevronUp, List, MessageSquarePlus, RefreshCw } from "lucide-react";
@@ -231,8 +232,7 @@ export const shouldRefit = (extra: number, tries: number, over: number, room: nu
 /** The empty project: the ghost row says how a thing will look, and the way in (Arma el plan, Pedir). */
 const Vacio = ({ plan }: { plan?: ReactNode }) => {
   const w = words(TODO_WORDS);
-  const pedir = () => document.querySelector<HTMLButtonElement>(".cor-flota")?.click();
-  return (
+    return (
     <>
       <div className="td-row ghost" data-fantasma>
         <span />
@@ -260,7 +260,7 @@ const Vacio = ({ plan }: { plan?: ReactNode }) => {
         <p>{w.planNudge}</p>
         <div className="td-vacio-acts">
           {plan}
-          <button type="button" className="td-b quiet" onClick={pedir} data-control="vacio-pedir">
+          <button type="button" className="td-b quiet" onClick={abrirPaleta} data-control="vacio-pedir">
             <MessageSquarePlus size={16} aria-hidden />
             {w.askSomething}
           </button>
