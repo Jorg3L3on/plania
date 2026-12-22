@@ -25,7 +25,7 @@ import { IMAGES_WORDS } from "@/lib/images-words";
 import { isPausedProject, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
 import { PEDIR } from "@/lib/pedir-words";
 import { TODOS_WORDS } from "@/lib/todos-words";
-import { agrupar, atajo, esMac, filasDe, mover, paletaWords, proyectoDeRuta, proyectoInicial, type Fila, type Lugar, type ProyectoLista } from "@/lib/paleta";
+import { agrupar, atajo, esMac, filasDe, hayBorrador, mover, paletaWords, proyectoDeRuta, proyectoInicial, type Fila, type Lugar, type ProyectoLista } from "@/lib/paleta";
 import { cn } from "@/lib/utils";
 
 // PLA-I2-10: the ask modes in the screen's language (fixed for the page load).
@@ -94,8 +94,9 @@ const pedidoHref = (slug: string | null, pregunta?: string) => hrefOf({ view: "p
 
 /** PLA-I123-1 (boards Inicio, InicioMovil): the one way to ask with a pointer, on every screen: a round button at the
  *  bottom right, its name read aloud and never drawn, and «Lo pedido» beside it. On a phone it sits over the tab bar and
- *  «Lo pedido» is inside the palette. It hides while a dialog is open (barra-inicio.css), so it covers no sheet. */
-export function PedirFlotante({ onAbrir, proyectos }: { onAbrir: () => void; proyectos: ProyectoLista[] }) {
+ *  «Lo pedido» is inside the palette. It hides while a dialog is open (barra-inicio.css), so it covers no sheet.
+ *  borrador: words or pictures wait unsent in the palette; a dot marks it and the name says it. */
+export function PedirFlotante({ onAbrir, proyectos, borrador = false }: { onAbrir: () => void; proyectos: ProyectoLista[]; borrador?: boolean }) {
   const w = paletaWords();
   const { pathname, search } = useLocation();
   const slug = proyectoInicial(proyectos.map((p) => p.slug), proyectoDeRuta(pathname, search), leerUltimo());
@@ -109,8 +110,9 @@ export function PedirFlotante({ onAbrir, proyectos }: { onAbrir: () => void; pro
         </TooltipTrigger>
         <TooltipContent side="top">{pedirPast()}</TooltipContent>
       </Tooltip>
-      <button type="button" className="bi-flota-b" onClick={onAbrir} aria-label={w.abrir} aria-haspopup="dialog" aria-keyshortcuts={`${mac ? "Meta+K" : "Control+K"} /`} data-control="paleta-abrir">
+      <button type="button" className="bi-flota-b" onClick={onAbrir} aria-label={borrador ? w.abrirBorrador : w.abrir} aria-haspopup="dialog" aria-keyshortcuts={`${mac ? "Meta+K" : "Control+K"} /`} data-control="paleta-abrir">
         <Ico name="pedir" size={22} />
+        {borrador ? <span className="bi-flota-dot" aria-hidden data-borrador /> : null}
       </button>
     </div>
   );
@@ -175,7 +177,7 @@ function FilaVista({ f, modo, texto, enviando, nombre, elegida, enPausa, parada 
   );
 }
 
-export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: boolean; onAbierta: (v: boolean) => void; proyectos: ProyectoLista[]; pantallas: Lugar[] }) {
+export function Paleta({ abierta, onAbierta, onBorrador, proyectos, pantallas }: { abierta: boolean; onAbierta: (v: boolean) => void; onBorrador?: (v: boolean) => void; proyectos: ProyectoLista[]; pantallas: Lugar[] }) {
   const w = paletaWords();
   const navigate = useNavigate();
   const location = useLocation();
@@ -208,6 +210,10 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
     setFallo(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abierta]);
+
+  // PLA-I123: the floating button marks a draft left here.
+  const borrador = hayBorrador(texto, fotos.length);
+  useEffect(() => onBorrador?.(borrador), [borrador, onBorrador]);
 
   // The field grows with the words, as Inicio's did.
   useLayoutEffect(() => {
@@ -290,6 +296,8 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
       campo.current?.focus();
       return;
     }
+    // The words found a place to go: they were a search, not a draft.
+    setTexto("");
     onAbierta(false);
     navigate(f.to);
   }

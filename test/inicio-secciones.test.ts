@@ -82,6 +82,8 @@ test("the guide takes the page's mode: the welcome leads with no project, a line
   assert.match(card, /<h2 id="guia-titulo" className="in-guia-titulo">/);
   assert.doesNotMatch(card, /<h1/);
   assert.match(card, /mutationFn: api\.guiaEjemplo/);
+  // PLA-I123: no Pedir of its own: the floating button is the one.
+  assert.doesNotMatch(card, /pedirSugerido|guia-pedir/);
   // The line is the owner's light: it waits on the owner.
   assert.match(card, /<div className="in-aviso ambar" role="status">/);
   // The dialog sits after the card's presence, so hiding the card never cuts the dialog's close short.

@@ -7,6 +7,7 @@ import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 export const PALETA_WORDS = defineWords({
   es: {
     abrir: "Pedir",
+    abrirBorrador: "Pedir: tienes un borrador",
     titulo: "Pedir o ir a…",
     campo: "Qué necesitas, o adónde ir",
     placeholderDestino: "Elige el proyecto…",
@@ -29,6 +30,7 @@ export const PALETA_WORDS = defineWords({
   },
   en: {
     abrir: "Ask",
+    abrirBorrador: "Ask: you have a draft",
     titulo: "Ask or go to…",
     campo: "What you need, or where to go",
     placeholderDestino: "Pick the project…",
@@ -116,6 +118,9 @@ export function arroba(texto: string): string | null {
   const m = texto.match(/^@(\S*)$/);
   return m ? plano(m[1]!) : null;
 }
+
+/** PLA-I123: words or pictures left unsent. Picking a project with @ is not a draft. */
+export const hayBorrador = (texto: string, fotos: number): boolean => fotos > 0 || (texto.trim().length > 0 && arroba(texto.trim()) === null);
 
 /** Projects listed under the field at most; the pages (a handful) always all show. */
 const MAX_PROYECTOS = 5;

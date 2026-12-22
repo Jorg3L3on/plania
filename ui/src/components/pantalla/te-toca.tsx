@@ -8,7 +8,7 @@
 // a pile's open card is a glass card with its pile as a kicker; the rest are closed cards (mark, name, title, one chip).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ChevronRightIcon, DatabaseIcon, PlayIcon, PlusIcon, MinusIcon, UndoIcon, UploadIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, screenApi, type ScreenQuestionCard, type ScreenRead } from "@/lib/api";
 import { linkTo } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
@@ -522,15 +522,25 @@ const Peek = ({ c, onOpen }: { c: CardFacts; onOpen: () => void }) => {
   );
 };
 
-const Pile = ({ place, cards, now }: { place: Place; cards: CardFacts[]; now: number }) => {
+const Pile = ({ place, cards, now, focus }: { place: Place; cards: CardFacts[]; now: number; focus: string | null }) => {
   const w = words(PANTALLA_WORDS);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(focus);
   // A deshacer card that can no longer be undone shows nothing, so it is not a card here either.
   const shown = cards.filter((c) => c.kind !== "deshacer" || deshacerCard(c, now));
   const top = shown.find((c) => c.id === openId) ?? shown[0];
   const rest = shown.filter((c) => c !== top);
+  // PLA-I123: the card the address names opens on arrival, comes into view and takes the focus, once.
+  const box = useRef<HTMLElement>(null);
+  const asked = !!focus && shown.some((c) => c.id === focus);
+  useEffect(() => {
+    const card = asked ? box.current?.querySelector<HTMLElement>("[data-card]") : null;
+    if (!card) return;
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "nearest" });
+  }, [asked]);
   return (
-    <section className={`pan-pile ${place}`} aria-labelledby={`pile-${place}`} data-place={place}>
+    <section ref={box} className={`pan-pile ${place}`} aria-labelledby={`pile-${place}`} data-place={place}>
       <div className="pan-pile-head">
         <h2 id={`pile-${place}`}>
           {w.kinds[place]}
@@ -554,7 +564,7 @@ const Pile = ({ place, cards, now }: { place: Place; cards: CardFacts[]; now: nu
 const firstSentence = (s: string) => s.split(/(?<=\.)\s/)[0] ?? s;
 const restSentences = (s: string) => s.split(/(?<=\.)\s/).slice(1).join(" ");
 
-export const TeTocaPlace = ({ read }: { read: ScreenRead }) => {
+export const TeTocaPlace = ({ read, focus = null }: { read: ScreenRead; focus?: string | null }) => {
   const w = words(PANTALLA_WORDS);
   const now = new Date(read.now).getTime();
   if (!read.cards.length)
@@ -576,7 +586,7 @@ export const TeTocaPlace = ({ read }: { read: ScreenRead }) => {
     <div className="pan-tetoca" data-te-toca>
       <div className="pan-piles">
         {(["antes", "listo", "siempre"] as const).map((place) => (
-          <Pile key={place} place={place} cards={read.cards.filter((c) => placeOf(c) === place)} now={now} />
+          <Pile key={`${place}:${focus ?? ""}`} place={place} cards={read.cards.filter((c) => placeOf(c) === place)} now={now} focus={focus} />
         ))}
       </div>
     </div>

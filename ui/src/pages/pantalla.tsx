@@ -3,12 +3,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangleIcon, RotateCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { useLocation } from "react-router";
 import { screenApi } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { teTocaHead, watchLine } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { ScreenHeader, SCREEN_QUERY } from "@/components/pantalla/header";
 import { TeTocaPlace } from "@/components/pantalla/te-toca";
+import { TeTocaAbajo } from "@/components/pantalla/te-toca-abajo";
 import { Btn } from "@/components/corriente/parts";
 
 const watchFoot = (read: { watch: Parameters<typeof watchLine>[0] }, now: number) => {
@@ -35,10 +37,15 @@ const Frame = ({ place, title, sub, children }: { place: string; title: string; 
 export function TeTocaPage() {
   const w = words(PANTALLA_WORDS);
   const q = useScreenRead();
+  // PLA-I123: ?decision=<id> (where the old tab's address lands) opens that card and moves the focus to it.
+  const focus = new URLSearchParams(useLocation().search).get("decision");
   return (
     <Frame place="te-toca" title={w.teTocaTitle} sub={q.data?.cards.length ? teTocaHead(q.data.cards) : null}>
       {q.data ? (
-        <TeTocaPlace read={q.data} />
+        <>
+          <TeTocaPlace read={q.data} focus={focus} />
+          <TeTocaAbajo focus={focus} />
+        </>
       ) : q.isError ? (
         <div className="pan-notice" role="status">
           <AlertTriangleIcon aria-hidden />

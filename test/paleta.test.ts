@@ -6,7 +6,7 @@ import { test } from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { agrupar, arroba, atajo, esMac, filasDe, mover, PALETA_WORDS, plano, proyectoDeRuta, proyectoInicial } from "../ui/src/lib/paleta.js";
+import { agrupar, arroba, atajo, esMac, filasDe, hayBorrador, mover, PALETA_WORDS, plano, proyectoDeRuta, proyectoInicial } from "../ui/src/lib/paleta.js";
 
 const cerrada = { abierta: false, otroDialogo: false };
 
@@ -99,7 +99,7 @@ test("the component: the shell's one palette; a failed send keeps the words; no 
   const src = readFileSync(new URL("../ui/src/components/paleta/paleta.tsx", import.meta.url), "utf8");
   const shell = readFileSync(new URL("../ui/src/components/app-shell.tsx", import.meta.url), "utf8");
   assert.match(shell, /useAtajoPaleta\(paleta, setPaleta, hayPaleta\)/);
-  assert.match(shell, /<PedirFlotante onAbrir=\{abrirPaleta\} proyectos=\{proyectos\} \/>/);
+  assert.match(shell, /<PedirFlotante onAbrir=\{abrirPaleta\} proyectos=\{proyectos\} borrador=\{borrador\} \/>/);
   // It never opens over another dialog: the key reads every dialog but its own.
   assert.match(src, /\[role="dialog"\]:not\(\[data-paleta\]\)/);
   // The send clears the words only once it went; the failure path keeps them and says so.
@@ -146,6 +146,22 @@ test("the floating button: icon only, named Pedir, no key drawn; «Lo pedido» b
   assert.match(css, /\.bi-flota-b \{[^}]*width: 56px; height: 56px;/);
   assert.match(css, /\.bi-flota-past \{[^}]*width: 44px; height: 44px;/);
   assert.match(css, /\.bi-flota \{ right: [^}]*bottom: calc\(var\(--bi-nav, 76px\) \+ 12px/, "over the phone's tab bar");
+});
+
+test("PLA-I123: a draft left in the palette marks the floating button, and its name says so", () => {
+  assert.equal(hayBorrador("", 0), false);
+  assert.equal(hayBorrador("  \n", 0), false);
+  assert.equal(hayBorrador("Cambia el botón", 0), true);
+  assert.equal(hayBorrador("", 1), true, "a picture alone");
+  assert.equal(hayBorrador("@casa", 0), false, "picking a project is not a draft");
+  const h = React.createElement;
+  const boton = (borrador: boolean) => renderToStaticMarkup(h(MemoryRouter, null, h(TooltipProvider, null, h(comp.PedirFlotante, { onAbrir: () => {}, proyectos, borrador }))));
+  assert.match(boton(true), /aria-label="Pedir: tienes un borrador"/);
+  assert.match(boton(true), /<span class="bi-flota-dot" aria-hidden="true"/);
+  assert.doesNotMatch(boton(false), /bi-flota-dot|borrador/);
+  assert.match(leer("components/app-shell.tsx"), /<Paleta [^>]*onBorrador=\{setBorrador\}/);
+  // Words that found a page or a project were a search: going there leaves no draft behind.
+  assert.match(leer("components/paleta/paleta.tsx"), /setTexto\(""\);\s*onAbierta\(false\);\s*navigate\(f\.to\);/);
 });
 
 test("one Pedir: the bar at the foot and the project's own button are gone; the palette does what they did", () => {

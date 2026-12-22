@@ -108,8 +108,10 @@
    computer, «Lo pedido» beside it. On a phone it sits over the tab bar, and «Lo pedido» is in the palette. */
 .bi-flota { position: fixed; z-index: 19; right: max(24px, env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .bi-flota > * { pointer-events: auto; }
-.bi-flota-b { display: grid; flex: none; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(180deg, #ffffff, #dfe7f7); color: var(--bi-bg); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9); cursor: pointer; }
+.bi-flota-b { position: relative; display: grid; flex: none; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(180deg, #ffffff, #dfe7f7); color: var(--bi-bg); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9); cursor: pointer; }
 .bi-flota-b:hover { background: #ffffff; }
+/* a draft waits in the palette */
+.bi-flota-dot { position: absolute; top: 3px; right: 3px; width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--bi-bg); background: var(--bi-amber); }
 .bi-flota-past { display: grid; flex: none; place-items: center; box-sizing: border-box; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--bi-line); background: rgba(22, 28, 46, 0.92); color: var(--bi-mute); transition: background-color 0.2s, color 0.2s; }
 .bi-flota-past:hover { background: #26304a; color: #ffffff; }
 @media (prefers-reduced-motion: reduce) { .bi-flota-past { transition: none; } }

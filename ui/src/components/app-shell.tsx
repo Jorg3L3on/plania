@@ -209,6 +209,7 @@ export function AppShell() {
   const proyectos = useMemo(() => listedProjects(projects.data ?? []).map((p) => ({ slug: p.slug, title: p.title })), [projects.data]);
   const pantallas = useMemo(() => [{ to: "/", label: paletaWords().inicio }, ...navItems()], []);
   const [paleta, setPaleta] = useState(false);
+  const [borrador, setBorrador] = useState(false);
   const abrirPaleta = useCallback(() => setPaleta(true), []);
   const hayPaleta = proyectos.length > 0;
   useAtajoPaleta(paleta, setPaleta, hayPaleta);
@@ -250,9 +251,9 @@ export function AppShell() {
           <Outlet />
         </main>
         {/* PLA-I123-1: the one way to ask with a pointer, on every screen. */}
-        {hayPaleta ? <PedirFlotante onAbrir={abrirPaleta} proyectos={proyectos} /> : null}
+        {hayPaleta ? <PedirFlotante onAbrir={abrirPaleta} proyectos={proyectos} borrador={borrador} /> : null}
         <ScreenTabBar waiting={waiting} brief={brief} />
-        {hayPaleta ? <Paleta abierta={paleta} onAbierta={setPaleta} proyectos={proyectos} pantallas={pantallas} /> : null}
+        {hayPaleta ? <Paleta abierta={paleta} onAbierta={setPaleta} onBorrador={setBorrador} proyectos={proyectos} pantallas={pantallas} /> : null}
       </div>
     </LiveProvider>
   );

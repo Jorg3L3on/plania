@@ -172,6 +172,26 @@
 .pan-pile-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; margin: -4px; padding: 4px; scrollbar-width: thin; }
 .pan-pile-empty { margin: 0; padding: 16px; border-radius: 18px; border: 1px dashed rgba(255, 255, 255, 0.14); color: var(--pan-cap); font-size: 13px; }
 
+/* PLA-I123: under the piles, quiet: the ideas from Plania Light with no project, the answers to his questions. The piles
+   keep their room; when both do not fit, the page scrolls. On the right it leaves the corner to the floating Pedir. */
+.pan[data-pantalla="te-toca"] .pan-col { overflow-y: auto; scrollbar-width: thin; }
+.pan[data-pantalla="te-toca"] .pan-tetoca { min-height: min(420px, 60vh); }
+.pan-abajo { flex: none; display: flex; flex-direction: column; gap: 20px; padding: 18px 130px 0 0; border-top: 1px solid var(--pan-line-2); }
+.pan-abajo > section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pan-abajo-cabeza { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.pan-abajo h2:not(.cor-pend-title) { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--pan-soft); }
+.pan-abajo-fila { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; margin: 0; padding: 0; list-style: none; }
+.pan-abajo-fila > [data-idea] { border-radius: 18px; }
+.cor.pan .pan-abajo .cor-pend { height: 100%; box-sizing: border-box; padding: 16px; border-radius: 18px; background: var(--pan-glass); }
+.cor.pan .pan-abajo .cor-pend-title { font-size: 15.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+/* the white button is the piles'; here the act is a plain one */
+.cor.pan .pan-abajo .cor-btn.primary { min-height: 36px; padding: 0 14px; border: 1px solid var(--pan-line); background: rgba(255, 255, 255, 0.05); color: var(--pan-read); font-size: 13px; font-weight: 500; box-shadow: none; }
+.cor.pan .pan-abajo .cor-btn.primary:not(:disabled):hover { border-color: rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.1); color: #fff; }
+.pan-respuesta { display: flex; flex-direction: column; gap: 2px; min-width: 0; border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--pan-mute); text-decoration: none; }
+.pan-respuesta > :is(b, span:last-child) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pan-respuesta > b { font-size: 13.5px; font-weight: 500; color: var(--pan-read); }
+.pan-respuesta:hover > b { color: var(--pan-blue-2); }
+
 /* a closed card: the project, the title, one chip; it opens in its pile */
 .pan-peek { flex: none; display: flex; flex-direction: column; gap: 8px; width: 100%; min-height: 24px; padding: 16px; border-radius: 18px; border: 1px solid var(--pan-line); background: rgba(255, 255, 255, 0.05); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background-color 0.15s; }
 .pan-peek:hover { border-color: rgba(143, 208, 255, 0.5); background: rgba(143, 208, 255, 0.08); }
@@ -274,6 +294,9 @@
   .pan-col { padding: 24px 24px 96px; }
   .pan-piles { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .pan-pile-body { overflow: visible; }
+  .pan[data-pantalla="te-toca"] .pan-col { overflow-y: visible; }
+  .pan-abajo { padding-right: 0; }
+  .pan-abajo-fila { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* A phone (MovilPantalla, MovilPantallaPedir): the plan's window and «Parar todo» on top, the place under them,
@@ -302,6 +325,8 @@
   .pan-skel i { width: 100%; }
   .pan-piles { gap: 20px; }
   .pan-peek { min-height: 44px; }
+  .pan-abajo-cabeza { align-items: center; }
+  .cor.pan .pan-abajo .cor-btn.primary { min-height: 44px; }
   .pan-fold-btn { min-height: 44px; }
   .pan-borrar-fields { flex-direction: column; }
   .pan-borrar-fields label + label { width: 100%; }

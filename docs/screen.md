@@ -22,7 +22,7 @@ Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned 
 ## Todos (PLA-I120)
 
 `/ceo` with no project is Todos: every project on one page. The header holds only its two places, Todos
-and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the bar at the foot is the one).
+and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
 
 - **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
   on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
@@ -49,6 +49,10 @@ time it is read. It keeps no copy:
 | Antes de empezar | «Qué va a pasar» and an open sketch round | the sketches routes |
 | Listo para ver | deliveries of ordinary kinds | `POST /api/company/decisions/:id` |
 | Siempre me pregunta | deliveries of a fixed kind (payments, deleting data, sign-in, releases), Publicar, Deshacer (a release in the last 24 h that can be undone), any other question | the decisions route; Borrar via `POST /api/screen/delete/:id` |
+
+Under the piles, quiet (`te-toca-abajo.tsx`, PLA-I123): the ideas from Plania Light that belong to no project (from
+`GET /api/company`; this read leaves them out) and «Respuestas a tus preguntas», the three newest answers across live
+projects, with secrets covered (`ui/src/lib/redact.ts`). `?decision=<id>` opens that card and moves the focus to it.
 
 Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"`).
 

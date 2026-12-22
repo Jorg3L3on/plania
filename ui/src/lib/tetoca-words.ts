@@ -22,6 +22,8 @@ export const TETOCA_WORDS = defineWords({
     answers: "Respuestas a tus preguntas",
     noAnswers: "Ninguna nueva. Lo que preguntes desde Pedir llega aquí cuando el PO termine de leer el código.",
     ask: "Hacer una pregunta",
+    // PLA-I123: ideas left on Plania Light with no project, under Te toca's piles.
+    lightIdeas: "Ideas de Plania Light",
     // PLA-I88-3: a live project with a PO and no goal: its PO does not start until there is one.
     goalTitle: (project: string) => `Fijar la meta de ${project}`,
     goalWhy: "El PO no empieza sin una meta. Una frase basta.",
@@ -48,6 +50,7 @@ export const TETOCA_WORDS = defineWords({
     answers: "Answers to your questions",
     noAnswers: "None new. What you ask from Pedir arrives here when the PO finishes reading the code.",
     ask: "Ask a question",
+    lightIdeas: "Ideas from Plania Light",
     goalTitle: (project: string) => `Set the goal of ${project}`,
     goalWhy: "The PO does not start without a goal. One sentence is enough.",
     goalLabel: "Set goal",
