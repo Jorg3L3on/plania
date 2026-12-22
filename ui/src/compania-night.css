@@ -78,7 +78,6 @@
 .cor.cn .cn-pill[aria-current="page"] { border-color: transparent; background: rgba(255, 255, 255, 0.1); color: #fff; }
 .cor.cn .cn-pill .cor-count { font-family: var(--cn-sans); font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--cn-ink); }
 .cor.cn .cn-pill .cor-count.amber { color: var(--cn-amber); }
-.cor.cn .cn-pill .cor-unread { min-width: 0; padding: 0; border-radius: 0; background: none; font-family: var(--cn-sans); font-size: 13px; font-weight: 600; color: var(--cn-blue); }
 .cor.cn .cn-right { flex: none; flex-wrap: nowrap; gap: 22px; margin-left: auto; }
 .cor.cn .cn-clock { gap: 8px; margin-right: 0; font-family: var(--cn-sans); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--cn-read); }
 .cor.cn .cn-clock b { font-weight: 500; letter-spacing: 0; color: var(--cn-read); }
@@ -150,7 +149,7 @@
   .cor-pedir-shell > .cn-pick > .cor-pedir-pick { flex: 1 1 100%; }
 }
 
-/* ---- loading: each view's shape in faint glass (ProyectosLeyendo, TeTocaLeyendo, AsistenteLeyendo) */
+/* ---- loading: each view's shape in faint glass (ProyectosLeyendo, TeTocaLeyendo, PedirLeyendo) */
 .cn-empty-co { padding-top: 178px; }
 .cn-load { flex: 1; min-height: 0; display: flex; padding: 28px 40px 0; }
 .cn-load-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -381,9 +380,6 @@
 .cor.cn [data-chip="sin"] { border-color: rgba(255, 154, 154, 0.4); background: rgba(255, 154, 154, 0.1); color: #ffd2d2; }
 .cor.cn [data-chip="sin"]::before { background: var(--cn-red) !important; }
 .cor.cn .cn-side-note { padding: 0; font-size: 13px; line-height: 1.45; color: var(--cn-mute); }
-.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-side > section.cn-pedir-asis:not(.cor-thread) { flex-direction: row; align-items: center; gap: 12px; padding: 16px 20px; }
-.cor.cn .cn-pedir-asis > .cor-text { flex: 1; font-size: 13px; line-height: 1.45; color: var(--cn-mute); }
-.cor.cn .cn-pedir-asis > .cor-btn.link { flex: none; }
 /* a question open: the side is one glass card (28) with the thread */
 .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-side:has(> .cor-thread) { gap: 14px; padding: 22px; border-radius: 28px; border: 1px solid var(--cn-line); background: var(--cn-card); }
 .cor.cn .cor-pedir-side .cor-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -412,65 +408,12 @@
 .cor.cn .cor-thread [data-control="consulta-otra-vez"] { justify-self: start; }
 
 /* ---- Asistente: the thread (max 900) and the side (340) */
-.cor.cn .cor-asist { gap: 40px; align-items: stretch; padding: 24px 40px 24px; }
-.cor.cn .cor-asist-main { max-width: 900px; max-height: 780px; gap: 14px; }
-.cor.cn .cor-asist > aside { align-self: flex-start; }
-.cor.cn .cor-asist-head h1 { gap: 10px; margin: 0; font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; color: var(--cn-ink); }
-.cor.cn .cor-asist-head .cor-live { width: 9px; height: 9px; border-radius: 50%; background: var(--cn-green); box-shadow: 0 0 0 3px rgba(127, 224, 168, 0.18); animation: none; }
-.cor.cn .cor-asist-head .cor-label.amber { gap: 8px; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-amber-2); }
-.cor.cn .cor-msgs { justify-content: flex-start; gap: 12px; padding: 0 4px 0 0; list-style: none; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
-.cor.cn .cor-msgs > :first-child { margin-top: auto; }
-.cor.cn .cor-msgs:focus-visible { outline-offset: 4px; border-radius: 18px; }
-.cor.cn .cor-msgs > li:not(.cor-msg):not(.cn-asist-load) { align-self: center; }
-.cor.cn .cor-msg { align-self: flex-start; box-sizing: border-box; max-width: 680px; gap: 10px; padding: 14px 16px; border-radius: 18px 18px 18px 4px; border: 1px solid var(--cn-line); background: rgba(255, 255, 255, 0.05); }
-.cor.cn .cor-msg.mine { align-self: flex-end; max-width: 520px; border-radius: 18px 18px 4px 18px; border-color: rgba(143, 208, 255, 0.3); background: rgba(143, 208, 255, 0.12); }
-.cor.cn .cor-msg.you { border-color: rgba(255, 196, 107, 0.45); }
-.cor.cn .cor-msg-head { gap: 10px; font-size: 13px; }
-.cor.cn .cor-msg-head b { font-weight: 600; color: var(--cn-ink); }
-.cor.cn .cor-msg-head time.cor-cap { font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.04em; color: var(--cn-cap); }
-.cor.cn .cor-msg-head .cor-state.amber { font-family: var(--cn-sans); letter-spacing: 0; text-transform: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255, 196, 107, 0.4); background: rgba(255, 196, 107, 0.1); font-size: 12px; font-weight: 500; color: var(--cn-amber-2); }
-.cor.cn .cor-msg-head .cor-state.amber::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cn-amber); }
-.cor.cn .cor-msg-body { font-size: 14.5px; line-height: 1.5; color: var(--cn-read); }
-.cor.cn .cor-msg > .cor-btn.link { align-self: flex-start; min-height: 24px; padding: 0; font-size: 13px; }
-.cor.cn .cor-msg-work { gap: 10px; min-height: 48px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--cn-line-2); background: var(--cn-inset); font-size: 13.5px; color: var(--cn-read); }
-.cor.cn .cor-msg-work > .cor-label { flex: none; font-family: var(--cor-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cn-cap); }
-.cor.cn .cor-msg-work .cor-key { font-family: var(--cor-mono); font-size: 12px; color: var(--cn-violet-2); background: none; border: 0; padding: 0; }
-.cor.cn .cor-msg-work > .cor-btn.link { flex: none; font-size: 13px; }
-.cor.cn .cor-msg > .cor-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.cor.cn .cor-msg > .cor-acts .cor-btn { height: 32px; padding: 0 12px; font-size: 13px; }
-.cor.cn .cor-msg > .cor-cap { font-family: var(--cn-sans); font-size: 13px; line-height: 1.45; letter-spacing: 0; text-transform: none; color: var(--cn-mute); }
-.cor.cn .cor-msg > .cor-state.ok { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--cn-green); }
-.cor.cn .cor-msg > .cor-state.ok::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
-.cor.cn .cor-msg > .cor-state.bad { font-size: 13px; color: var(--cn-red); }
 /* Pedir ajuste / Responder: the field in the same message (AsistenteAjuste) */
 /* AsistenteAjuste: the change is written in the message: the field across the bubble, «Enviar» under it. */
-.cor.cn .cor-msg .cor-ajuste-row { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.cor.cn .cor-msg .cor-ajuste-row .cor-input { flex: none; width: 100%; min-width: 0; height: 40px; border-radius: 12px; }
-.cor.cn .cor-msg .cor-ajuste-row .cor-btn { height: 32px; padding: 0 14px; }
 /* loading and the centred states sit in the thread's place */
-.cor.cn .cn-asist-load { display: flex; flex-direction: column; gap: 12px; margin-top: auto; }
-.cor.cn .cn-asist-load .cn-skel { max-width: 100%; }
-.cor.cn .cn-asist-load .cn-skel.mine { align-self: flex-end; }
-.cor.cn .cn-asist-state { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 /* the composer: one glass card, the label, the words, the foot (status, ⌘↵, the white Enviar) */
-.cor.cn .cor-composer { gap: 8px; padding: 14px 14px 12px 18px; border-radius: 18px; border: 1px solid var(--cn-line); background: var(--cn-card); }
-.cor.cn .cor-composer:focus-within { border-color: rgba(143, 208, 255, 0.45); }
-.cor.cn .cor-composer > .cor-label { font-family: var(--cn-sans); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-cap); }
-.cor.cn .cor-composer .cor-pedir-area { box-sizing: border-box; width: 100%; height: 52px; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; resize: none; outline: none; color: var(--cn-ink); font-size: 15px; line-height: 1.5; }
-.cor.cn .cor-composer .cor-pedir-area::placeholder { color: var(--cn-cap); }
-.cor.cn .cor-composer-foot { gap: 12px; }
-.cor.cn .cor-composer-foot > [data-send] { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 8px; font-family: var(--cn-sans); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--cn-mute); }
-.cor.cn .cor-composer-foot > [data-send="done"] { color: var(--cn-green); }
-.cor.cn .cor-composer-foot > [data-send="error"] .cor-state.bad { font-size: 13px; color: var(--cn-red); }
 .cor.cn .cn-kbd { flex: none; font-family: var(--cor-mono); font-size: 12px; color: var(--cn-cap); }
 /* the side: «Para qué sirve» and «Si ya sabes el proyecto» */
-.cor.cn .cn-asist-side { flex: 0 0 340px; width: 340px; display: flex; flex-direction: column; gap: 16px; }
-.cor.cn .cn-asist-side > section { display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 18px; border: 1px solid var(--cn-line); background: var(--cn-card); }
-.cor.cn .cn-asist-side h2.cor-label { margin: 0; font-family: var(--cn-sans); font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--cn-ink); }
-.cor.cn .cn-asist-side .cor-brief { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.cor.cn .cn-asist-side .cor-brief li { display: block; min-height: 0; padding: 0; border: 0; font-size: 13.5px; line-height: 1.5; color: var(--cn-soft); }
-.cor.cn .cn-asist-side .cor-brief b { font-weight: 600; color: var(--cn-ink); }
-.cor.cn .cn-asist-side > section > .cor-btn { align-self: flex-start; }
 .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts > .cor-text { flex: 1; min-width: 0; font-size: 13.5px; color: var(--cn-mute); }
 .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-side { align-self: flex-start; }
 .cor.cn .cor-pedir-side > .cor-thread { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
@@ -714,26 +657,6 @@
   .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-side { flex: none; width: auto; }
 
   /* Asistente: the thread scrolls with the page; the composer is a floating pill with the round white send */
-  .cor.cn .cor-asist { flex-direction: column; gap: 20px; padding: 12px 14px 0; }
-  .cor.cn .cor-asist-main { max-height: none; }
-  .cor.cn .cor-msgs { overflow: visible; }
-  .cor.cn .cor-msg, .cor.cn .cor-msg.mine { max-width: 100%; }
-  .cor.cn .cor-msg > .cor-acts .cor-btn { flex: 1; height: 44px; }
-  .cor.cn .cor-msg-work { flex-wrap: wrap; padding: 8px 12px; }
-  .cor.cn .cor-msg-work > .cor-label { display: none; }
-  .cor.cn .cor-composer { position: sticky; bottom: calc(76px + 12px + env(safe-area-inset-bottom)); z-index: 3; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 -4px; padding: 6px 6px 6px 16px; border-radius: 999px; border-color: var(--cn-line-3); background: var(--cn-float); box-shadow: var(--cn-float-shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
-  .cor.cn .cor-composer:has([data-send="error"], [data-send="done"]) { border-radius: 24px; }
-  .cor.cn .cor-composer > .cor-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-  .cor.cn .cor-composer .cor-pedir-area { flex: 1; height: 44px; padding: 11px 0; font-size: 16px; line-height: 1.4; }
-  .cor.cn .cor-composer-foot { display: contents; }
-  .cor.cn .cor-composer-foot > [data-send] { order: 3; flex: 1 1 100%; padding: 0 0 6px; }
-  .cor.cn .cor-composer-foot > [data-send="idle"], .cor.cn .cor-composer-foot > [data-send="busy"] { display: none; }
-  .cor.cn .cor-composer .cn-kbd { display: none; }
-  .cor.cn .cor-composer [data-control="enviar-asistente"] { flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 0; }
-  .cor.cn .cor-composer [data-control="enviar-asistente"]::before { content: ""; width: 18px; height: 18px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; }
-  .cor.cn .cn-asist-side { flex: none; width: auto; padding-bottom: 24px; }
-  .cor.cn .cn-asist-load .cn-skel { width: 100% !important; }
-  .cor.cn .cn-asist-load .cn-skel.mine { width: 75% !important; }
 
   /* Brief: the headline at 30, the bands on a row, each project a group of light chips; the card rides under its
      project's lights */
@@ -922,11 +845,7 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 .cor.cn .cor-thread [data-control="consulta-otra-vez"] { border: 0; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); color: #0b1222; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
 .cor.cn .cor-thread [data-control="consulta-otra-vez"]:not(:disabled):hover { background: linear-gradient(180deg, #ffffff 0%, #e8f2fc 100%); color: #0b1222; }
 /* AsistenteHecho: what was done from the message reads as a green line with a check, not a mono stamp. */
-.cor.cn .cor-msg > [data-action-state] { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-green); }
-.cor.cn .cor-msg > [data-action-state]::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
 /* AsistenteError (composer) and a failed action in a message: red sans with the warning mark, never a mono stamp. */
-.cor.cn :is(.cor-composer-foot .cor-cap, .cor-msg) > .cor-state.bad { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-red); }
-.cor.cn :is(.cor-composer-foot .cor-cap, .cor-msg) > .cor-state.bad::before { content: ""; flex: none; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
 /* BriefBloquea: the options wrap as a row of chips; «O escríbela» is a plain label above the field. */
 .cor.cn .cor-bf-ask > .cor-bf-row { flex-wrap: wrap; }
 .cor.cn .cor-bf-ask .cor-opt { flex: none; width: auto; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
@@ -963,6 +882,16 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 .cor.cn .cor-menu:has(> .cor-bf-menu) { position: relative; z-index: 60; }
 .cor.cn .cor-bf-menu { z-index: 60; }
 .cor.cn .cor-bf-menu[data-brief="generate-menu"] { left: 0; right: auto; }
+/* PLA-379: with Avisos in the row, Ajustes is its gear alone, so the tools stay on one line */
+@media (min-width: 640px) {
+  .cor.cn .cor-bf-tools .cor-btn[data-brief="settings"] { width: 32px; min-width: 32px; padding: 0; gap: 0; font-size: 0; }
+}
+/* On a phone every tools menu takes the row's width, so none runs off the screen */
+@media (max-width: 639px) {
+  .cor.cn .cor-bf-tools { position: relative; }
+  .cor.cn .cor-bf-tools .cor-menu:has(> .cor-bf-menu) { position: static; }
+  .cor.cn .cor-bf-tools .cor-bf-menu.cor-menu-list { left: 0; right: 0; width: auto; min-width: 0; }
+}
 .cor.cn .cor-bf-mi { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; text-align: left; }
 /* BriefLeyendo / BriefVacio: measured against the canvas: the loading rows start right under the headline, the empty
    cauce a little lower, and the loading hand is as tall as the canvas draws it. */
@@ -982,9 +911,6 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 .cor.cn .cor-pend-text:has(> .cor-opts) > .cor-ajuste-row .cor-btn { flex: none; height: 44px; }
 /* AsistenteAjuste: while an adjustment is written, the message drops its work line, as the canvas does; the answer
    row stays because it is how the adjustment is closed. */
-.cor.cn .cor-msg:has(> .cor-ajuste-row) > .cor-msg-work { display: none; }
-.cor.cn .cor-msg:has(> .cor-ajuste-row) > .cor-acts .cor-btn.primary { border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: var(--cn-read); box-shadow: none; font-weight: 500; }
-.cor.cn .cor-msg > .cor-ajuste-row .cor-btn:not(:disabled) { border: 0; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); color: #0b1222; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
 /* BriefBloquea: the answer fits the card as the canvas draws it, without scrolling to reach Responder: 12px chips
    two to a line, a one-line field, tighter gaps. */
 .cor.cn .cor-bf-ask:has(.cor-opt) { gap: 10px; }
@@ -997,6 +923,5 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 @media (max-width: 639px) {
   body:has(.bi-tabs):has(.cor.cn) [data-sonner-toaster] { bottom: calc(76px + 12px + env(safe-area-inset-bottom)) !important; left: 50% !important; right: auto !important; translate: -50% 0; }
   body:has(.bi-tabs):has(.cor.cn .cor-main > .cor-pedir) [data-sonner-toaster] { bottom: calc(76px + 12px + 118px + 12px + env(safe-area-inset-bottom)) !important; }
-  body:has(.bi-tabs):has(.cor.cn .cor-composer) [data-sonner-toaster] { bottom: calc(76px + 12px + 58px + 12px + env(safe-area-inset-bottom)) !important; }
   body:has(.bi-tabs):has(.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form) [data-sonner-toaster] { bottom: calc(76px + 101px + 12px + env(safe-area-inset-bottom)) !important; }
 }

@@ -293,11 +293,6 @@ export function todayMessages(messages: ThreadMessage[], now: number, timeZone?:
   const today = dayKey(new Date(now).toISOString(), timeZone);
   return messages.filter((m) => dayKey(m.at, timeZone) === today);
 }
-// Asistente's latest message (the answer or the 07:00 brief), not the owner's.
-export function latestFromAsistente(messages: ThreadMessage[]): ThreadMessage | null {
-  const mine = (m: ThreadMessage) => m.author.agent === "owner" || m.author.role === "ceo" || m.author.role === "owner";
-  return [...messages].sort((a, b) => b.at.localeCompare(a.at)).find((m) => !mine(m)) ?? null;
-}
 export const foldLine = (n: number, language: Language = getLanguage()) => W(language).foldLine(n);
 export const SUGGESTIONS = (projects: OrgProject[], language: Language = getLanguage()) => {
   const w = W(language);

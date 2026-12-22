@@ -358,7 +358,6 @@ export function MachinePage() {
         <Head
           view="plomeria"
           waiting={waiting}
-          asistenteUnread={company.data?.asistente.unread ?? 0}
           now={nowMs}
         />
         <div className="cor-main">

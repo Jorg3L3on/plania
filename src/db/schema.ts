@@ -1734,7 +1734,8 @@ export type MorningBrief = typeof morningBriefs.$inferSelect;
 
 export const BRIEF_RUN_STATUSES = ["waiting", "running", "ok", "partial", "fail", "fallback"] as const;
 export type BriefRunStatus = (typeof BRIEF_RUN_STATUSES)[number];
-export type BriefPassRecord = { status: string; turns?: number; tokens?: number; log_file?: string };
+// basis (PLA-379, ideas only): a hash of what the ideas were made from; the same one next morning skips the pass.
+export type BriefPassRecord = { status: string; turns?: number; tokens?: number; log_file?: string; basis?: string };
 
 export const briefRuns = pgTable(
   "brief_runs",

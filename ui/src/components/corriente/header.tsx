@@ -12,7 +12,6 @@ export type HeadProps = {
   view: View | "plomeria" | null;
   /** Everything that waits on the owner, as the headline counts it. */
   waiting: number;
-  asistenteUnread?: number;
   now: number;
   /** On the Pedir page a button closes it (back to where he was). */
   closeTo?: string;
@@ -30,7 +29,7 @@ const Tab = ({ to, on, place, children }: { to: string; on: boolean; place?: str
   </Link>
 );
 
-export const Head = ({ view, waiting, asistenteUnread = 0, now, closeTo, briefToca = 0, paused = false, quiet = false }: HeadProps) => {
+export const Head = ({ view, waiting, now, closeTo, briefToca = 0, paused = false, quiet = false }: HeadProps) => {
   const w = words(HEADER_WORDS);
   return (
     <header className="cor-head cn-head" data-cor-head>
@@ -41,14 +40,6 @@ export const Head = ({ view, waiting, asistenteUnread = 0, now, closeTo, briefTo
         <Tab to={hrefOf({ view: "tetoca" })} on={view === "tetoca"} place="tetoca">
           {w.tetoca}
           {!quiet && waiting > 0 && <span className="cor-count amber">{waiting}</span>}
-        </Tab>
-        <Tab to={hrefOf({ view: "asistente" })} on={view === "asistente"}>
-          {w.asistente}
-          {!quiet && asistenteUnread > 0 && (
-            <span className="cor-unread" aria-label={w.unread(asistenteUnread)}>
-              {asistenteUnread}
-            </span>
-          )}
         </Tab>
         {/* PLA-I63-5: the Morning brief; its count is what still waits on the owner in today's brief. */}
         <Tab to={hrefOf({ view: "brief" })} on={view === "brief"}>

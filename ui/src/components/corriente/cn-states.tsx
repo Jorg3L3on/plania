@@ -45,7 +45,7 @@ export const CnReadError = ({ what, onRetry }: { what: string; onRetry: () => vo
   );
 };
 
-/** While the company is read: each view's own shape (ProyectosLeyendo, TeTocaLeyendo, AsistenteLeyendo). */
+/** While the company is read: each view's own shape (ProyectosLeyendo, TeTocaLeyendo, PedirLeyendo). */
 export const CnLoading = ({ view, label }: { view: View; label: string }) => {
   if (view === "tetoca")
     return (
@@ -63,7 +63,7 @@ export const CnLoading = ({ view, label }: { view: View; label: string }) => {
         </div>
       </div>
     );
-  if (view === "asistente" || view === "pedir")
+  if (view === "pedir")
     return (
       <div className="cn-load cn-load-tt" role="status" aria-busy="true" aria-label={label}>
         <div className="cn-load-col">

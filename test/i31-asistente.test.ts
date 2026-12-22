@@ -223,5 +223,38 @@ test("I31-2: stuck and quiet look only at running projects", async () => {
   assert.match(f.quiet[0]!, /^MiCasa lleva 3 días sin movimiento\.$/);
   assert.equal(f.stuck.length, 1);
   assert.match(f.stuck[0]!, /^AS-STUCK \(MiCasa\) está atascada: \d+ h en curso sin movimiento\.$/);
+  // PLA-379: days pass and the finding is the same one; the check records it, and wakes, once.
+  assert.deepEqual((await asistente.findings(db, new Date(future.getTime() + 24 * 3_600_000))).ids, f.ids);
+  const checks = async () => (await raw.query(`select payload from events where type = 'asistente.check' order by id`)).rows as { payload: { ids: string[] } }[];
+  await raw.query(`delete from events where type = 'asistente.check'`);
+  const at = (h: number) => asistente.runAsistente(db, new Date(future.getTime() + h * 3_600_000), deps);
+  for (const h of [0, 2, 24, 48, 72]) await at(h);
+  assert.equal((await checks()).length, 1);
+  assert.ok((await checks())[0]!.payload.ids.includes("quiet:micasa"));
+  // Asistente's own events are not movement.
+  await raw.query(`insert into events (project_id, actor, type, payload, created_at) values ($1, '{"agent":"asistente"}', 'comment', '{}', $2)`, [micasa, new Date(future.getTime() + 73 * 3_600_000)]);
+  assert.ok((await asistente.findings(db, new Date(future.getTime() + 74 * 3_600_000))).ids.includes("quiet:micasa"));
+  // It moves (recorded, no wake), goes quiet again: news again.
+  await raw.query(`insert into events (project_id, actor, type, payload, created_at) values ($1, '{"agent":"taller"}', 'comment', '{}', $2)`, [micasa, new Date(future.getTime() + 95 * 3_600_000)]);
+  assert.equal((await at(96)).check_run, 0);
+  assert.ok(!(await checks()).at(-1)!.payload.ids.includes("quiet:micasa"));
+  await at(96 + 72);
+  assert.ok((await checks()).at(-1)!.payload.ids.includes("quiet:micasa"));
+  assert.equal((await checks()).length, 3);
   assert.equal(asistente.failureSignature("fail: error_max_turns (12 turns, session ab12cd34)"), "fail: error_max_turns (N turns)");
+});
+
+test("PLA-379: Asistente's «which project?» is an ask on an idea and waits in Te toca, even with that project paused", async () => {
+  const { ask } = await import("../src/mcp/questions.js");
+  const { companyRoutes } = await import("../src/api/company.js");
+  const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
+  const as = { actor: { agent: "asistente", session_id: "s-which" } };
+  const idea = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Recordatorios por la mañana" } as never, as)) as { key: string };
+  await ask(db, { project: "micasa", key: idea.key, question: "¿Para qué proyecto es «Recordatorios por la mañana»?", options: ["MiCasa", "Zigzag"], human_only: true } as never, as);
+  const res = await companyRoutes.request("/", { headers: { Cookie: `${SESSION_COOKIE}=${createSession()}` } });
+  const found = ((await res.json()) as { decisions: { kind: string; ref: string | null; options: unknown }[] }).decisions.find((d) => d.ref === idea.key);
+  assert.equal(found?.kind, "question");
+  assert.match(JSON.stringify(found?.options), /Zigzag/);
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../kit/roles/asistente.md", import.meta.url), "utf8"), /`human_only: true`/, "Asistente is told to: Te toca hides the rest on a paused project");
 });

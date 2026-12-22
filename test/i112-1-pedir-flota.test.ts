@@ -50,7 +50,7 @@ test("I112-1 #2: closed, it is one button with the project's name; the form wait
 
 test("I112-1 #3: the panel's form: tabs, the three modes first, pictures, what happens next and Pedir", () => {
   const out = renderToStaticMarkup(
-    h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "", pedidosTo: () => "/t", onResume: async () => {}, panel: true }))),
+    h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, pedidosTo: () => "/t", onResume: async () => {}, panel: true }))),
   );
   assert.match(out, /role="tab" id="pedir-tab-nuevo" aria-selected="true"/);
   assert.match(out, /role="tab" id="pedir-tab-pasado" aria-selected="false"/);
@@ -62,7 +62,7 @@ test("I112-1 #3: the panel's form: tabs, the three modes first, pictures, what h
   assert.match(out, /data-pedir-send/);
   // The page itself keeps its picker and heading.
   const page = renderToStaticMarkup(
-    h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "/a", pedidosTo: () => "/t", onResume: async () => {} }))),
+    h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, pedidosTo: () => "/t", onResume: async () => {} }))),
   );
   assert.match(page, /id="pedir-para"/);
   assert.ok(!page.includes("data-pedir-panel"));
