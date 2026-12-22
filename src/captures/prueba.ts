@@ -6,7 +6,7 @@
 // taken and the Ventana says «En vivo». The process is a registered footprint (port:N, teardown kill -TERM -<pgid>)
 // and stops when the owner turns it off, when nobody has looked at the floor for IDLE_MS, or when Plania stops.
 // Everything here is in memory: one Plania server per Mac. Tests inject every outside call (setPruebaDeps).
-import { cloneModules } from "../lib/clone-modules.js";
+import { cloneModules, installScripts } from "../lib/clone-modules.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "../runner/start-branch.js";
 import { exitAfterDrain } from "../ops/shutdown.js";
 import { spawn as nodeSpawn, execFile } from "node:child_process";
@@ -688,7 +688,7 @@ export function syncEnvFile(repo: string, wt: string, s?: MaquinasSettings): str
 }
 
 // The install command for the test copy: the setting, or the lockfile's own tool. Its hash is the lockfile's,
-// so a changed lockfile installs again.
+// so a changed lockfile installs again; so do changed install scripts.
 export function installCommand(wt: string, s: Pick<CaptureSettings, "install_command">): { command: string; hash: string } | null {
   const locks: [string, string][] = [
     ["package-lock.json", "npm ci"],
@@ -700,6 +700,9 @@ export function installCommand(wt: string, s: Pick<CaptureSettings, "install_com
   if (!command) return null;
   const h = createHash("sha256").update(command);
   if (found) h.update(readFileSync(path.join(wt, found[0])));
+  // PLA-381: a copy marked before its install scripts ran on a clone, or whose scripts changed, prepares itself again.
+  const scripts = installScripts(wt);
+  if (scripts.length) h.update(JSON.stringify(scripts));
   return { command, hash: h.digest("hex") };
 }
 
