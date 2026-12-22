@@ -705,7 +705,7 @@ export const CorrientePage = () => {
         <Metas
           projects={(company?.projects ?? []).map((p) => ({ slug: p.slug, title: p.title }))}
           nueva={new URLSearchParams(location.search).has("nueva")}
-          onNuevaDone={() => navigate(hrefOf({ view: "metas" }), { replace: true })}
+          onNuevaDone={() => void navigate(hrefOf({ view: "metas" }), { replace: true })}
         />
       );
     if (comp.isError && !company) return at.slug ? <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} /> : <CnReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
