@@ -12,7 +12,7 @@
 //   It is not asked when every step is already Released or Done, and an open one is withdrawn (closed as answered by
 //   the system) once its initiative closes or every step is published: five such cards on closed, live initiatives
 //   kept Te toca's count at 7 when one thing waited.
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { events, projects, questions, tasks, type Project } from "../db/schema.js";
 import { LANDED, OPEN_INITIATIVE, ST, TERMINAL } from "../state/status.js";
@@ -44,7 +44,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
       `«${title}» está completo: ${n === 1 ? "su paso está aprobado" : `sus ${n} pasos están aprobados`}${onPhotos ? ` (${onPhotos === n ? "todos" : onPhotos} con sus fotos, sin pedirte el visto bueno)` : ""}. Revisa el módulo entero: con «Se ve bien» entra completo a la copia de prueba.`,
     // PLA-I108-6: «Al final». The product owner approved the steps; this is the owner's one card for the initiative.
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
-      `«${title}» está terminada: PO aprobó ${byPo === n ? (n === 1 ? "su paso" : `sus ${n} pasos`) : `${byPo} de sus ${n} pasos`} con las comprobaciones en verde, sin pedirte nada. Mira el antes y el después y lo que se asumió. ${landed ? "Ya está en la copia de prueba; publicar sigue siendo tuyo." : "Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo."}`,
+      `«${title}» está terminada: PO aprobó ${byPo === n ? (n === 1 ? "su paso" : `sus ${n} pasos`) : `${byPo} de sus ${n} pasos`} con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. ${landed ? "Ya está en la copia de prueba; publicar sigue siendo tuyo." : "Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo."}`,
     ok: "Se ve bien",
     changes: "Quiero cambios",
     // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
@@ -60,7 +60,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
     questionOne: (title: string, n: number, onPhotos: number) =>
       `«${title}» is complete: ${n === 1 ? "its step is approved" : `its ${n} steps are approved`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module: with «Looks good» it goes into the test copy whole.`,
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
-      `«${title}» is finished: the product owner approved ${byPo === n ? (n === 1 ? "its step" : `its ${n} steps`) : `${byPo} of its ${n} steps`} on green checks, without asking you anything. Look at the before and after and at what was assumed. ${landed ? "It is already in the test copy; publishing is still yours." : "With «Looks good» it goes into the test copy whole; publishing is still yours."}`,
+      `«${title}» is finished: the product owner approved ${byPo === n ? (n === 1 ? "its step" : `its ${n} steps`) : `${byPo} of its ${n} steps`} on green checks, without asking you anything. Look at the pictures of the change and at what was assumed. ${landed ? "It is already in the test copy; publishing is still yours." : "With «Looks good» it goes into the test copy whole; publishing is still yours."}`,
     ok: "Looks good",
     changes: "I want changes",
     sinFoto: (titles: string[]) => ` No photo of the change (look at them in the test copy): ${titles.map((t) => `«${t}»`).join(", ")}.`,
@@ -292,19 +292,38 @@ export async function finalFotos(db: Db, questionIds: string[]): Promise<{ close
   return { closes, fotos };
 }
 
+/**
+ * PLA-I121-1: when the owner last asked for changes on this initiative, before this question: the photos he had already
+ * seen by then are old. A review Plania withdrew was never answered by him, and «Se ve bien» rejects nothing: neither
+ * counts. Null on a first review.
+ */
+async function changesAskedAt(db: Db, taskId: string, questionId: string): Promise<Date | null> {
+  const [q] = await db.select({ askedAt: questions.askedAt }).from(questions).where(eq(questions.id, questionId)).limit(1);
+  if (!q) return null;
+  const answered = await db
+    .select({ answer: questions.answer, by: questions.answeredBy, at: questions.answeredAt })
+    .from(questions)
+    .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
+    .where(and(eq(questions.taskId, taskId), ne(questions.id, questionId), isNotNull(questions.answeredAt), sql`${questions.askedAt} < ${q.askedAt.toISOString()}::timestamptz`))
+    .orderBy(desc(questions.answeredAt));
+  const ok: string[] = [MODULE_REVIEW_WORDS.es.ok, MODULE_REVIEW_WORDS.en.ok];
+  return answered.find((a) => a.by?.agent !== SYSTEM_ACTOR.agent && !ok.includes(String(a.answer ?? "").trim()))?.at ?? null;
+}
+
 /** The initiatives of these review questions, each with its photos of the change. */
 async function initiativeFotos(db: Db, questionIds: string[]): Promise<Map<string, FotosDelCambio>> {
   const out = new Map<string, FotosDelCambio>();
   if (!questionIds.length) return out;
   const rows = await db
-    .select({ taskKey: events.taskKey, payload: events.payload, slug: projects.slug })
+    .select({ taskId: events.taskId, taskKey: events.taskKey, payload: events.payload, slug: projects.slug })
     .from(events)
     .innerJoin(projects, eq(projects.id, events.projectId))
     .where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' in (${sql.join(questionIds.map((id) => sql`${id}`), sql`, `)})`));
   for (const r of rows) {
-    if (!r.taskKey) continue;
-    const read = await fotosDelCambio(db, r.slug, r.taskKey);
-    if (read?.pasos.length) out.set((r.payload as { question_id: string }).question_id, read);
+    if (!r.taskId || !r.taskKey) continue;
+    const { question_id } = r.payload as { question_id: string };
+    const read = await fotosDelCambio(db, r.slug, r.taskKey, await changesAskedAt(db, r.taskId, question_id));
+    if (read?.pasos.length) out.set(question_id, read);
   }
   return out;
 }
