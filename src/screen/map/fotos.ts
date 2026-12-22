@@ -79,6 +79,8 @@ export const viewOf = (route: string, path: string, capture?: Pick<CaptureSettin
     if (role) v.as = role;
   }
   v.not_found_heading = true;
+  // PLA-383: a loading screen is not the screen; kept as its photo, it was never taken again.
+  v.must_load = true;
   return v;
 };
 
