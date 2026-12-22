@@ -104,8 +104,10 @@ test("Te toca shows it as Sí / No with the reason; Sí sets the level, makes no
 test("No changes nothing; a goal gone by the time of Sí is refused and the proposal stays open", async () => {
   await ask({ goal_id: precios, level: "important", title: "Subir precios a Importante", reason: "La tienda abre con ellos." });
   let d = (await decisions()).find((x) => x.title === "Subir precios a Importante")!;
+  const declined = async () => Number((await raw.query(`select count(*) from events where type = 'proposal.declined'`)).rows[0].count);
   assert.equal((await act(d.id, { action: "elegir", option: 2 })).status, 200);
   assert.equal(await level(precios), "normal");
+  assert.equal(await declined(), 1, "the screen hears about a No too");
   await ask({ goal_id: precios, level: "urgent", title: "Precios urgentes", reason: "Cambió la fecha de apertura." });
   d = (await decisions()).find((x) => x.title === "Precios urgentes")!;
   await raw.query(`update thread_messages set proposal = jsonb_set(proposal, '{goal,id}', '"00000000-0000-0000-0000-000000000000"') where id = $1`, [d.id.slice(2)]);
@@ -117,9 +119,9 @@ test("No changes nothing; a goal gone by the time of Sí is refused and the prop
 });
 
 test("the MCP tool takes kind priority; the protocol and the PO's kit say the level is the owner's", async () => {
-  const { instructions, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
+  const { protocolText, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
   assert.equal(PROTOCOL_VERSION, "2.41");
-  assert.match(instructions(false), /another level for one of its goals: propose/);
+  assert.match(protocolText(), /another level for one of its goals: propose/);
   const { readFileSync } = await import("node:fs");
   const kit = readFileSync(new URL("../kit/roles/product-owner.md", import.meta.url), "utf8");
   assert.match(kit, /`propose` kind `priority`/);

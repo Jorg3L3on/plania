@@ -37,7 +37,7 @@ import { headFor, resultShape } from "../mcp/evidence.js";
 import { DISMISSED_ANSWER, answer } from "../mcp/questions.js";
 import { webCtx } from "../mcp/tx.js";
 import { setTask } from "../mcp/writes.js";
-import { setGoal } from "../mcp/goals.js";
+import { setGoalLevel } from "../mcp/goal-level.js";
 import { loadSettings, roleOf } from "../runner/limits.js";
 import { agentOfActor, enqueueWake, eventWakesEnabled, serviceAgent } from "../runner/events.js";
 import { OWNER_AUTHOR, actionsFor, postMessage, resolveThread, type MessageAction } from "../runner/threads.js";
@@ -983,7 +983,7 @@ async function actOnMessage(db: Db, id: string, msgId: string, input: DecisionIn
   // information: its message shows as a delivery of the order's ticket, and is accepted or sent back like one.
   if (m.proposal?.kind === "plan" && isLegPlan(m.proposal)) return actOnLegPlan(db, id, m, input);
   if (m.proposal?.kind === "plan" && (m.proposal.needs_approval || ["empezar", "cambiar", "cancelar"].includes(input.action))) return actOnPlan(db, id, m, input);
-  if (m.proposal?.kind === "priority") return actOnPriority(db, id, m, input);
+  if (m.proposal?.kind === "priority") return actOnPriority(db, id, ref.project, m, input);
   const proposal = m.proposal?.kind === "choice" ? { title: m.proposal.title, options: optionsOf(m.proposal), note: null } : m.authorRole === "product-owner" ? parseProposal(m.body) : null;
 
   // PLA-197: Descartar closes the proposal quietly. Nothing is posted as the owner, no ticket is made and no run
@@ -1060,9 +1060,9 @@ async function actOnMessage(db: Db, id: string, msgId: string, input: DecisionIn
 // ADR 0025: a level proposal is answered Sí (option 1) or No (option 2). Sí sets the level as the owner's screen does;
 // No changes nothing. Either way no ticket is made, nothing is posted as the owner and no run wakes: the PO reads
 // action_state on its message, and list_goals shows the level.
-async function actOnPriority(db: Db, id: string, m: typeof threadMessages.$inferSelect, input: DecisionInput): Promise<DecisionDone | DecisionRefusal> {
+async function actOnPriority(db: Db, id: string, project: Project | null, m: typeof threadMessages.$inferSelect, input: DecisionInput): Promise<DecisionDone | DecisionRefusal> {
   const data = m.proposal!;
-  if (input.action !== "elegir" || !data.goal) return refuse("INVALID_ACTION", say(DECISION_WORDS).actionNotHere, 400);
+  if (input.action !== "elegir" || !data.goal || !project) return refuse("INVALID_ACTION", say(DECISION_WORDS).actionNotHere, 400);
   const picked = chosen(optionsOf(data), input.option);
   if (!Array.isArray(picked)) return picked;
   if (picked.length !== 1) return refuse("NOT_COMBINABLE", say(DECISION_WORDS).notCombinable, 400);
@@ -1070,21 +1070,26 @@ async function actOnPriority(db: Db, id: string, m: typeof threadMessages.$infer
   const at = new Date().toISOString();
   const result = { option: picked[0]!.n, label: picked[0]!.label, applied: yes, goal: data.goal.id, level: yes ? data.goal.to : data.goal.from };
   const state = { action: "elegir", at, result };
-  const claimed = await db
-    .update(threadMessages)
-    .set({ actionState: state as unknown as ActionState })
-    .where(and(eq(threadMessages.id, m.id), isNull(threadMessages.actionState)))
-    .returning({ id: threadMessages.id });
-  if (claimed.length === 0) return refuse("ALREADY_ACTED", say(DECISION_WORDS).alreadyActed);
-  if (yes) {
-    try {
-      await setGoal(db, { id: data.goal.id, priority: data.goal.to }, { ...webCtx, tool: "screen.goal_priority" });
-    } catch (e) {
-      await db.update(threadMessages).set({ actionState: null }).where(eq(threadMessages.id, m.id));
-      if (e instanceof ToolError && e.code === "GOAL_NOT_FOUND") return refuse("GOAL_NOT_FOUND", say(DECISION_WORDS).goalGone, 404);
-      throw e;
-    }
+  const goal = data.goal;
+  // One write: the answer and the level land together, so a goal that is gone leaves the proposal open.
+  let done: boolean;
+  try {
+    done = await writeTx(db, project, { ...webCtx, tool: "screen.goal_priority" }, async (tx, emit) => {
+      const claimed = await tx
+        .update(threadMessages)
+        .set({ actionState: state as unknown as ActionState })
+        .where(and(eq(threadMessages.id, m.id), isNull(threadMessages.actionState)))
+        .returning({ id: threadMessages.id });
+      if (claimed.length === 0) return false;
+      if (yes) await setGoalLevel(tx, emit, goal.id, goal.to);
+      else await emit("proposal.declined", null, { message_id: m.id, title: data.title, author: m.authorAgent });
+      return true;
+    });
+  } catch (e) {
+    if (e instanceof ToolError && e.code === "GOAL_NOT_FOUND") return refuse("GOAL_NOT_FOUND", say(DECISION_WORDS).goalGone, 404);
+    throw e;
   }
+  if (!done) return refuse("ALREADY_ACTED", say(DECISION_WORDS).alreadyActed);
   return after(db, id, state as DecisionState);
 }
 
