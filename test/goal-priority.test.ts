@@ -241,4 +241,36 @@ describe("goal priority (database)", () => {
     assert.equal(wrong.status, 400);
     assert.equal(wrong.json.field, "parent_id");
   });
+
+  test("Subir / Bajar skips a closed goal in between, which keeps its place", async () => {
+    // Three groups of siblings: under a company goal, the company goals, a project's goals with no company goal.
+    const parent = await goal({ title: "Saltar", why: "x" });
+    const under = { project: "micasa", why: "x", parent_ids: [parent.id] };
+    const board = async () => (await tool("list_goals")).goals as Json[];
+    const groups: { name: string; body: Json; parent_id: string | null; siblings: () => Promise<Json[]> }[] = [
+      { name: "children", body: under, parent_id: parent.id, siblings: async () => (await board()).find((x) => x.id === parent.id)!.children as Json[] },
+      { name: "company", body: { why: "x" }, parent_id: null, siblings: async () => (await board()).filter((x) => x.project === null) },
+      { name: "loose", body: { project: "micasa", why: "x" }, parent_id: null, siblings: async () => (await board()).filter((x) => x.project === "micasa") },
+    ];
+    for (const { name, body, parent_id, siblings } of groups) {
+      const ids: string[] = [];
+      for (const t of ["1", "2", "3"]) ids.push((await goal({ ...body, title: `${name} ${t}` })).id);
+      const [, two, three] = ids as [string, string, string];
+      const order = async () => (await siblings()).filter((x) => ids.includes(x.id)).map((x) => x.title.slice(-1)).join("");
+      const move = async (id: string, direction: "up" | "down") => {
+        const r = await web("POST", `/api/goals/${id}/move`, { parent_id, direction });
+        assert.equal(r.status, 200, JSON.stringify(r.json));
+        return order();
+      };
+      for (const status of ["dropped", "done"]) {
+        await web("PATCH", `/api/goals/${two}`, { status });
+        assert.equal(await order(), "123", name);
+        assert.equal(await move(three, "up"), "321", `${name}: up past a ${status} goal`);
+        assert.equal(await move(three, "down"), "123", `${name}: down past a ${status} goal`);
+        assert.equal(await move(three, "down"), "123", `${name}: the last one stays last`);
+      }
+      await web("PATCH", `/api/goals/${two}`, { status: "active" });
+      assert.equal(await move(three, "up"), "132", `${name}: with 2 active again, one step`);
+    }
+  });
 });
