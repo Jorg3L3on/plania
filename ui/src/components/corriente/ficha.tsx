@@ -1200,7 +1200,7 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
   // PLA-I117-4 (canvas «La idea en una hoja: una cosa a la vez», Main board): an idea's Resumen is its own page: a slim
   // top bar (the project, what it is, Historial, Docs, Acciones, ✕) over three columns (ficha-mesa.tsx). The rail is the
   // timeline in its left column; on a phone it stays the folded «Paradas» list (PLA-325).
-  // PLA-I117 (Jorge: «all pages»): every page of an idea keeps that frame and its left column; the page itself takes
+  // PLA-I117 (the owner: «all pages»): every page of an idea keeps that frame and its left column; the page itself takes
   // the center and right columns.
   // PLA-I118-1 (PLA-IDEA53): an initiative wears the same frame; its left column is ObraLeft (ficha-obra-hoja.tsx) and
   // its Resumen draws the card in the center and the sheet on the right (ficha-resumen.tsx).

@@ -55,6 +55,8 @@ async function ticket(title: string, branch: string): Promise<string> {
 
 before(async () => {
   git("init", "-q", "-b", "main");
+  // The machine's own ignore list may hold .env files, which these tests commit.
+  git("config", "core.excludesFile", path.join(root, "no-ignore"));
   commitFile("README.md", "base\n");
   for (const [branch, file, body] of [
     ["jl/clean", "src/ok.ts", 'export const url = "postgres://user:password@localhost:5432/app";\nexport const read = process.env.API_KEY;\n'],
@@ -148,6 +150,7 @@ describe("I76-2: the run's hook", () => {
     try {
       const g = (...args: string[]) => execFileSync("git", args, { cwd: work, stdio: "pipe" }).toString();
       g("init", "-q", "-b", "main");
+      g("config", "core.excludesFile", path.join(tmp, "no-ignore"));
       writeFileSync(path.join(work, ".gitignore"), ".env.local\n");
       writeFileSync(path.join(work, "a.ts"), "export const a = 1;\n");
       g("add", "-A");
