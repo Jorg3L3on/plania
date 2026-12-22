@@ -1,5 +1,5 @@
-// PLA-I86-11 (fork PLA-I3-17): every word of the owner's new screen (Te toca, Pedir, Producto's empty place and the header
-// above them), in both languages (lib/i18n.ts). Producto's map brings its own words (PLA-I86-7). The builders in lib/pantalla.ts read these; components never write their own.
+// PLA-I86-11 (fork PLA-I3-17): every word of the owner's new screen (Te toca, Pedir and the header
+// above them), in both languages (lib/i18n.ts). The builders in lib/pantalla.ts read these; components never write their own.
 // No "@/" imports: node tests read this file directly.
 import { defineWords } from "./i18n.js";
 
@@ -8,10 +8,8 @@ export type FixedKindWord = "payments" | "deleting_data" | "sign_in" | "releases
 export const PANTALLA_WORDS = defineWords({
   es: {
     // the nav
-    nav: { teToca: "Te toca", pedir: "Pedir", producto: "Producto", compania: "Compañía" },
+    nav: { teToca: "Te toca", compania: "Proyectos" },
     navAria: "Pantalla",
-    switchLabel: "Pantalla nueva",
-    switchHint: "Te toca, Pedir y Producto arriba. Inicio y Compañía siguen a un clic.",
     // the header: Parar todo
     stop: "Parar todo",
     stopping: "Parando…",
@@ -29,7 +27,6 @@ export const PANTALLA_WORDS = defineWords({
     stopRunNoTask: (who: string, project: string) => `${who} dejó lo que hacía en ${project}.`,
     stopQueued: (who: string, what: string, project: string) => `${who} ya no empezará «${what}» en ${project}.`,
     stopQueuedNoTask: (who: string, project: string) => `${who} ya no empezará en ${project}.`,
-    stopMission: (what: string, project: string) => `El turno de noche de «${what}» en ${project} quedó parado.`,
     stopThinking: (what: string, project: string) => `«Pensarlo mejor» sobre «${what}» en ${project} quedó parado; no te llega nada a medias.`,
     stopFailed: "No se pudo parar todo. Vuelve a intentarlo.",
     someone: "Alguien del equipo",
@@ -50,8 +47,6 @@ export const PANTALLA_WORDS = defineWords({
     minutes: (n: number) => `${n} min`,
     hours: (n: number) => `${n} h`,
     // Pedir
-    pedirTitle: "Pedir",
-    pedirIntro: "Escribe lo que quieres. Pídelo para que el equipo lo haga, o pregúntalo para entender antes.",
     shot: "Añadir captura",
     shotHint: "Toca la captura para poner una marca; cada marca lleva su nota.",
     shotRemove: "Quitar la captura",
@@ -62,24 +57,19 @@ export const PANTALLA_WORDS = defineWords({
     shotQuestion: "La captura viaja con un pedido, no con una pregunta.",
     shotSent: "La captura y sus marcas van con el pedido.",
     shotFailed: "El pedido salió, pero la captura no se pudo subir. Súbela desde Lo pedido.",
-    pinsHead: "Marcas en la captura (de izquierda a derecha y de arriba abajo, en %):",
-    pinLine: (n: number, x: number, y: number, note: string) => `${n}. (${x}%, ${y}%) ${note}`,
-    pinNoNote: "sin nota",
     // Te toca
     teTocaTitle: "Te toca",
     teTocaEmpty: "Nada te espera. Cuando algo necesite tu decisión, aparece aquí.",
     teTocaCount: (n: number) => (n === 1 ? "Una cosa espera tu decisión." : `${n} cosas esperan tu decisión.`),
     kinds: { antes: "Antes de empezar", listo: "Listo para ver", siempre: "Siempre me pregunta" },
-    // Antes de empezar
-    antesLead: "Así sabrás que funciona. Apruébalos uno por uno o dilo con tus palabras.",
-    approve: "Sí, así",
-    approved: "Aprobado",
-    sendBack: "Así no",
+    // PLA-I87-22: a plan for a request
+    planLead: "El equipo propone este plan. Nada empieza hasta que digas «Empezar».",
+    planUnderstood: (s: string) => `Lo entendí: ${s}`,
+    planDoneWhen: (s: string) => `Hecho cuando: ${s}`,
+    planStart: "Empezar",
+    planNo: "Así no",
     sendBackPlaceholder: "Cómo lo dirías tú",
     sendBackSave: "Enviar",
-    sentBack: "Lo cambiaste por tus palabras",
-    retired: "Lo quitaste",
-    moreProposed: (n: number) => (n === 1 ? "Se propuso uno más: aparece cuando decidas estos." : `Se propusieron ${n} más: aparecen cuando decidas estos.`),
     whatHappens: "Qué va a pasar",
     borradores: "Borradores",
     keep: "Quedarme con este",
@@ -90,7 +80,6 @@ export const PANTALLA_WORDS = defineWords({
     askChanges: "Pedir cambios",
     changesPlaceholder: "Qué cambiarías",
     changesSend: "Enviar cambios",
-    noClip: "Todavía no hay video de prueba.",
     seeIt: "Verlo funcionando",
     // Siempre me pregunta
     fixedWhy: {
@@ -106,7 +95,7 @@ export const PANTALLA_WORDS = defineWords({
     // PLA-271: the proof on a delivery card, the same photos and test copy Compañía's card shows
     antes: "Antes",
     despues: "Después",
-    seeBeforeAfter: "Ver antes y después",
+    seePhotos: "Ver las fotos del cambio",
     tryLive: "Pruébala en vivo",
     takingPhotos: "Tomando las fotos…",
     tests: (pass: number, fail: number) => `${pass} ${pass === 1 ? "pasa" : "pasan"} · ${fail} ${fail === 1 ? "falla" : "fallan"}`,
@@ -132,10 +121,9 @@ export const PANTALLA_WORDS = defineWords({
     loading: "Cargando…",
     done: "Hecho",
     failed: "No salió. Vuelve a intentarlo.",
-    toCompania: "Abrir en Compañía",
-    // PLA-I86-11 (mockup pass 1): the three piles' hints, a peek row's tag, the cards' small lines, Producto's place
+    toCompania: "Abrir en Proyectos",
+    // PLA-I86-11 (mockup pass 1): the three piles' hints, a peek row's tag, the cards' small lines
     kindHints: { antes: "lo que decides antes de que empiecen", listo: "terminado: míralo y decide", siempre: "lo que nunca entra solo" },
-    tagBehaviours: (n: number) => (n === 1 ? "un comportamiento" : `${n} comportamientos`),
     tagSketches: (n: number) => (n === 1 ? "un borrador" : `${n} borradores`),
     tagWhatHappens: "qué va a pasar",
     tagPreview: "con vista previa",
@@ -143,6 +131,7 @@ export const PANTALLA_WORDS = defineWords({
     tagPublicar: "publicar",
     tagDeshacer: "se puede deshacer",
     tagPregunta: "una pregunta",
+    tagPlan: (n: number) => (n === 1 ? "plan de un paso" : `plan de ${n} pasos`),
     openCard: (title: string) => `Abrir «${title}»`,
     pileEmpty: "Nada aquí.",
     borrarNoUndo: "No se puede deshacer.",
@@ -152,13 +141,10 @@ export const PANTALLA_WORDS = defineWords({
     sentTitle: "Lo que le llega al equipo",
     forProject: "Para",
     close: "Cerrar",
-    productoTitle: "Producto",
   },
   en: {
-    nav: { teToca: "Your turn", pedir: "Ask", producto: "Product", compania: "Company" },
+    nav: { teToca: "Your turn", compania: "Projects" },
     navAria: "Screen",
-    switchLabel: "New screen",
-    switchHint: "Your turn, Ask and Product on top. Home and Company stay one click away.",
     stop: "Stop everything",
     stopping: "Stopping…",
     stopAsk: "Stop everything?",
@@ -175,7 +161,6 @@ export const PANTALLA_WORDS = defineWords({
     stopRunNoTask: (who: string, project: string) => `${who} left what it was doing in ${project}.`,
     stopQueued: (who: string, what: string, project: string) => `${who} will not start «${what}» in ${project}.`,
     stopQueuedNoTask: (who: string, project: string) => `${who} will not start in ${project}.`,
-    stopMission: (what: string, project: string) => `The night shift on «${what}» in ${project} is stopped.`,
     stopThinking: (what: string, project: string) => `«Think it through» on «${what}» in ${project} is stopped; nothing half-judged reaches you.`,
     stopFailed: "Everything could not be stopped. Try again.",
     someone: "Someone on the team",
@@ -193,8 +178,6 @@ export const PANTALLA_WORDS = defineWords({
     seconds: (n: number) => `${n} s`,
     minutes: (n: number) => `${n} min`,
     hours: (n: number) => `${n} h`,
-    pedirTitle: "Ask",
-    pedirIntro: "Write what you want. Ask for it so the team does it, or ask a question to understand first.",
     shot: "Add screenshot",
     shotHint: "Tap the screenshot to place a pin; each pin carries its note.",
     shotRemove: "Remove the screenshot",
@@ -205,22 +188,17 @@ export const PANTALLA_WORDS = defineWords({
     shotQuestion: "The screenshot travels with a request, not with a question.",
     shotSent: "The screenshot and its pins go with the request.",
     shotFailed: "The request went out, but the screenshot could not be uploaded. Upload it from What you asked.",
-    pinsHead: "Pins on the screenshot (left to right and top to bottom, in %):",
-    pinLine: (n: number, x: number, y: number, note: string) => `${n}. (${x}%, ${y}%) ${note}`,
-    pinNoNote: "no note",
     teTocaTitle: "Your turn",
     teTocaEmpty: "Nothing waits on you. When something needs your decision, it shows here.",
     teTocaCount: (n: number) => (n === 1 ? "One thing waits for your decision." : `${n} things wait for your decision.`),
     kinds: { antes: "Before starting", listo: "Ready to see", siempre: "Always asks me" },
-    antesLead: "This is how you will know it works. Approve them one by one or say it in your own words.",
-    approve: "Yes, like this",
-    approved: "Approved",
-    sendBack: "Not like this",
+    planLead: "The team proposes this plan. Nothing starts until you say «Start».",
+    planUnderstood: (s: string) => `I understood: ${s}`,
+    planDoneWhen: (s: string) => `Done when: ${s}`,
+    planStart: "Start",
+    planNo: "Not like this",
     sendBackPlaceholder: "How you would say it",
     sendBackSave: "Send",
-    sentBack: "You replaced it with your words",
-    retired: "You removed it",
-    moreProposed: (n: number) => (n === 1 ? "One more was proposed: it shows once you decide these." : `${n} more were proposed: they show once you decide these.`),
     whatHappens: "What will happen",
     borradores: "Sketches",
     keep: "Keep this one",
@@ -230,7 +208,6 @@ export const PANTALLA_WORDS = defineWords({
     askChanges: "Ask for changes",
     changesPlaceholder: "What you would change",
     changesSend: "Send changes",
-    noClip: "There is no proof clip yet.",
     seeIt: "See it working",
     fixedWhy: {
       payments: "It touches payments: it always asks you.",
@@ -242,7 +219,7 @@ export const PANTALLA_WORDS = defineWords({
     tagDeliveryReleases: "changes how it is published",
     antes: "Before",
     despues: "After",
-    seeBeforeAfter: "See before and after",
+    seePhotos: "See the pictures of the change",
     tryLive: "Try it live",
     takingPhotos: "Taking the photos…",
     tests: (pass: number, fail: number) => `${pass} ${pass === 1 ? "passes" : "pass"} · ${fail} ${fail === 1 ? "fails" : "fail"}`,
@@ -267,9 +244,8 @@ export const PANTALLA_WORDS = defineWords({
     loading: "Loading…",
     done: "Done",
     failed: "It did not work. Try again.",
-    toCompania: "Open in Company",
+    toCompania: "Open in Projects",
     kindHints: { antes: "what you decide before they start", listo: "finished: look and decide", siempre: "what never lands by itself" },
-    tagBehaviours: (n: number) => (n === 1 ? "one behaviour" : `${n} behaviours`),
     tagSketches: (n: number) => (n === 1 ? "one sketch" : `${n} sketches`),
     tagWhatHappens: "what will happen",
     tagPreview: "with a preview",
@@ -277,6 +253,7 @@ export const PANTALLA_WORDS = defineWords({
     tagPublicar: "release",
     tagDeshacer: "can be undone",
     tagPregunta: "a question",
+    tagPlan: (n: number) => (n === 1 ? "one-step plan" : `${n}-step plan`),
     openCard: (title: string) => `Open «${title}»`,
     pileEmpty: "Nothing here.",
     borrarNoUndo: "It cannot be undone.",
@@ -286,6 +263,5 @@ export const PANTALLA_WORDS = defineWords({
     sentTitle: "What reaches the team",
     forProject: "For",
     close: "Close",
-    productoTitle: "Product",
   },
 });

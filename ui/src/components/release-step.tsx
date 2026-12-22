@@ -30,12 +30,6 @@ export function releaseLine(plan: ReleasePlan, language: Language = getLanguage(
   return `${plan.from.branch} → ${plan.into.branch}: ${parts.join(", ")}`;
 }
 
-/** The plan waits on the owner: from is ahead with merged tickets on it. */
-export const releasePending = (plan: ReleasePlan | null | undefined): plan is ReleasePlan => !!plan && !plan.shipped && (plan.ahead ?? 0) > 0 && plan.tickets.length > 0;
-
-/** PLA-03: tickets wait but there is no compare for these heads; unknown, never "nothing to ship". */
-export const releaseUnknown = (plan: ReleasePlan | null | undefined): plan is ReleasePlan => !!plan && !plan.shipped && plan.ahead === null && plan.tickets.length > 0;
-
 // Why Lanzar is off (ShipBlock): the words live in lib/release-words.ts (PLA-I2-10).
 const shipBlock = (w: ReleaseWords, reason: ShipBlock): string | undefined => (w.shipBlock as Record<ShipBlock, string>)[reason];
 
@@ -212,7 +206,7 @@ export function ReleaseRow({ item }: { item: InboxItem }) {
       ) : plan.mode === "merge" ? (
         <ShipButton item={item} plan={plan} />
       ) : (
-        <CopyCommand command={plan.command} caption={w.youRunIt} />
+        <CopyCommand command={plan.command} caption={plan.command_route === "pr" ? w.youRunItPr(plan.into.branch) : w.youRunIt} />
       )}
     </li>
   );

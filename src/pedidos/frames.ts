@@ -1,7 +1,7 @@
 // PLA-I61-2 (La idea abierta): Artist's frames on an idea. Artist draws a canvas on the machine (by default
 // ~/plania/canvases/<KEY>/), exports one image per frame and calls attach_frames with each file's path and
 // what the frame does and why. Plania copies the bytes into its own store (the request pictures' folder, named by
-// sha256) so the screen can show them; it never reads a path outside the canvases folder. A new call replaces the set.
+// sha256) so the screen can show them; it never reads a path outside the canvases folder. PLA-I119-1: frames are kept per round (roundFor).
 import { realpathSync, readFileSync, statSync } from "node:fs";
 import { defineWords, say } from "../words.js";
 
@@ -12,9 +12,9 @@ export const FRAME_WORDS = defineWords({
 });
 import os from "node:os";
 import path from "node:path";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { ideaFrames, projects, tasks, type IdeaFrame, type ImageMime } from "../db/schema.js";
+import { events, ideaFrames, projects, tasks, type IdeaFrame, type ImageMime } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { findProject, requireTask } from "../mcp/queries.js";
 import { writeTx, type Ctx } from "../mcp/tx.js";
@@ -23,11 +23,24 @@ import { defaultFolders } from "../folders.js";
 
 export const MAX_FRAMES = 40;
 export const FRAMES_ATTACHED = "frames.attached";
+// PLA-I88-5: frames reached Plania on 2026-11-17 (PLA-I61-2): a Design doc written before then was never asked for
+// frames, and attach_frames did not exist, so its idea has none through no fault of Artist's.
+export const FRAMES_SINCE = new Date("2026-11-17T07:20:00Z");
+// The owner's «Traer los marcos»: Artist exports the frames of a canvas it already drew, nothing else.
+export const FRAMES_ASKED = "idea.marcos";
+export const FRAMES_ONLY = "frames only:";
+export const framesOnlyReason = (key: string): string =>
+  `${FRAMES_ONLY} the owner asked for the frames of a design you already made. The canvas is under ${canvasesRoot()}/${key}/ (one tall image or an HTML page). Export one PNG per frame from it and call attach_frames (key ${key}) with each frame's id, name, group, hace and porque. Do not redraw it, do not call deliver_stage, and do not change the stage or the Design doc. If the canvas folder is missing, say so in a note on the idea and stop`;
 
 export const canvasesRoot = (): string => process.env.PLANIA_CANVASES_ROOT || defaultFolders(os.homedir()).canvases;
 
 export type FrameInput = { id: string; name: string; group?: string; hace?: string; porque?: string; path: string };
-export type FrameView = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
+// PLA-I119-1: ronda, the round the frame belongs to (1 for the first delivery).
+export type FrameView = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null; ronda: number };
+// The owner's answer on a stop (src/api/company-pedido.ts RESPUESTA; written here to keep this module free of the API).
+const ANSWER_EVENT = "idea.respuesta";
+// PLA-I119-1: the Diseño answers that ask Artist for another round.
+const NEW_ROUND_VERDICTS = ["cambios", "opcion"];
 
 const bad = (frame: string, hint: string) => new ToolError("FRAME_INVALID", { frame, hint });
 const FRAME_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,15}$/;
@@ -65,7 +78,33 @@ const view = (slug: string, key: string, r: IdeaFrame): FrameView => ({
   url: frameUrl(slug, key, r.id),
   width: r.width,
   height: r.height,
+  ronda: r.ronda,
 });
+
+/** PLA-I119-1: the round this delivery goes to. The latest round is replaced (a re-export, «Traer los marcos») unless
+ *  the owner answered Diseño with changes or an option after it was delivered: then it is a new round and the earlier
+ *  ones stay. */
+export async function roundFor(tx: Pick<Db, "select">, taskId: string): Promise<{ ronda: number; replace: boolean }> {
+  const [last] = await tx.select({ ronda: ideaFrames.ronda, at: ideaFrames.createdAt }).from(ideaFrames).where(eq(ideaFrames.taskId, taskId)).orderBy(desc(ideaFrames.ronda), desc(ideaFrames.createdAt)).limit(1);
+  if (!last) return { ronda: 1, replace: false };
+  const answered = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.taskId, taskId),
+        eq(events.type, ANSWER_EVENT),
+        gt(events.createdAt, last.at),
+        sql`${events.payload}->>'stop' = 'diseno'`,
+        sql`${events.payload}->>'verdict' in (${sql.join(
+          NEW_ROUND_VERDICTS.map((v) => sql`${v}`),
+          sql`, `,
+        )})`,
+      ),
+    )
+    .limit(1);
+  return answered.length ? { ronda: last.ronda + 1, replace: false } : { ronda: last.ronda, replace: true };
+}
 
 export async function attachFrames(db: Db, input: { project: string; key: string; frames: FrameInput[] }, ctx: Ctx) {
   const frames = input.frames ?? [];
@@ -89,7 +128,8 @@ export async function attachFrames(db: Db, input: { project: string; key: string
   return writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
     if (t.kind !== "idea") throw bad("", say(FRAME_WORDS).notIdea(t.key));
-    await tx.delete(ideaFrames).where(eq(ideaFrames.taskId, t.id));
+    const round = await roundFor(tx, t.id);
+    if (round.replace) await tx.delete(ideaFrames).where(and(eq(ideaFrames.taskId, t.id), eq(ideaFrames.ronda, round.ronda)));
     const rows = await tx
       .insert(ideaFrames)
       .values(
@@ -102,6 +142,7 @@ export async function attachFrames(db: Db, input: { project: string; key: string
           hace: x.f.hace?.trim() || null,
           porque: x.f.porque?.trim() || null,
           position: i,
+          ronda: round.ronda,
           file: x.file,
           mime: x.mime,
           bytes: x.bytes,
@@ -111,15 +152,22 @@ export async function attachFrames(db: Db, input: { project: string; key: string
         })),
       )
       .returning();
-    await emit(FRAMES_ATTACHED, { id: t.id, key: t.key }, { count: rows.length });
+    await emit(FRAMES_ATTACHED, { id: t.id, key: t.key }, { count: rows.length, ronda: round.ronda });
     rows.sort((a, b) => a.position - b.position);
-    return { key: t.key, frames: rows.map((r) => view(p.slug, t.key, r)) };
+    return { key: t.key, ronda: round.ronda, frames: rows.map((r) => view(p.slug, t.key, r)) };
   });
 }
 
-export async function listFrames(db: Db, slug: string, taskId: string, key: string): Promise<FrameView[]> {
-  const rows = await db.select().from(ideaFrames).where(eq(ideaFrames.taskId, taskId)).orderBy(asc(ideaFrames.position));
+/** Every round's frames, round by round, each in its order. */
+export async function listAllFrames(db: Db, slug: string, taskId: string, key: string): Promise<FrameView[]> {
+  const rows = await db.select().from(ideaFrames).where(eq(ideaFrames.taskId, taskId)).orderBy(asc(ideaFrames.ronda), asc(ideaFrames.position));
   return rows.map((r) => view(slug, key, r));
+}
+/** The latest round's frames: what Artist delivered last (PLA-I119-1: the earlier rounds are in listAllFrames). */
+export async function listFrames(db: Db, slug: string, taskId: string, key: string): Promise<FrameView[]> {
+  const all = await listAllFrames(db, slug, taskId, key);
+  const last = all.reduce((m, f) => Math.max(m, f.ronda), 0);
+  return all.filter((f) => f.ronda === last);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

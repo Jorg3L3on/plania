@@ -51,41 +51,35 @@ test("the sky's loops hold still off screen or in a hidden tab, and reduced moti
   assert.match(reduce, /\.city\[data-enciende\] \.city-bld, \.city\[data-enciende\] \.city-tower > \*, \.city-win\[data-switch\] \{ animation: none !important; \}/);
 });
 
-test("the Bandeja badge: the count rolls, the badge comes and goes once, and its count is still in the markup", () => {
+// PLA-373: the old nav and its animated Bandeja badge are gone (Bandeja's count sits in the «…» menu); the header's one
+// count is Te toca's.
+test("the Te toca count: it rolls, and nothing loops on a page open all day", () => {
   const nav = read("components/main-nav.tsx");
-  const badge = nav.slice(nav.indexOf("const Badge"), nav.indexOf("export const Logo"));
-  assert.match(badge, /<AnimatePresence initial=\{false\}>/);
+  const badge = nav.slice(nav.indexOf("const ScreenBadge"), nav.indexOf("export const ScreenHeaderNav"));
   assert.match(badge, /<Cifra value=\{n\} \/>/);
   assert.doesNotMatch(badge, /repeat|animate-ping|infinite/, "no loop on a page open all day");
 });
 
-test("Hoy: an arriving decision folds in, keyed by the decision and never by its position", () => {
-  const hoy = read("components/home/hoy.tsx");
-  const lista = hoy.slice(hoy.indexOf("waiting.slice(0, 6).map"), hoy.indexOf("</AnimatePresence>", hoy.indexOf("waiting.slice(0, 6).map")));
-  assert.match(lista, /key=\{`\$\{i\.project\}-\$\{i\.kind\}-\$\{i\.key \?\? i\.title\}`\}/);
-  assert.doesNotMatch(lista, /\$\{n\}/);
-  assert.match(hoy, /<AnimatePresence initial=\{false\}>\s*\{waiting\.slice/);
-});
-
 test("a tile's signals crossfade or fold when they change, and not on first paint", () => {
   const parts = read("components/home/parts.tsx");
-  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("export function FechaCielo"));
+  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("function fmtKb"));
   assert.match(cambia, /<AnimatePresence initial=\{false\} mode="popLayout">/);
-  // PLA-I77-1: Inicio's sky has no headline any more; only the date stays.
+  // PLA-I77-1: Inicio's sky has no headline any more.
   assert.doesNotMatch(parts, /headline[.=}]/);
   // Signals are keyed by their kind, so «2 decisiones» → «3 decisiones» is the same line changing its words.
   assert.match(parts, /<motion\.span key=\{s\.kind\}/);
-  assert.match(parts, /className="grid text-sm leading-snug empty:hidden"/);
+  assert.match(parts, /<AnimatePresence initial=\{false\}>\s*\{signals\.map/);
 });
 
-test("PLA-I77: Inicio's sky shows the date and opens its legend from an «i», shared with the Oficina", () => {
+test("PLA-I77: Inicio's city keeps its legend in view (board Inicio); the Oficina keeps the «i»", () => {
   const ciudad = read("components/home/ciudad.tsx");
   const inicio = ciudad.slice(ciudad.indexOf("export function Ciudad("), ciudad.indexOf("export function CiudadOficina("));
-  assert.match(inicio, /<FechaCielo nowMs=\{nowMs\} \/>/);
-  assert.match(inicio, /<LegendButton id="city-legend-inicio" \/>/);
-  assert.doesNotMatch(inicio, /<Legend \/>/);
+  assert.match(inicio, /<LeyendaNoche \/>/);
+  assert.doesNotMatch(inicio, /<LegendButton/);
   assert.doesNotMatch(inicio, /headline[.=}]/);
-  const button = ciudad.slice(ciudad.indexOf("function LegendButton("), ciudad.indexOf("export function Ciudad("));
+  const oficina = ciudad.slice(ciudad.indexOf("export function CiudadOficina("));
+  assert.match(oficina, /<LegendButton id="city-legend" \/>/);
+  const button = ciudad.slice(ciudad.indexOf("function LegendButton("), ciudad.indexOf("const FLOOR_TONE"));
   assert.match(button, /aria-expanded=\{open\}/);
   assert.match(button, /aria-label=\{w\.legendButton\}/);
   assert.match(button, /e\.key !== "Escape"/);

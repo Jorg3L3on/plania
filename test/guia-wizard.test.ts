@@ -85,11 +85,14 @@ test("card: the wizard's three steps, the next one, and the team's turn after th
     const w = primeraEntregaWords(lang).tarjeta;
     assert.ok(w.paso(2, 3).includes("2"));
   }
-  // The welcome lists the wizard's three steps, a tick for each done, and only the current one's sentence.
+  // The welcome lists the wizard's three steps (board InicioPrimera): a tick for each done, the current one marked, and
+  // under each step not done its own way forward; Empezar only on the current one.
   const card = readFileSync(new URL("../ui/src/components/home/guia-primera-entrega.tsx", import.meta.url), "utf8");
   assert.match(card, /PASOS_ASISTENTE\.map\(\(id, i\) =>/);
-  assert.match(card, /const ahora = t\.n === i \+ 1;/);
-  assert.match(card, /\{ahora \? <p className="text-sm text-pretty text-muted-foreground">\{paso\.texto\}<\/p> : null\}/);
+  assert.match(card, /aria-current=\{t\.n === i \+ 1 \? "step" : undefined\}/);
+  assert.match(card, /data-estado=\{hecho \? "hecho" : t\.n === i \+ 1 \? "ahora" : "luego"\}/);
+  assert.match(card, /\{hecho \? <Ico name="check" size=\{14\} \/> : i \+ 1\}/);
+  assert.match(card, /\{ahora \? \(\s*<div className="in-paso-botones">/);
 });
 
 test("wizard: the pattern's rules hold in the component", () => {
@@ -223,8 +226,8 @@ test("wizard step 1: «Requisitos del entorno», its body, and Revisar that turn
   const tablero = src.slice(src.indexOf("function Tablero"), src.indexOf("/** Step 2"));
   assert.match(tablero, /\{MACHINE_ITEMS_BY_NEED\.map\(\(id, n\) =>/);
   assert.deepEqual([...MACHINE_ITEMS_BY_NEED].sort(), [...MACHINE_ITEMS].sort());
-  assert.deepEqual(MACHINE_ITEMS_BY_NEED.slice(-2), ["gh", "chrome"]);
-  assert.ok(MACHINE_ITEMS_BY_NEED.slice(0, -2).every((id) => REQUIRED[id]));
+  assert.deepEqual(MACHINE_ITEMS_BY_NEED.slice(-3), ["gh", "isolation", "chrome"]);
+  assert.ok(MACHINE_ITEMS_BY_NEED.slice(0, -3).every((id) => REQUIRED[id]));
   assert.match(tablero, /delay: item && !reducido \? n \* 0\.045 : 0/);
   assert.match(tablero, /font-display text-base font-black tabular-nums/);
   assert.match(tablero, /!REQUIRED\[id\] \? w\.opcionalMarca : null/);
@@ -308,4 +311,21 @@ test("wizard polish: a passed step with something missing stays orange; options 
   // Before any choice every option is full strength; only after one do the others step back to muted.
   assert.match(src, /a\.codigo === o\.key \? "border-foreground\/70[^"]*" : a\.codigo \? "text-muted-foreground/);
   assert.match(src, /\[&>\[data-slot=dialog-close\]\]:top-\[1\.125rem\]/);
+});
+
+test("PLA-I88-3: step 3 asks for the goal when the project has none; «Enviar tarea» waits for it and saves it first", async () => {
+  const { puedeEnviar } = await import("../ui/src/lib/primera-entrega.js");
+  assert.equal(puedeEnviar({ sin_meta: true }, "Un documento", ""), false, "no goal typed: the send waits");
+  assert.equal(puedeEnviar({ sin_meta: true }, "Un documento", "Lanzar la beta"), true);
+  assert.equal(puedeEnviar({ sin_meta: false }, "Un documento", ""), true, "a project with a goal is not asked");
+  assert.equal(puedeEnviar({}, "Un documento", ""), true, "an older server: as before");
+  assert.equal(puedeEnviar({ sin_meta: true }, " ", "Meta"), false);
+  const w = primeraEntregaWords("es").asistente;
+  assert.equal(w.metaTitulo, "La meta del proyecto");
+  const src = readFileSync(new URL("../ui/src/components/home/guia-wizard.tsx", import.meta.url), "utf8");
+  const paso = src.slice(src.indexOf("function PasoIniciar"), src.indexOf("export function GuiaWizard"));
+  assert.match(paso, /\{r\.sin_meta && \(\s*<div className="grid gap-1\.5" data-pide-meta>/);
+  assert.match(src, /disabled: busy \|\| !puedeEnviar\(r, pedido, meta\), control: "guia-pedir"/);
+  // Saved through the Panel's route, before the task goes out.
+  assert.match(src, /if \(r\.sin_meta\) await api\.createGoal\(\{ project: slug, title: meta\.trim\(\)[^\n]*\n[\s\S]*?return api\.askProject\(slug/);
 });

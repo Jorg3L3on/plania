@@ -380,3 +380,51 @@ describe("GET /api/machine", () => {
     assert.ok(body.findings.every((f: Json) => typeof f.detail === "string" && typeof f.fix_hint === "string"));
   });
 });
+
+// PLA-335: the owner takes any row off the machine list, whoever declared it. Bookkeeping only.
+describe("POST /api/machine/footprints/:id/release", () => {
+  const held = async (locator: string, project: string | null) =>
+    (
+      await raw.query(
+        `insert into footprints (machine, kind, locator, project_id, source, state, purpose, teardown, holder, declared_at, details)
+         values ('test-mac', 'worktree', $1, (select id from projects where slug = $2), 'both', 'stale', 'p', 't', '{"agent":"claude","session_id":"long-gone"}', now(), '{"repo":"not-scanned"}')
+         returning id`,
+        [locator, project],
+      )
+    ).rows[0].id as string;
+
+  test("the owner releases a row another session declared: released, event reason owner; a second call says already released", async () => {
+    const id = await held("/w/pla-335-held", "micasa");
+    const res = await req("POST", `/api/machine/footprints/${id}/release`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { id, released: true });
+    const row = (await raw.query("select state, released_at from footprints where id = $1", [id])).rows[0];
+    assert.deepEqual([row.state, row.released_at !== null], ["released", true]);
+    const ev = (await raw.query("select payload from events where type = 'footprint.released' and payload->>'footprint_id' = $1", [id])).rows;
+    assert.equal(ev.length, 1);
+    assert.equal(ev[0].payload.reason, "owner");
+    const again = await req("POST", `/api/machine/footprints/${id}/release`);
+    assert.deepEqual(await again.json(), { id, released: false, reason: "already_released" });
+  });
+
+  test("a row with no project is released too (no event: the log is per project)", async () => {
+    const id = await held("/w/pla-335-nobody", null);
+    assert.deepEqual(await (await req("POST", `/api/machine/footprints/${id}/release`)).json(), { id, released: true });
+    assert.equal((await raw.query("select state from footprints where id = $1", [id])).rows[0].state, "released");
+  });
+
+  test("no cookie, or a Bearer token, is refused and the row stays", async () => {
+    const id = await held("/w/pla-335-refused", "micasa");
+    assert.equal((await req("POST", `/api/machine/footprints/${id}/release`, { cookie: null })).status, 401);
+    const bot = await req("POST", `/api/machine/footprints/${id}/release`, { headers: { Authorization: "Bearer x" } });
+    assert.equal(bot.status, 403);
+    assert.equal((await bot.json()).error, "HUMAN_ONLY");
+    assert.equal((await raw.query("select released_at from footprints where id = $1", [id])).rows[0].released_at, null);
+  });
+
+  test("an unknown id says not found; a malformed one is refused", async () => {
+    const unknown = "00000000-0000-4000-8000-000000000335";
+    assert.deepEqual(await (await req("POST", `/api/machine/footprints/${unknown}/release`)).json(), { id: unknown, released: false, reason: "not_found" });
+    assert.equal((await req("POST", "/api/machine/footprints/nope/release")).status, 400);
+  });
+});

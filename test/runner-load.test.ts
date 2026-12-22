@@ -6,6 +6,8 @@
 // memory of live runs is dropped) and another stops renewing its leases (its live runs are reaped as worker lost).
 // checkRunnerInvariants runs every 100 ms and must never find anything. At the end every non-duplicate run ended
 // exactly once, and the admission and write-lock timings are printed for the ticket's evidence.
+// PLA-I98-10: every random choice (a fake run's length and exit, the admitters' and note writers' pauses) comes from
+// PLANIA_LOAD_SEED (else the clock), printed at start and again on a failure: PLANIA_LOAD_SEED=<n> replays the schedule.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -15,15 +17,25 @@ import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
 import type pg from "pg";
 import { resetTestDb, useTestEnv } from "./helpers.js";
+import { admitPause, nextChild, notePause, seedFor, streamOf } from "./seeded-random.js";
 
 const ON = process.env.PLANIA_LOAD === "1";
+// PLA-I98-10: one seed for the whole run; the fake children draw in spawn order from a stream of their own.
+const SEED = ON ? seedFor("PLANIA_LOAD_SEED") : 0;
+const children = streamOf(SEED, "children");
 useTestEnv();
 process.env.PLANIA_EVENT_WAKES = "1";
+// PLA-I60-8: one remote-mode worker (over the HTTP routes) hosts REMOTE_PROJECTS of the projects.
+process.env.PLANIA_REMOTE_MCP_URL = "https://plania.lan.example:8443/mcp";
+process.env.PLANIA_RUNNER_TOKEN = "t";
+process.env.PLANIA_PROMPTS_PROJECT = "load00";
+process.env.CLAUDE_CODE_BIN = "/fake/claude";
 const SCALE = Number(process.env.PLANIA_LOAD_SCALE ?? 1);
 const PROJECTS = Math.max(2, Math.round(40 * SCALE));
 const AGENTS = 6;
 const RUNS = Math.round(1200 * SCALE);
 const DUPES = Math.round(300 * SCALE);
+const REMOTE_PROJECTS = Math.max(1, Math.round(8 * SCALE));
 
 const { makeDb } = await import("../src/db/client.js");
 const runner = await import("../src/runner/runner.js");
@@ -32,22 +44,27 @@ const { checkRunnerInvariants } = await import("../src/runner/invariants.js");
 const { writeLockStats, resetWriteLockStats } = await import("../src/mcp/tx.js");
 const { agents } = await import("../src/db/schema.js");
 const { inArray } = await import("drizzle-orm");
+const { app } = await import("../src/app.js");
+const remote = await import("../src/runner/remote.js");
+const { RemoteWorker } = await import("../src/runner/remote-worker.js");
 
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-load-"));
+// The remote worker's finishes keep a copy of each stream in the run log folder: here, under the scratch folder.
+process.env.HOME = scratch;
 
 class FakeChild extends EventEmitter {
   stdout = new PassThrough();
   stderr = new PassThrough();
   constructor(readonly pid: number) {
     super();
-    const ms = 50 + Math.floor(Math.random() * 350);
+    const { ms, code } = nextChild(children);
     setTimeout(() => {
       const result = { type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "s", result: "OK", modelUsage: { "claude-opus-5-5": { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } };
       this.stdout.write(`${JSON.stringify(result)}\n`);
       this.stdout.end();
-      setImmediate(() => this.emit("exit", Math.random() < 0.05 ? 1 : 0, null));
+      setImmediate(() => this.emit("exit", code, null));
     }, ms);
   }
 }
@@ -99,6 +116,15 @@ after(async () => {
 });
 
 test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: every rule holds", { skip: !ON, timeout: 600_000 }, async () => {
+  try {
+    await loadRun();
+  } catch (error) {
+    console.error(`[runner-load] failed with PLANIA_LOAD_SEED=${SEED}: replay with PLANIA_LOAD=1 PLANIA_LOAD_SEED=${SEED}`);
+    throw error;
+  }
+});
+
+async function loadRun(): Promise<void> {
   const all = await db.select().from(agents).where(inArray(agents.role, ["taller"]));
   const projectRows = (await raw.query(`select id, slug from projects where slug like 'load%'`)).rows as { id: string; slug: string }[];
   const byId = new Map(projectRows.map((p) => [p.id, p.slug]));
@@ -132,12 +158,56 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
       await new Promise((r) => setTimeout(r, 100));
     }
   })();
+  // PLA-I60-8 (T8): a worker on "another machine": no database, only the routes, with its own token.
+  const hosted = projectRows.filter((p) => Number(p.slug.slice(4)) < REMOTE_PROJECTS).map((p) => p.slug);
+  const { token } = await remote.issueWorkerToken(db, { id: "r1:remote", machine: "r1.example", projects: hosted, capacity: 40 });
+  const remoteRoot = path.join(scratch, "remote");
+  const remoteWorker = new RemoteWorker({
+    server: "http://plania.test",
+    token,
+    id: "r1:remote",
+    capacity: 40,
+    repos: Object.fromEntries(hosted.map((s) => [s, path.join(scratch, "repos", s)])),
+    root: remoteRoot,
+    home: scratch,
+    logDir: path.join(scratch, "remote-logs"),
+    tmpDir: path.join(scratch, "remote-tmp"),
+    env: { PATH: "/usr/bin:/bin", HOME: scratch },
+    fetch: (async (url: string, init: { method: string; headers: Record<string, string>; body: string }) => {
+      const res = await app.request(new URL(url).pathname, init);
+      return { status: res.status, json: () => res.json() };
+    }) as never,
+    git: async (args: string[], cwd: string) => {
+      if (args[0] === "worktree" && args[1] === "add") mkdirSync(args.find((a) => a.startsWith(remoteRoot)) ?? cwd, { recursive: true });
+      if (args[0] === "rev-parse" && args.includes("--abbrev-ref")) return { code: 0, stdout: "plania/x\n", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    spawn: () => new FakeChild(++pid),
+    kill: () => undefined,
+    command: () => "/fake/claude",
+    machine: async () => ({ freeMb: 99_999, freeDiskGb: 999 }),
+    // PLANIA_LOAD_DEBUG=1 prints what the remote worker logs (refused admits, finish retries).
+    log: (line: string) => (process.env.PLANIA_LOAD_DEBUG ? console.error(`[r1] ${line}`) : undefined),
+  });
+  const remoteLoop = (async () => {
+    let beat = 0;
+    while (!stop) {
+      await remoteWorker.admitOnce().catch((e: unknown) => violations.push(`remote admit: ${String(e)}`));
+      if (Date.now() - beat > 500) {
+        beat = Date.now();
+        await remoteWorker.heartbeat().catch((e: unknown) => violations.push(`remote heartbeat: ${String(e)}`));
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    await remoteWorker.waitForAll();
+  })();
   const workers = ["w1:main", "w2:main", "w3:main", "w4:main"];
   const lost = "w4:main";
   let w4Alive = true;
   const remaining = async () => Number((await raw.query(`select count(*) from agent_runs where status in ('queued', 'starting', 'running')`)).rows[0].count);
   const loops = workers.map(async (w) => {
     const deps = depsFor(w);
+    const pause = admitPause(SEED, w);
     while (!stop) {
       if (w === lost && !w4Alive) break;
       const r = await runner.admit(db, new Date(), deps as never).catch((e: unknown) => {
@@ -146,7 +216,7 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
       });
       if (r?.txMs != null) admitMs.push(r.txMs);
       if (r?.waitMs != null) waitMs.push(r.waitMs);
-      await new Promise((r) => setTimeout(r, 20 + Math.floor(Math.random() * 20)));
+      await new Promise((r) => setTimeout(r, pause()));
     }
   });
   // MCP traffic: 50 agents each writing a note every ~250 ms (about 20 times what hundreds of real agents send), so
@@ -154,11 +224,12 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
   const { writeTx } = await import("../src/mcp/tx.js");
   const notes = Array.from({ length: 50 }, async (_, i) => {
     const p = projectRows[i % projectRows.length]!;
+    const pause = notePause(SEED, i);
     while (!stop) {
       await writeTx(db, p, { actor: { agent: `load-${i}`, session_id: `load-${i}` }, tool: "load.note" }, async (_tx, emit) => {
         await emit("note", null, { text: `nota ${i}` });
       }).catch((e: unknown) => violations.push(`write ${i}: ${String(e)}`));
-      await new Promise((r) => setTimeout(r, 200 + Math.floor(Math.random() * 100)));
+      await new Promise((r) => setTimeout(r, pause()));
     }
   });
   // Chaos: a restart (live memory dropped; the fake children still finish), then a worker that stops renewing.
@@ -168,11 +239,18 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
     void raw.query(`update agent_runs set lease_until = now() - interval '5 minutes' where worker_id = $1 and status = 'running'`, [lost]);
   }, 3000);
   const deadline = Date.now() + 540_000;
-  while ((await remaining()) > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
+  let shown = Date.now();
+  while ((await remaining()) > 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (process.env.PLANIA_LOAD_DEBUG && Date.now() - shown > 15_000) {
+      shown = Date.now();
+      console.error(`[load] ${JSON.stringify((await raw.query(`select status, coalesce(worker_id, '-') as w, coalesce(held_code, '-') as h, count(*)::int as n from agent_runs where status in ('queued','starting','running') group by 1, 2, 3`)).rows)} remote live ${remoteWorker.live.size} pending ${remoteWorker.pending.size} admissions ${admitMs.length} violations ${violations.length} ${violations.slice(0, 2).join(" | ").slice(0, 600)}`);
+    }
+  }
   await runner.waitForAllRuns();
   await new Promise((r) => setTimeout(r, 500));
   stop = true;
-  await Promise.all([...loops, checker, ...notes]);
+  await Promise.all([...loops, checker, ...notes, remoteLoop]);
 
   assert.deepEqual(violations, []);
   assert.equal(await remaining(), 0, "every run ended");
@@ -189,6 +267,10 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
   const waits = [...waitMs].sort((a, b) => a - b);
   const wait95 = Math.round(waits[Math.floor(waits.length * 0.95)] ?? 0);
   const lock = writeLockStats();
+  // The remote worker ran only runs of the projects it hosts, and ran some.
+  const byRemote = (await raw.query(`select p.slug from agent_runs r join projects p on p.id = r.project_id where r.worker_id = 'r1:remote'`)).rows.map((r) => r.slug as string);
+  assert.ok(byRemote.length > 0, "the remote worker ran runs");
+  assert.ok(byRemote.every((s) => hosted.includes(s)), "only its own projects");
   const lostRuns = ended.filter((r) => r.status === "fail").length;
-  console.log(JSON.stringify({ runs_total: ended.length, coalesced, admission_p50_ms: p50, admission_p95_ms: p95, admit_lock_wait_p95_ms: wait95, admissions: admitMs.length, writelock: lock, failed_or_lost: lostRuns, violations: violations.length }));
-});
+  console.log(JSON.stringify({ seed: SEED, remote_runs: byRemote.length, runs_total: ended.length, coalesced, admission_p50_ms: p50, admission_p95_ms: p95, admit_lock_wait_p95_ms: wait95, admissions: admitMs.length, writelock: lock, failed_or_lost: lostRuns, violations: violations.length }));
+}

@@ -55,6 +55,35 @@ test("PLA-74 #2: the stream read carries open ideas and open tickets, the counts
   assert.ok(text.length * 20 < fullText.length, `slim ${text.length} B vs full ${fullText.length} B`);
 });
 
+test("PLA-I120-1: the stream read says which stages a thing skipped, what has a date and what landed lately", async () => {
+  const id = async (sql: string, v: unknown[]) => (await raw.query(sql, v)).rows[0].id as string;
+  const mic = await id(`select id from projects where slug = 'micasa'`, []);
+  const add = (key: string, kind: string, status: string, x: Json = {}) =>
+    id(`insert into tasks (project_id, key, title, kind, status, stage, route, promoted_to, due_on, resolved_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [mic, key, `T ${key}`, kind, status, x.stage ?? null, x.route ?? null, x.promoted_to ?? null, x.due_on ?? null, x.resolved_at ?? null]);
+  const doc = (task: string, title: string) => raw.query(`insert into docs (project_id, task_id, title, markdown, actor) values ($1, $2, $3, 'x', '{"agent":"t"}')`, [mic, task, title]);
+  // An idea in planning with a design and no research; another with nothing at all (docs are read per idea).
+  await doc(await add("MIC-IDEA71", "idea", "Open", { stage: "planning" }), "Design");
+  await add("MIC-IDEA72", "idea", "Open", { stage: "planning" });
+  // The idea behind open work travels under the work's key; the one behind closed work does not travel.
+  await add("MIC-I71", "initiative", "Active", { due_on: "2026-11-01" });
+  await add("MIC-I72", "initiative", "Done");
+  const from = await add("MIC-IDEA73", "idea", "Done", { stage: "ready", promoted_to: "MIC-I71" });
+  for (const t of ["Research", "Design", "Plan"]) await doc(from, t);
+  await add("MIC-IDEA74", "idea", "Done", { stage: "ready", promoted_to: "MIC-I72" });
+  const now = new Date("2026-11-18T12:00:00Z");
+  await add("MIC-71", "ticket", "Done", { resolved_at: "2026-11-18T09:00:00Z", due_on: "2026-11-02" });
+  await add("MIC-72", "ticket", "Done", { resolved_at: "2026-11-15T09:00:00Z" });
+  const { streamRead } = await import("../src/api/stream-read.js");
+  const out = (await streamRead(makeDb().db, now)).find((p) => p.slug === "micasa")!;
+  const path = (idea: string) => out.paths.find((x) => x.idea === idea);
+  assert.deepEqual(path("MIC-IDEA71"), { key: "MIC-IDEA71", idea: "MIC-IDEA71", skip: ["research"] });
+  assert.deepEqual(path("MIC-IDEA72")?.skip, ["research", "design"]);
+  assert.deepEqual(path("MIC-IDEA73"), { key: "MIC-I71", idea: "MIC-IDEA73", skip: [] });
+  assert.equal(path("MIC-IDEA74"), undefined);
+  assert.deepEqual(out.due.filter((d) => /7\d$/.test(d.key)), [{ key: "MIC-I71", due_on: "2026-11-01" }], "closed work is never overdue");
+  assert.deepEqual(out.landed.filter((t) => /^MIC-7\d$/.test(t.key)), [{ key: "MIC-71", title: "T MIC-71", at: "2026-11-18T09:00:00.000Z" }]);
+});
+
 test("PLA-74 #1: /api/company says where its time went; the read is the same with or without the profile", async () => {
   const res = await app.request("/api/company", { headers: cookie() });
   assert.equal(res.status, 200);

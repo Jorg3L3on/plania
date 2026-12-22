@@ -180,6 +180,9 @@ export type ReleasePlan = {
   before: { blocker_id: string; key: string; text: string }[];
   open_checks: number;
   command: string;
+  // PLA-I89-3: pr once `into` takes pull requests only and the owner cannot skip that rule (the command is then a PR).
+  command_route?: "push" | "pr";
+  into_rule?: { requires_pr: true; owner_bypass: "always" | "pull_requests_only" | "never" | "exempt" | "unknown"; rulesets: string[] } | null;
   // 2.13: command mode shows the command; merge mode ships from the screen (Lanzar).
   mode: "command" | "merge";
   merged: { sha: string; pr_url: string; at: string } | null;
@@ -209,19 +212,6 @@ export type ShipResult = {
   // PLA-I82-29: the project releases by branch (nothing deploys).
   by_branch?: boolean;
 };
-
-// 2.11 Orden (GET /api/projects/:slug/audit): the last audit run, with what each finding offers.
-export type OrdenFinding = {
-  code: string;
-  key: string | null;
-  detail: string;
-  fix_hint: string;
-  id?: string;
-  command?: string;
-  can_fix: "retire_decision" | "copy" | "mark_deployed" | "open";
-  owner: "owner" | "agents";
-};
-export type Orden = { project: string; at: string | null; count: number; findings: OrdenFinding[] };
 
 // Everything waiting on the owner (GET /api/inbox).
 export type InboxGroup = "decisiones" | "pasos" | "limpieza";
@@ -262,19 +252,7 @@ export type DelegatedReview = {
 };
 
 // count and by_project: decisiones + pasos; chores: limpieza (2.10).
-export type Inbox = { items: InboxItem[]; count: number; by_project: Record<string, number>; groups: Record<InboxGroup, number>; chores: number; delegated: DelegatedReview[] };
-
-// 2.12 Hoy: get_digest as the screen reads it (GET /api/digest). Only the fields the strip shows.
-export type DigestHighlights = { done: string[]; to_review: string[]; blocked: string[]; needs_owner: string[]; prs_opened: number[]; prs_merged: number[]; claims: string[] };
-export type Digest = {
-  cursor: number;
-  since: number;
-  since_from: "since" | "memory" | "default";
-  truncated: boolean;
-  needs_owner: { project: string; kind: InboxItem["kind"]; group: InboxGroup; key: string | null; title: string | null; why: string; wait_s: number }[];
-  projects: { slug: string; title: string; line: string; changes_total: number; highlights: DigestHighlights }[];
-  unchanged_projects: string[];
-};
+export type Inbox = { items: InboxItem[]; count: number; by_project: Record<string, number>; groups: Record<InboxGroup, number>; chores: number; delegated: DelegatedReview[]; /** PLA-356: Claude has no session on the machine (absent on an older server). */ signed_out?: { since: string } | null };
 
 // Agent tokens (GET /api/tokens). The secret is only ever in the create response.
 export type AgentToken = {
@@ -292,7 +270,11 @@ export type AgentToken = {
 
 /** PLA-74: what the stream (/ceo) reads: open ideas and open tickets, and the ticket counts. */
 export type StreamTask = Pick<TaskRow, "key" | "kind" | "title" | "status" | "stage" | "promoted_to">;
-export type StreamSummary = { slug: string; quiet_home?: true; title?: string; prefix?: string; done?: number; revision?: number; tasks: StreamTask[] };
+export type StreamSummary = { slug: string; quiet_home?: true; title?: string; prefix?: string; done?: number; revision?: number; tasks: StreamTask[]; paths?: StreamPath[]; due?: { key: string; due_on: string }[]; landed?: StreamLanded[] };
+/** PLA-I120-1: the idea behind a thing (its own key while it is one) and the idea stages it did not go through. */
+export type StreamPath = { key: string; idea: string; skip: string[] };
+/** PLA-I120-1: a step that landed in the last day or so; the screen keeps the ones of his day. */
+export type StreamLanded = { key: string; title: string; at: string };
 
 export type TaskRow = {
   key: string;
@@ -347,6 +329,8 @@ export type Check = {
   done_by: Actor | null;
   evidence_id: string | null;
   waived: { at: string; by: Actor | null; reason: string | null; approval_id: string | null } | null;
+  /** PLA-I105-3: a visual item delivered without photos; the delivery's photos close it. */
+  waiting_photos?: boolean;
 };
 export type Result = {
   id: string;
@@ -381,6 +365,8 @@ export type WhyLink = {
 
 // The get_task shape.
 export type TaskDetail = Omit<TaskRow, "claimed_by" | "lease_until"> & {
+  /** PLA-I111-5: the app's parts the step reaches, from the map (PLA-I111-4); absent until the server sends it. */
+  alcance?: import("./lo-que-alcanza.js").Alcance | null;
   /** Set by a status change: strings, or FOOTPRINT_LIVE for something still running on the machine. */
   warnings?: (string | { code: string; kind?: string; locator?: string; teardown?: string })[];
   aliases: string[];
@@ -410,6 +396,12 @@ export type TaskDetail = Omit<TaskRow, "claimed_by" | "lease_until"> & {
   workspace: Workspace | null;
   log: LogEntry[];
   log_total: number;
+  /** The roster seat that owns it (informational: it does not take the lease). */
+  owner_agent?: { slug: string; name: string; role: string; title?: string; status?: string } | null;
+  /** PLA-I107-1: the screen's read only. Its seat ended runs holding it without moving it, past the loop's limit. */
+  stalled?: { agent: { slug: string; name: string; role: string | null }; turns: number; since: string | null; said: string | null } | null;
+  // PLA-I108-6: why the automatic accept stopped on this step, each time it did, newest first.
+  accept_holds?: { at: string; reason: string; waits: boolean }[];
 };
 
 export type ProjectDetail = { slug: string; title: string; version: number; resume: Resume; tasks: TaskRow[]; decisions: Decision[] };
@@ -417,11 +409,8 @@ export type ProjectDetail = { slug: string; title: string; version: number; resu
 export type LiveEvent = { type: "task" | "project" | "decision" | "footprint"; project: string; key?: string };
 
 // Same sets the server validates against (src/db/schema.ts).
-export const TICKET_STATUSES = ["Backlog", "Ready", "In progress", "In review", "Merged", "Released", "Blocked", "Needs owner", "Done", "Won't do"] as const;
 export const INITIATIVE_STATUSES = ["Planning", "Active", "Shipping", "Done", "On hold", "Won't do"] as const;
 export const IDEA_STATUSES = ["Open", "Done", "Won't do"] as const;
-export const PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
-export const CLOSED_STATUSES = new Set(["Done", "Won't do"]);
 
 // GET /api/machine: what runs and is stored on this machine for agent work (src/jobs/machine).
 export type FootprintKind = "worktree" | "server" | "db_server" | "database" | "container" | "browser" | "service" | "tunnel" | "cache";

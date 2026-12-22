@@ -24,27 +24,23 @@
 // first-start install, or PLANIA_EVENT_WAKES=1, the same switch the wake table had, so a dev instance with jobs off
 // queues nothing nobody drains). shadow records loop.diff and queues nothing (shadow.ts); off does nothing.
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { agents, events, tasks } from "../../db/schema.js";
+import { agentRuns, agents, events, tasks } from "../../db/schema.js";
 import { bus, type PlaniaEvent } from "../../events.js";
 import { WRITE_LOCK } from "../../mcp/tx.js";
 import { ST } from "../../state/status.js";
 import { emitDomainEvent } from "../../store/domain-events.js";
 import { buildReason } from "../../api/company-pedido.js";
 import { enqueueWake, eventWakesEnabled } from "../events.js";
-import { STAGE_REASON, type IdeaStage } from "../stages.js";
-import { SCENARIOS_REASON } from "../../world/admission.js";
-import { CRASH_STOPS, desired, diff, loopMode, workKeyOfWant, type LoopMode, type LoopState, type RuleId, type Want } from "./model.js";
+import { stageReason, type IdeaStage } from "../stages.js";
+import { crashedOut, desired, loopMode, planPass, type LoopMode, type LoopState, type PlannedRun, type RuleId, type Want } from "./model.js";
 import { shadowPass } from "./shadow.js";
 import { loadLoopState } from "./state.js";
 
 export const LOOP_INTERVAL_MS = 60_000;
-// At most this many runs queued in one pass; the rest are still missing on the next one.
-const MAX_PER_PASS = 50;
-// A slot whose runs crashed this many times since its want began is left to the owner (the step's card says the run
-// could not start): queuing it again every pass would only crash again.
-export const CRASH_RETRIES = 2;
+// PLA-I98-9: MAX_PER_PASS, CRASH_RETRIES, CRASH_BACKOFF_MS, retryNotBefore and what a pass queues (planPass) live in
+// model.ts, pure, so the loop's simulation queues what this pass queues.
 
 // PLA-I85-1: the Postgres channel a committed nudging write notifies (writeTx), and this process's token as its payload,
 // so the listener skips its own writes (they already nudged in process) and a write starts one pass, not two.
@@ -67,18 +63,13 @@ export const LOOP_NUDGE_TYPES = new Set([
   "claim.expired",
   "claim.released",
   "pedido.construir",
-  // PLA-I84-1 (El mundo): an approved behaviour makes the verifier's turn (scenarios-first); a scenario written, or the
-  // behaviour retired, gives the ticket back to its worker.
-  "behaviour.approved",
-  "behaviour.retired",
-  "scenario.written",
 ]);
 export const nudges = (types: Iterable<string>): boolean => {
   for (const t of types) if (LOOP_NUDGE_TYPES.has(t)) return true;
   return false;
 };
 
-export type LoopSource = "admission" | "timer" | "write" | "run.ended" | "notify" | "test";
+export type LoopSource = "admission" | "timer" | "write" | "run.ended" | "notify" | "watchdog" | "test";
 export type LoopQueued = { runId: string; agent: string; role: string; taskKey: string | null; rule: RuleId; reason: string };
 export type LoopPass = { mode: LoopMode; acted: boolean; missing: number; queued: LoopQueued[] };
 
@@ -103,22 +94,21 @@ export function reasonOf(want: Want, state: LoopState): string {
     case "pr-feedback":
       return t && (t.ciRedAt ?? -1) >= (t.reviewAt ?? -1) ? "ci red" : "pr review";
     case "idea-stage":
-      return STAGE_REASON[(t?.stage ?? "idea") as IdeaStage] || `idea stage ${t?.stage ?? ""}`;
+      return stageReason((t?.stage ?? "idea") as IdeaStage, t?.route) || `idea stage ${t?.stage ?? ""}`;
     case "build-asked":
       return buildReason();
     case "project-resumed":
       return "project resumed";
     case "owner-message":
       return "message from the owner";
-    case "scenarios-first":
-      return SCENARIOS_REASON;
   }
 }
 
-// The slot's runs crashed CRASH_RETRIES times since the want began.
-function crashedOut(state: LoopState, want: Want): boolean {
-  const wk = workKeyOfWant(want.taskKey);
-  return state.runs.filter((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since && r.status === "fail" && CRASH_STOPS.has(r.stopReason ?? "")).length >= CRASH_RETRIES;
+// PLA-301: whether the loop takes care of this step: some run is wanted on it (by any rule) and the slot did not crash
+// out. The turn watchdog (src/jobs/turns.ts) says «the loop queues it» only when this is true; otherwise the step is
+// nobody's and the owner gets the card at once.
+export function loopTakesCare(state: LoopState, projectId: string, taskKey: string): boolean {
+  return desired(state).some((w) => w.projectId === projectId && w.taskKey === taskKey && !crashedOut(state, w));
 }
 
 const READY_RULES = new Set<RuleId>(["ready-taller", "ready-owner", "po-scoped-code"]);
@@ -127,7 +117,7 @@ const LOOP_ACTOR = { agent: "plania", session_id: "loop" };
 
 // Queue one want, in one transaction under the global write lock. The ticket is read again inside it: a want worked out
 // from a snapshot that moved since (claimed, moved on) is skipped, and the next pass works it out again.
-async function queueWant(db: Db, state: LoopState, want: Want, source: LoopSource): Promise<LoopQueued | null> {
+async function queueWant(db: Db, state: LoopState, { want, trigger }: PlannedRun, source: LoopSource): Promise<LoopQueued | null> {
   const [agent] = await db.select().from(agents).where(eq(agents.id, want.agentId)).limit(1);
   const project = state.projects.find((p) => p.id === want.projectId);
   if (!agent || !project) return null;
@@ -167,16 +157,29 @@ async function queueWant(db: Db, state: LoopState, want: Want, source: LoopSourc
           await tx.insert(events).values({ projectId: ref.id, taskId: t.id, taskKey: t.key, type: "task.assigned", actor: { agent: "plania", session_id: "system" }, payload: { from_agent: from?.slug ?? null, to_agent: agent.slug, reason: "scoped by the PO as code" } });
         }
       }
-      const out = await enqueueWake(tx, { agent, project: ref, taskKey: want.taskKey, reason, now: at, trigger: "event" });
+      // PLA-350: a Ready step never gets a second queued run. The same seat's is refused by the slot's index below;
+      // another seat's (queued by any other path) makes this want wait until that run has left the queue.
+      if (want.taskKey && READY_RULES.has(want.rule)) {
+        const [other] = await tx
+          .select({ id: agentRuns.id })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.projectId, want.projectId), eq(agentRuns.taskKey, want.taskKey), eq(agentRuns.status, "queued"), ne(agentRuns.agentId, agent.id), ne(agentRuns.lane, "consulta")))
+          .limit(1);
+        if (other) throw new Skip();
+      }
+      // PLA-I92-5: the owner's own request is queued as his (admission takes it first); a resume's leftover waits a little.
+      const notBefore = want.notBefore != null && want.notBefore > at.getTime() ? new Date(want.notBefore) : null;
+      // PLA-I98-9: the trigger is planPass's (model.ts), the one the loop's simulation plays.
+      const out = await enqueueWake(tx, { agent, project: ref, taskKey: want.taskKey, reason, now: at, trigger, notBefore });
       if (out.kind !== "queued") throw new Skip();
-      await emitDomainEvent(tx, { type: "run.wanted", projectId: ref.id, taskKey: want.taskKey, runId: out.runId, payload: { rule: want.rule, agent_id: agent.id, role: out.role, since: new Date(want.since).toISOString(), source } });
+      await emitDomainEvent(tx, { type: "run.wanted", projectId: ref.id, taskKey: want.taskKey, runId: out.runId, payload: { rule: want.rule, agent_id: agent.id, role: out.role, since: new Date(want.since).toISOString(), source, ...(want.stale ? { stale: true } : {}) } });
       await tx.insert(events).values({
         projectId: ref.id,
         taskId,
         taskKey: want.taskKey,
         type: "wake.queued",
         actor: LOOP_ACTOR,
-        payload: { agent: out.agent, role: out.role, reason, run_id: out.runId, from_event: "loop", rule: want.rule, source },
+        payload: { agent: out.agent, role: out.role, reason, run_id: out.runId, from_event: "loop", rule: want.rule, source, ...(want.stale ? { stale: true } : {}), ...(want.owner ? { owner: true } : {}) },
       });
       return { runId: out.runId, agent: out.agent, role: out.role, taskKey: want.taskKey, rule: want.rule, reason };
     });
@@ -211,12 +214,12 @@ export async function loopPass(db: Db, now: Date, opts: { env?: NodeJS.ProcessEn
       now = new Date();
     }
     const state = await loadLoopState(db, now);
-    const missing = diff(desired(state), state.runs).flatMap((d) => (d.kind === "missing" ? [d.want] : []));
+    const plan = planPass(state, now.getTime());
     const queued: LoopQueued[] = [];
     const changes = new Map<string, PlaniaEvent>();
-    for (const want of missing.slice(0, MAX_PER_PASS)) {
-      if (crashedOut(state, want)) continue;
-      const q = await queueWant(db, state, want, opts.source ?? "admission");
+    for (const planned of plan.runs) {
+      const { want } = planned;
+      const q = await queueWant(db, state, planned, opts.source ?? "admission");
       if (!q) continue;
       queued.push(q);
       const slug = state.projects.find((p) => p.id === want.projectId)?.slug ?? "";
@@ -224,7 +227,33 @@ export async function loopPass(db: Db, now: Date, opts: { env?: NodeJS.ProcessEn
       changes.set(JSON.stringify(change), change);
     }
     for (const c of changes.values()) bus.publish(c);
-    return { mode, acted: true, missing: missing.length, queued };
+    return { mode, acted: true, missing: plan.missing, queued };
+  };
+  const p = chain.then(run, run);
+  chain = p.catch(() => undefined);
+  return p;
+}
+
+/**
+ * PLA-350: the turn watchdog's wake of one step, through the loop's own write: the run the loop wants on that step
+ * now (its seat, its rule, its hand-over, its reason), queued by queueWant in the passes' own order, so the watchdog
+ * and a pass can never both queue it. Null when the loop is not on, wants no run on the step, or the run is already
+ * there. Seen in a test of the joined branch: a watchdog that queued by itself chose the step's owner where the loop
+ * chose Taller, and the step had two queued runs.
+ */
+export async function queueStepNow(db: Db, now: Date, opts: { projectId: string; taskKey: string; env?: NodeJS.ProcessEnv }): Promise<LoopQueued | null> {
+  const env = opts.env ?? process.env;
+  if (loopMode(env) !== "on" || !wakesOn(env)) return null;
+  const run = async (): Promise<LoopQueued | null> => {
+    const state = await loadLoopState(db, now);
+    for (const planned of planPass(state, now.getTime()).runs) {
+      if (planned.want.projectId !== opts.projectId || planned.want.taskKey !== opts.taskKey) continue;
+      const q = await queueWant(db, state, planned, "watchdog");
+      if (!q) continue;
+      bus.publish({ type: "task", project: state.projects.find((p) => p.id === opts.projectId)?.slug ?? "", key: opts.taskKey });
+      return q;
+    }
+    return null;
   };
   const p = chain.then(run, run);
   chain = p.catch(() => undefined);

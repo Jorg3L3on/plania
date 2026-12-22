@@ -67,6 +67,7 @@ async function untilIdle() {
 
 before(async () => {
   raw = await resetTestDb();
+  await raw.query(`update projects set runs_paused = false`); // PLA-379: the brief covers active projects only
   ({ db } = makeDb());
   await saveBriefSettings(db, { github_mode: "off" });
 });

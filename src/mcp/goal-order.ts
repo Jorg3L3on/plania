@@ -1,4 +1,4 @@
-// ADR 0022: the order of goals, in one place. Pure: the board, the runner's goal (projectGoal), Compañía's heading
+// ADR 0025: the order of goals, in one place. Pure: the board, the runner's goal (projectGoal), Compañía's heading
 // (goalOf) and the screen's facts all sort with these functions, so "the project's #1" means one goal everywhere.
 //
 // - A goal's level is the owner's: urgent, important or normal.

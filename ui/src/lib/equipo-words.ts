@@ -19,7 +19,7 @@ export const EQUIPO_WORDS = defineWords({
       // PLA-I86-1: the four functions.
       planner: "Entiende lo que pides, lo investiga y lo planea",
       worker: "Construye lo que está listo",
-      verifier: "Prueba cada entrega con escenarios propios",
+      verifier: "Revisa cada entrega desde afuera",
       tender: "Cuida el plan: limpia y ordena lo atorado",
     } as Record<string, string>,
     paused: "El equipo está en pausa.",
@@ -92,7 +92,7 @@ export const EQUIPO_WORDS = defineWords({
       data: "Answers questions with the project's data",
       planner: "Understands what you ask for, researches and plans it",
       worker: "Builds what is ready",
-      verifier: "Tests every delivery with its own scenarios",
+      verifier: "Reviews every delivery from the outside",
       tender: "Tends the plan: clears and sorts what is stuck",
     },
     paused: "The team is paused.",

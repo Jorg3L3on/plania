@@ -55,6 +55,7 @@ async function event(project: string, type: string, payload: Record<string, unkn
 before(async () => {
   assert.match(TEST_DATABASE_URL, /\/plania_test_[0-9a-f]{6}$/);
   raw = await resetTestDb();
+  await raw.query(`update projects set runs_paused = false`); // PLA-379: the brief covers active projects only
   ({ db, close: closeDb } = makeDb());
   for (const r of await q("select id, slug from projects")) ids[r.slug] = r.id;
 

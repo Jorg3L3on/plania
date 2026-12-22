@@ -10,22 +10,19 @@ import { PANTALLA_WORDS, type FixedKindWord } from "./pantalla-words.js";
 import { sketchTitle, whatHappensSections, type RoundRead, type WhatHappensRead } from "./borradores.js";
 const W = (language: Language = getLanguage()) => words(PANTALLA_WORDS, language);
 
-// ---- the setting and the nav
+// ---- the nav
 
-export type Screen = "compania" | "nueva";
-export const isNewScreen = (s: Screen | null | undefined): boolean => s === "nueva";
-
-/** The paths of the new screen. The home stays Inicio (the logo); Te toca has a page of its own. Producto's map is PLA-I86-7's (see ProductoPlace). */
-export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", producto: "/producto", compania: "/ceo" } as const;
+/** The paths of the screen. The home stays Inicio (the logo); Te toca has a page of its own. */
+// PLA-373: pedir is kept only so its old address redirects (App.tsx); the page is gone.
+export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", compania: "/ceo" } as const;
 
 /**
- * The nav for a setting: null with Compañía (the shell keeps its own nav, untouched), else the three places and
- * Compañía one click away.
+ * The header's nav: Proyectos, then Te toca (PLA-372: the projects first, Compañía named Proyectos; PLA-373: no Pedir page since
+ * Proyectos has its own Pedir, and no switch: this is the only screen).
  */
-export function screenNav(screen: Screen | null | undefined, language?: Language): { to: string; label: string; place: "teToca" | "pedir" | "producto" | "compania" }[] | null {
-  if (!isNewScreen(screen)) return null;
+export function screenNav(language?: Language): { to: string; label: string; place: "teToca" | "compania" }[] {
   const w = W(language);
-  return (["teToca", "pedir", "producto", "compania"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
+  return (["compania", "teToca"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
 }
 
 // ---- the owner's words, clean
@@ -106,8 +103,7 @@ export function stoppedLine(s: StoppedFacts | null | undefined, language: Langua
 
 export type StoppedItem =
   | { kind: "run" | "queued"; who: string | null; what: string | null; project: string }
-  // A night mission at work (PLA-I86-4) and a «Pensarlo mejor» use (PLA-I86-5, its question as «what»): both stopped.
-  | { kind: "mission"; what: string; project: string }
+  // A «Pensarlo mejor» use (PLA-I86-5, its question as «what»), stopped.
   | { kind: "thinking"; what: string; project: string };
 export type StopResult = { paused: true; stopped: StoppedItem[]; already: boolean };
 
@@ -116,8 +112,7 @@ export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): 
   const w = W(language);
   const people = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "run" | "queued" }> => x.kind === "run" || x.kind === "queued");
   const thinking = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "thinking" }> => x.kind === "thinking");
-  const missions = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "mission" }> => x.kind === "mission");
-  const counted = people.length + missions.length + thinking.length;
+  const counted = people.length + thinking.length;
   if (counted === 0) return [w.stopNothing];
   const lines = [w.stopDone(counted)];
   for (const x of people) {
@@ -127,27 +122,46 @@ export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): 
     if (x.kind === "run") lines.push(what ? w.stopRun(who, what, project) : w.stopRunNoTask(who, project));
     else lines.push(what ? w.stopQueued(who, what, project) : w.stopQueuedNoTask(who, project));
   }
-  for (const m of missions) lines.push(w.stopMission(ownerLine(m.what), ownerLine(m.project)));
   for (const f of thinking) lines.push(w.stopThinking(ownerLine(f.what), ownerLine(f.project)));
   return lines;
 }
 
 // ---- Te toca: the facts the server sends
 
-export type BehaviourFacts = { id: string; text: string; state: "proposed" | "approved" | "retired" };
 export type UndoFacts = { data_changes: number; service: string | null; manual_rollback: boolean; env: string | null };
 // PLA-270, PLA-271: the delivery's test counts, the same record Compañía's card reads (null when none were counted).
 export type TestCounts = { pass: number | null; fail: number | null };
 export type CardFacts =
-  | { kind: "antes"; id: string; project: string; project_title: string; key: string; title: string; behaviours: BehaviourFacts[]; more: number; what_happens: WhatHappensRead | null; round: RoundRead | null }
+  | { kind: "antes"; id: string; project: string; project_title: string; key: string; title: string; what_happens: WhatHappensRead | null; round: RoundRead }
   | { kind: "listo"; id: string; project: string; project_title: string; key: string; title: string; actions: string[]; preview_url: string | null; branch?: string | null; tests?: TestCounts | null }
   | { kind: "siempre"; id: string; project: string; project_title: string; key: string; title: string; fixed: FixedKindWord[]; actions: string[]; branch?: string | null; tests?: TestCounts | null }
   | { kind: "publicar"; id: string; project: string; project_title: string; steps: number; undo: UndoFacts; from?: string; into?: string; env_name?: string }
   | { kind: "deshacer"; id: string; project: string; project_title: string; at: string; undo: UndoFacts }
-  | { kind: "pregunta"; id: string; project: string; project_title: string; key: string; question: string; options: { n: number; label: string }[] };
+  | { kind: "pregunta"; id: string; project: string; project_title: string; key: string; question: string; options: { n: number; label: string }[] }
+  // PLA-I87-22: a plan the PO proposed for a request that waits for «Empezar» (it was only counted, so never seen).
+  | { kind: "plan"; id: string; project: string; project_title: string; key: string; title: string; understood: string; steps: { title: string; done_when: string }[]; cost: string };
 
 export type Place = "antes" | "listo" | "siempre";
-export const placeOf = (c: CardFacts): Place => (c.kind === "antes" ? "antes" : c.kind === "listo" ? "listo" : "siempre");
+export const placeOf = (c: CardFacts): Place => (c.kind === "antes" || c.kind === "plan" ? "antes" : c.kind === "listo" ? "listo" : "siempre");
+
+export type PlanView = { title: string; project: string; lead: string; understood: string | null; steps: { title: string; doneWhen: string }[]; cost: string | null; start: string; no: string };
+
+/** PLA-I87-22: the plan card: what the PO understood, its steps with what done means, the cost, Empezar and Así no. */
+export function planCard(c: Extract<CardFacts, { kind: "plan" }>, language?: Language): PlanView {
+  const w = W(language);
+  // ownerLine pulls a «·» onto the word before it (its clean-up after a key is cut out); a plan's own «a · b» keeps its space.
+  const line = (x: string) => ownerLine(x).replace(/(\S)·/g, "$1 ·");
+  return {
+    title: ownerLine(c.title),
+    project: ownerLine(c.project_title),
+    lead: w.planLead,
+    understood: c.understood.trim() ? w.planUnderstood(line(c.understood)) : null,
+    steps: c.steps.map((x) => ({ title: line(x.title), doneWhen: w.planDoneWhen(line(x.done_when)) })),
+    cost: c.cost.trim() ? line(c.cost) : null,
+    start: w.planStart,
+    no: w.planNo,
+  };
+}
 
 /** The three kinds of card in their order, each with its title; empty kinds left out. */
 export function teTocaGroups(cards: CardFacts[], language?: Language): { place: Place; title: string; cards: CardFacts[] }[] {
@@ -162,44 +176,20 @@ export function teTocaHead(cards: CardFacts[], language?: Language): string {
 
 // ---- «Antes de empezar»
 
-/** The most behaviours one card shows: the planner's rule (kit/functions/planner.md), kept by the screen too. */
-export const BEHAVIOURS_PER_CARD = 3;
-
-export type AntesControl = { behaviour: string; action: "approve" | "send_back"; label: string };
 export type AntesView = {
   title: string;
   project: string;
-  lead: string;
-  behaviours: { id: string; text: string; state: BehaviourFacts["state"]; status: string | null }[];
-  more: string | null;
-  controls: AntesControl[];
   whatHappens: { title: string; sections: { title: string; text: string }[] } | null;
   borradores: { title: string; sketches: { id: string; title: string; summary: string; keep: string | null }[] } | null;
 };
 
-/**
- * One card of behaviours for a change. At most three are shown (what the server sent beyond that, or more proposed
- * later, is a count); each proposed one gets its own «Sí, así» and «Así no»: there is no control that approves more than
- * one behaviour, on this card or anywhere on the screen.
- */
+/** One card for a change that waits on the owner before it starts: an open sketch round, and what happens next. */
 export function antesCard(c: Extract<CardFacts, { kind: "antes" }>, language?: Language): AntesView {
   const w = W(language);
-  const shown = c.behaviours.filter((b) => b.state !== "retired").slice(0, BEHAVIOURS_PER_CARD);
-  const extra = Math.max(0, c.behaviours.filter((b) => b.state !== "retired").length - shown.length) + Math.max(0, c.more);
-  const controls: AntesControl[] = shown
-    .filter((b) => b.state === "proposed")
-    .flatMap((b) => [
-      { behaviour: b.id, action: "approve" as const, label: w.approve },
-      { behaviour: b.id, action: "send_back" as const, label: w.sendBack },
-    ]);
-  const round = c.round && c.round.status === "open" ? c.round : null;
+  const round = c.round.status === "open" ? c.round : null;
   return {
     title: ownerLine(c.title),
     project: ownerLine(c.project_title),
-    lead: w.antesLead,
-    behaviours: shown.map((b) => ({ id: b.id, text: ownerLine(b.text), state: b.state, status: b.state === "approved" ? w.approved : null })),
-    more: extra ? w.moreProposed(extra) : null,
-    controls,
     whatHappens: c.what_happens ? { title: w.whatHappens, sections: whatHappensSections(c.what_happens, language).map((s) => ({ title: s.title, text: ownerLine(s.text) })) } : null,
     borradores: round
       ? {
@@ -301,7 +291,7 @@ export function siempreCard(c: Extract<CardFacts, { kind: "siempre" }>, language
   };
 }
 
-/** Any other question that waits for him (a night mission that failed raises one): its options, or his own words. */
+/** Any other question that waits for him: its options, or his own words. */
 export function preguntaCard(c: Extract<CardFacts, { kind: "pregunta" }>, language?: Language): { title: string; project: string; options: { n: number; label: string }[]; placeholder: string; send: string } {
   const w = W(language);
   return { title: ownerLine(c.question), project: ownerLine(c.project_title), options: c.options.map((o) => ({ n: o.n, label: ownerLine(o.label) })), placeholder: w.sendBackPlaceholder, send: w.sendBackSave };
@@ -315,9 +305,8 @@ export function peekOf(c: CardFacts, language?: Language): { title: string; proj
   const project = ownerLine(c.project_title);
   switch (c.kind) {
     case "antes": {
-      const n = c.behaviours.filter((b) => b.state === "proposed").length + Math.max(0, c.more);
-      const sketches = c.round && c.round.status === "open" ? c.round.sketches.filter((x) => x.status === "done").length : 0;
-      return { title: ownerLine(c.title), project, tag: n ? w.tagBehaviours(n) : sketches ? w.tagSketches(sketches) : c.what_happens ? w.tagWhatHappens : null };
+      const sketches = c.round.status === "open" ? c.round.sketches.filter((x) => x.status === "done").length : 0;
+      return { title: ownerLine(c.title), project, tag: sketches ? w.tagSketches(sketches) : c.what_happens ? w.tagWhatHappens : null };
     }
     case "listo":
       return { title: ownerLine(c.title), project, tag: c.preview_url ? w.tagPreview : null };
@@ -329,32 +318,8 @@ export function peekOf(c: CardFacts, language?: Language): { title: string; proj
       return { title: w.deshacerTitle(project), project, tag: w.tagDeshacer };
     case "pregunta":
       return { title: ownerLine(c.question), project, tag: w.tagPregunta };
+    case "plan":
+      return { title: ownerLine(c.title), project, tag: w.tagPlan(c.steps.length) };
   }
 }
 
-// ---- Pedir: pins on a screenshot
-
-export const PINS_MAX = 6;
-export const PIN_NOTE_MAX = 140;
-export type Pin = { x: number; y: number; note: string };
-
-/** A tap on the picture as a pin: its place in whole percent of the picture, inside it. */
-export function pinAt(clientX: number, clientY: number, box: { left: number; top: number; width: number; height: number }): { x: number; y: number } {
-  const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)));
-  return { x: clamp(((clientX - box.left) / Math.max(1, box.width)) * 100), y: clamp(((clientY - box.top) / Math.max(1, box.height)) * 100) };
-}
-
-/** The pins as lines that travel in the request's own words, so whoever reads it sees each mark and its note. */
-export function pinsText(pins: Pin[], language?: Language): string {
-  if (!pins.length) return "";
-  const w = W(language);
-  return [w.pinsHead, ...pins.slice(0, PINS_MAX).map((p, i) => w.pinLine(i + 1, p.x, p.y, p.note.trim().slice(0, PIN_NOTE_MAX) || w.pinNoNote))].join("\n");
-}
-
-/** The request as it is sent: the owner's words, then the pins, within the ask limit (the words are cut, never the pins). */
-export function requestWithPins(text: string, pins: Pin[], max: number, language?: Language): string {
-  const block = pinsText(pins, language);
-  if (!block) return text.slice(0, max);
-  const room = Math.max(0, max - block.length - 2);
-  return `${text.trim().slice(0, room)}\n\n${block}`;
-}

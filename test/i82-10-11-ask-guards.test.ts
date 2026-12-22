@@ -52,9 +52,12 @@ test("the technical words of guided test 4 are caught; the owner's own kind of q
     "¿Hago el waive del check 4?",
     "¿Cambio la rama de origen del paso?",
     "El clasificador de permisos bloqueó leer el archivo: ¿doy permiso de Bash?",
+    // PLA-337: a run may never replace pushed work, whatever the owner answers.
+    "¿Me dejas reemplazar ese cambio ya subido con la descripción corregida (el código no cambia)?",
+    "Para corregirla tengo que reemplazar lo que ya está subido. ¿Me dejas?",
   ])
     assert.ok(technicalTerms(q).length > 0, q);
-  for (const q of ["¿El recibo lleva el logo de la tienda o solo el nombre?", "¿Los abonos se pueden anular después de un día?", "¿Mostramos el saldo como «Falta por pagar»?"]) assert.deepEqual(technicalTerms(q), [], q);
+  for (const q of ["¿El recibo lleva el logo de la tienda o solo el nombre?", "¿Los abonos se pueden anular después de un día?", "¿Mostramos el saldo como «Falta por pagar»?", "¿Al cambiar la foto reemplazamos la imagen ya subida o guardamos las dos?"]) assert.deepEqual(technicalTerms(q), [], q);
 });
 
 test("an agent's technical question is refused with a hint, files one operator card per stuck step, and the step does not wait on the owner", async () => {
@@ -74,6 +77,20 @@ test("an agent's technical question is refused with a hint, files one operator c
   assert.equal(again.detail.operator_card, card);
   // The owner's screen is never refused.
   await questions.ask(db, { project: "tienda", key, question: "Nota para mí: revisar la rama norte" }, webCtx);
+});
+
+test("PLA-321: the same refused question asked again adds no note to the operator card; a different one adds one", async () => {
+  const key = await step("Corte de caja");
+  const ask = (q: string) => refusal(questions.ask(db, { project: "tienda", key, question: q }, run));
+  const first = await ask("¿Corro pnpm test:db antes de entregar?");
+  const card = first.detail.operator_card as string;
+  for (let i = 0; i < 3; i++) assert.equal((await ask("¿Corro pnpm test:db antes de entregar?")).detail.operator_card, card);
+  await ask("¿Exporto TEST_DATABASE_URL en el entorno?");
+  await ask("¿Exporto TEST_DATABASE_URL en el entorno?");
+  const notes = (await raw.query(`select payload->>'text' as text from events where task_key = $1 and type = 'note' order by id`, [card])).rows.map((r: { text: string }) => r.text);
+  assert.equal(notes.length, 2, notes.join("\n"));
+  assert.match(notes[0]!, /pnpm test:db/);
+  assert.match(notes[1]!, /TEST_DATABASE_URL/);
 });
 
 test("PLA-I82-10: an install without Plania's own project files the card on the asking project's board", async () => {

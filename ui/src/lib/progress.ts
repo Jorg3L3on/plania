@@ -113,18 +113,6 @@ export const isGif = (url: string): boolean => {
   }
 };
 
-export const TYPE_MARK: Record<string, string> = {
-  bug: "🐞",
-  code: "✨",
-  ops: "⚙",
-  research: "🔎",
-  "decision-needed": "⚖",
-  debt: "🧹",
-  idea: "💡",
-  initiative: "🏁",
-  pr: "⎇",
-};
-
 export const typeChip = (type: string, language: Language = getLanguage()): string => {
   const chips = words(PROGRESS_LIB_WORDS, language).typeChip;
   return Object.hasOwn(chips, type) ? chips[type]! : type;

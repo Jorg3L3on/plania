@@ -1,6 +1,6 @@
 # 0021. Upkeep proposes and counts; it never lands or judges
 
-Status: Accepted
+Status: Accepted; amended by PLA-I93 (2026-12-08): the simulated users and El mundo's proof were removed; the tender's proposals still go through the same review and landing as any change.
 Recorded: 2026-12-04 (PLA-I86-8; the fork's ADR 0020, renumbered: 0020 here is «Pensarlo mejor»)
 
 ## Context

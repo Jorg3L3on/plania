@@ -6,6 +6,7 @@
 //   it warns about is at or over the guard, or a unified window is not «allowed»; a reading that does not say which
 //   window warned (older rows, older CLI) stops as before.
 // - Company and project switches (runs_paused). Only the owner's screen session writes any of these.
+import { totalOf } from "../lib/run-tokens.js";
 import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { planReadings, runnerSettings, type PlanReading, type RunnerSettings } from "../db/schema.js";
@@ -30,6 +31,27 @@ export const PROMPT_DOCS: Record<RunnerRole, string> = {
   seguridad: "Prompt: Seguridad",
   marketing: "Prompt: Marketing",
   data: "Prompt: Data",
+};
+
+// PLA-I95-3: the built-in tools each role is offered (--tools). The default offers 24, and in 392 runs 18 were never
+// called; an empty isolated run starts at about 15.6k tokens with a role's list against 31.9k with the default. Each
+// list is what that role called in the last 30 days of run logs (scripts/run-tools.ts checks it), plus Grep and Glob
+// for the roles that read code. Agent is the subagent tool (the init event names it Task). WebFetch sits behind
+// ToolSearch when the list is long; it is still offered. MCP tools (Plania's, a connection's) are not affected.
+const BASE_TOOLS = ["Bash", "Read", "Write", "Edit", "ToolSearch", "Skill"] as const;
+const WEB_TOOLS = ["WebFetch", "WebSearch"] as const;
+const SEARCH_TOOLS = ["Grep", "Glob"] as const;
+export const ROLE_TOOLS: Record<RunnerRole, readonly string[]> = {
+  "product-owner": [...BASE_TOOLS],
+  taller: [...BASE_TOOLS, ...SEARCH_TOOLS, "Monitor", "TaskStop", "Agent", ...WEB_TOOLS],
+  research: [...BASE_TOOLS, ...SEARCH_TOOLS, "Agent", ...WEB_TOOLS],
+  artist: [...BASE_TOOLS, "Monitor", "TaskStop", "Agent", ...WEB_TOOLS],
+  asistente: [...BASE_TOOLS],
+  qa: [...BASE_TOOLS, ...SEARCH_TOOLS],
+  copy: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
+  seguridad: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
+  marketing: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
+  data: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
 };
 
 const ROLE_SET = new Set<string>(RUNNER_ROLES);
@@ -83,8 +105,8 @@ export async function weekBounds(db: Q, now: Date, tz = screenTz()): Promise<{ s
 
 // A project's usage is its team's; Asistente's runs (role asistente) count apart.
 export type UsageScope = { kind: "project"; projectId: string } | { kind: "asistente" } | { kind: "all" };
-// PLA-I46-5: used is input + output, the work the models did. Cache reads and cache writes are counted apart: a
-// resumed session re-reads its whole context each turn, so they can be 99% of the total and say little.
+// PLA-I96-1: used is every kind of token (src/lib/run-tokens.ts), the run's own figure; the four kinds stay apart so
+// a screen can say how much of it was the prompt cache (PLA-I46-5 counted input + output only).
 export type WeekUsage = { used: number; input: number; output: number; cache_read: number; cache_create: number };
 // PLA-23: a card shows last week next to this week, so the number has something to compare with.
 export type CardUsage = { used: number; last_week: number };
@@ -108,7 +130,9 @@ export async function weekUsage(db: Q, scope: UsageScope, weekStart: Date, weekE
   const r = rows.rows[0];
   const input = Number(r?.input ?? 0);
   const output = Number(r?.output ?? 0);
-  return { used: input + output, input, output, cache_read: Number(r?.cache_read ?? 0), cache_create: Number(r?.cache_create ?? 0) };
+  const cache_read = Number(r?.cache_read ?? 0);
+  const cache_create = Number(r?.cache_create ?? 0);
+  return { used: totalOf({ input, output, cacheRead: cache_read, cacheCreate: cache_create }), input, output, cache_read, cache_create };
 }
 
 // ---- Plan guard

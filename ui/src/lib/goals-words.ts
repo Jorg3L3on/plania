@@ -1,5 +1,5 @@
 // PLA-I2-10: the words of Inicio's goals card, in both languages (lib/i18n.ts). Metas on Compañía has its own
-// (lib/metas.ts, ADR 0022).
+// (lib/metas.ts, ADR 0025).
 // No "@/" imports: the server and node tests import wording modules directly.
 import { defineWords } from "./i18n.js";
 

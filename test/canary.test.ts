@@ -47,7 +47,6 @@ before(async () => {
 after(async () => {
   await m.runner.waitForAllRuns();
   await m.qa.waitForQa();
-  await m.probador.waitForProbador();
   m.prueba.resetPrueba();
   await closeDb?.();
   await raw.end();
@@ -120,7 +119,7 @@ async function aceptar(w: World) {
 async function publicar(w: World) {
   // The sheet's own read (releasePlan) says when Publicar may ship.
   const { releasePlan } = await import("../src/mcp/release-plan.js");
-  await w.until("Publicar ready", async () => (await releasePlan(db, await m.queries.findProject(db, w.slug)))?.ship.ready === true);
+  await w.until("Publicar ready", async () => (await releasePlan(db, await m.queries.findProject(db, w.slug)))?.ship.ready === true, 40);
   const r = await w.click("publicar", `/api/projects/${w.slug}/release/ship`);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   // The host builds what was merged into main.
@@ -190,7 +189,9 @@ async function inOrder(w: World, types: string[]) {
   }
 }
 
-const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "verify.started", "probador.pass", "pr.merged", "release.merged", "release.recorded"];
+// PLA-I109-4: no photo pass at all: the builder's own photos, taken before finish, are the step's (no
+// initiative.photos, no probador.pass).
+const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "verify.started", "pr.merged", "release.merged", "release.recorded"];
 
 describe("PLA-I74-2: the happy path", () => {
   for (const locker of ["npm", "pnpm"] as const) {
@@ -201,8 +202,9 @@ describe("PLA-I74-2: the happy path", () => {
         if (process.env.CANARY_DEBUG) console.log(JSON.stringify({ turns: w.turns, installs: w.installs.map((i) => i.command), servers: w.servers.length, shots: w.shots.length, roles: w.spawned.map((r) => `${r.role}:${r.key}`), events: (await w.all(`select type from events where project_id = $1 order by id`, [w.pid])).map((r) => r.type) }, null, 1));
         await settled(w);
         await inOrder(w, KEY_EVENTS);
-        // The test copies and the check-up installed with the lockfile's own tool, never the other one.
-        assert.ok(w.installs.some((i) => i.by === "copia"), "the delivery copy installed its packages");
+        // The check-up installed with the lockfile's own tool, never the other one. PLA-I109-4: no delivery copy starts
+        // after finish (the photos are the builder's), so nothing installs there unless the owner tries it live.
+        assert.ok(!w.installs.some((i) => i.by === "copia"), "no delivery copy after finish");
         assert.ok(w.installs.some((i) => i.by === "revision"), "the setup check-up installed its packages");
         assert.deepEqual([...new Set(w.installs.map((i) => i.command))], [w.fx.installCommand]);
         // Ready means rehearsed: the setup check-up passed, so «Constrúyelo» showed no warning.
@@ -212,6 +214,10 @@ describe("PLA-I74-2: the happy path", () => {
         const env = await w.one(`select commit from env_states where project_id = $1 and env = 'prod'`, [w.pid]);
         assert.equal(env!.commit, main);
         // Every role ran, each as the runner started it.
+        // PLA-I99-3, PLA-I99-4: the initiative was closed as one piece, on the delivered step's branch, in that step's own
+        // folder (git refuses a second copy of a checked-out branch), and QA's one walk is on the close.
+        const closed = await w.one(`select payload from events where project_id = $1 and type = 'close.passed'`, [w.pid]);
+        assert.equal(closed?.payload?.qa?.verdict, "pass", "the initiative's close passed with QA's walk on it");
         assert.deepEqual([...new Set(w.spawned.map((r) => r.role))].sort(), ["artist", "product-owner", "qa", "research", "taller"]);
       } finally {
         w.restore();
@@ -351,7 +357,8 @@ describe("PLA-I74-3: scenario rows", () => {
       await w.until("the first Taller run over, its step back in Ready", async () => !first && (await liveRuns(w)) === 0 && (await w.task(w.stepKey!))?.status === "Ready", 8);
       const card = async () => (await w.one(`select id, question from questions where project_id = $1 and answered_at is null and question like '%devolvió sin terminar%'`, [w.pid])) as { id: string; question: string } | null;
       await w.until("the owner's card quoting what Taller said", async () => !!(await card()), 8);
-      assert.ok((await card())!.question.includes(said), (await card())!.question);
+      // The card closes the quote with its own full stop (PLA-I99-7).
+      assert.ok((await card())!.question.includes(said.replace(/\.+$/, "")), (await card())!.question);
       assert.equal(await runsOn(w, w.stepKey!), 1, "Taller is not woken again on a step it handed back");
       const heal = (await w.one(`select payload from events where project_id = $1 and type = 'turn.healed' order by id limit 1`, [w.pid]))!.payload;
       assert.deepEqual([heal.reason, heal.heal, heal.woke], ["handed_back", "none", false]);
@@ -378,52 +385,24 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  test("wrong-page photos: the sample's view lands on another page; the photo is marked wrong and Aceptar waits", async () => {
-    await row("npm", {}, async (w) => {
-      // On the delivery's copy, the Clientes view ends on the login page (a session that expired mid-pass).
-      w.landing = (url) => {
-        const port = m.prueba.entregaRead(w.slug)?.port;
-        return port && url.startsWith(`http://localhost:${port}/clientes`) ? `http://localhost:${port}/login` : url;
-      };
-      await pedir(w);
-      await asiEs(w);
-      await meGusta(w);
-      await construir(w);
-      await w.until("the photos taken", async () => (await w.task(w.stepKey!))?.probador?.state === "lista", 12);
-      for (let i = 0; i < 2; i += 1) await w.tick();
-      const card = await deliveryCard(w);
-      assert.ok(!card || card.hold, `Aceptar is not offered on a photo of the wrong page: ${JSON.stringify(card)}`);
-      const probador = (await w.task(w.stepKey!))!.probador;
-      assert.equal(probador.wrong, true);
-      assert.match(probador.error, /\/login/, "the pass names the page it landed on");
-      // The server refuses the accept too, not only the card.
-      if (card) {
-        const r = await w.click("aceptar", `/api/company/decisions/${card.id}`, { action: (card.actions as string[]).includes("fusionar") ? "fusionar" : "aceptar" });
-        assert.notEqual(r.status, 200, JSON.stringify(r.json));
-        assert.match(JSON.stringify(r.json), /PHOTO_WRONG_PAGE/);
-      }
-      assert.notEqual((await w.task(w.stepKey!))!.status, "Merged");
-      assert.deepEqual(w.fakeErrors, []);
-    });
-  });
 
-  test("a project test fails once at finish; Taller fixes it in the same run and the request ships", async () => {
+  // PLA-I108-8: the list no longer runs inside finish. The delivery is recorded, the verification lane runs the list on
+  // the delivered commit, and the failing test sends the step back to the builder with its output.
+  test("a project test fails in the delivery's checks; the step goes back to Taller, who fixes it, and the request ships", async () => {
     await row("npm", {}, async (w) => {
-      let broke = false;
+      let builds = 0;
       w.build = (cwd) => {
-        if (broke) return;
-        broke = true;
-        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(1, 2));\n`);
-      };
-      w.fixOnRefusal = (cwd, _run, out) => {
-        if (JSON.stringify(out.error) !== '"VERIFY_FAILED"' && !/VERIFY_FAILED/.test(JSON.stringify(out))) return false;
-        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(2, 2));\n`);
-        return true;
+        builds += 1;
+        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(${builds === 1 ? 1 : 2}, 2));\n`);
       };
       await walk(w);
       await settled(w);
-      assert.equal(w.refusals.length, 1);
-      assert.match(JSON.stringify(w.refusals[0]), /VERIFY_FAILED/);
+      assert.equal(w.refusals.length, 0, "finish accepted the delivery at once");
+      const sentBack = await w.all(`select payload from events where project_id = $1 and type = 'verify.failed'`, [w.pid]);
+      assert.equal(sentBack.length, 1);
+      assert.equal((sentBack[0]!.payload as { lane?: boolean; returned?: boolean }).lane, true);
+      assert.equal((sentBack[0]!.payload as { lane?: boolean; returned?: boolean }).returned, true);
+      assert.ok(builds >= 2, "Taller ran again on the step that came back");
       const lane = await w.one(`select status, verify from qa_lanes where project_id = $1 order by created_at desc limit 1`, [w.pid]);
       assert.ok((lane!.verify as { ok: boolean }[]).every((v) => v.ok), "QA's own run of the tests passed on the fixed commit");
     });
@@ -615,17 +594,26 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  test("default review (one per module): Plania accepts the step on its photos; the owner reviews at Publicar", async () => {
+  // PLA-I99-12 (ADR 0022): the initiative is built on one branch. Plania approves the step on its photos (nothing
+  // merges), the close passes with QA's walk, and the owner is asked once about the whole; his «Se ve bien» is what
+  // puts it in the test copy.
+  test("default review (one per module): Plania accepts the step on its photos; the owner reviews the whole once and it goes in", async () => {
     await row("pnpm", { revision: "por_modulo" }, async (w) => {
       await pedir(w);
       await asiEs(w);
       await meGusta(w);
       await construir(w);
-      await w.until("the step accepted by Plania", async () => (await w.task(w.stepKey!))?.status === "Merged", 30);
+      await w.until("the step approved by Plania", async () => !!(await w.one(`select 1 as x from events where project_id = $1 and type = 'step.accepted' and payload->>'by' <> 'screen'`, [w.pid])), 30);
+      assert.equal((await w.task(w.stepKey!))?.status, "In review", "approved, not merged: it goes in with its initiative");
+      await w.until("the review of the whole on the owner's screen", async () => !!(await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid])), 12);
+      const q = (await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid]))!;
+      const r = await w.click("responder", `/api/projects/${w.slug}/questions/${q.id}/answer`, { answer: "Se ve bien" });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      await w.until("the initiative in the test copy", async () => (await w.task(w.stepKey!))?.status === "Merged", 12);
       await publicar(w);
       await enProduccion(w);
-      await settled(w, ["pedir", "asi_es", "me_gusta", "construir", "publicar"]);
-      assert.ok(await w.one(`select 1 as x from events where project_id = $1 and type = 'pr.merged' and payload->>'by' = 'auto'`, [w.pid]), "the merge was Plania's");
+      await settled(w, ["pedir", "asi_es", "me_gusta", "construir", "responder", "publicar"]);
+      assert.ok(await w.one(`select 1 as x from events where project_id = $1 and type = 'pr.merged'`, [w.pid]), "the initiative's one pull request was merged after his review");
     });
   });
 });

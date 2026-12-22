@@ -1,5 +1,5 @@
 // PLA-I22: the screen's goals. list_goals / set_goal, behind the same session cookie as the rest of /api.
-// ADR 0022: the screen is the owner, so it sets priority (agents cannot), and moves a goal among its siblings.
+// ADR 0025: the screen is the owner, so it sets priority (agents cannot), and moves a goal among its siblings.
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { withDb } from "../db/client.js";

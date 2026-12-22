@@ -68,7 +68,7 @@ export const COMPANIA_LIB_WORDS = defineWords({
 });
 
 // PLA-21: no weekly budgets. This week's tokens are shown, never checked.
-// PLA-I46-5: used is input + output; the parts come from a server that sends them.
+// PLA-I96-1: used is every kind of token; the parts come from a server that sends them.
 export type Usage = { used: number; last_week?: number; input?: number; output?: number; cache_read?: number; cache_create?: number };
 export type RunnerRole = "product-owner" | "taller" | "research" | "artist" | "asistente";
 export type CompanyRun = {
@@ -154,18 +154,6 @@ export type Company = {
 
 // PLA-I33: what the plumbing blocks read. GET /api/company used to carry it; Máquina's plumbing does now.
 export type Plumbed = Pick<Company, "company" | "settings" | "week" | "projects" | "runs" | "plan">;
-
-export type ProjectSheetData = {
-  slug: string;
-  title: string;
-  goal: string | null;
-  pipeline: { stage: "idea" | "research" | "design" | "planning" | "ready"; count: number; newest: string | null }[];
-  in_progress: { key: string; title: string; status: string; owner: string | null }[];
-  blocked: { key: string; title: string; status: string; why: string }[];
-  next: { key: string; title: string; priority: string | null; yours?: boolean }[];
-  runs: RunBrief[];
-  bot_work?: number;
-};
 
 // NEWPROJ-8: what POST /company/projects returns (NewProject in src/runner/new-project.ts): the team's agent slugs too.
 export type NewProjectResult = { slug: string; key_prefix: string; paused: true; po: string; team: string[]; prompt_doc_id: string | null };
@@ -347,7 +335,7 @@ export function ceoRedirect(search: string): string | null {
   if (sheet?.kind === "equipo") return "/machine";
   return null;
 }
-// Old routes (PLA-I30-2). /goals opens Metas (ADR 0022); /equipo goes to Máquina, where the plumbing lives (PLA-I33).
+// Old routes (PLA-I30-2). /goals opens Metas (ADR 0025); /equipo goes to Máquina, where the plumbing lives (PLA-I33).
 export const LEGACY_REDIRECTS: Record<string, string> = {
   "/ahora": "/ceo",
   "/goals": "/ceo?v=metas",

@@ -17,6 +17,7 @@ Node 22 or newer, pnpm through corepack, a local Postgres on `localhost:5432`.
 | Dev: API on 3738, screen on 5173 | `pnpm dev` | the same |
 | Type-check the server | `pnpm exec tsc --noEmit` | the same |
 | Type-check the screen | `pnpm exec tsc -p ui` | the same |
+| Lint (oxlint against `config/lint-baseline.json`, which may only shrink) | `pnpm lint` | the same |
 | Test | `pnpm test` | the same (the role defaults to `postgres` there) |
 | One test file | `node --import tsx --test test/<name>.test.ts` | the same |
 | Build (both type-checks, then the screen) | `pnpm build` | the same |
@@ -45,9 +46,8 @@ Node 22 or newer, pnpm through corepack, a local Postgres on `localhost:5432`.
 | Background jobs: pollers, audit, backup, push | `src/jobs/` |
 | Stills, El Probador, test copies | `src/captures/` |
 | Requests, Preguntar, idea frames | `src/pedidos/` |
-| El mundo: behaviours, hidden checks, walks, proof clips | `src/world/` (start at `docs/world.md`) |
 | The loop: what runs should exist, and queuing them | `src/runner/loop/` (start at `docs/loop.md`) |
-| Four functions, the tender, the night shift, Pensarlo mejor | `src/runner/functions.ts`, `src/runner/tender/`, `src/runner/night/`, `src/runner/deliberate/` |
+| Four functions, the tender, Pensarlo mejor | `src/runner/functions.ts`, `src/runner/tender/`, `src/runner/deliberate/` |
 | Asking levels, sketches, the new screen and the product map | `src/asking/`, `src/sketches/`, `src/screen/` (`docs/asking.md`, `docs/sketches.md`, `docs/screen.md`) |
 | Plania 2 as a whole: what was built, the numbers, going back | `docs/plania-2.md`, `docs/upgrading.md` |
 | Morning brief | `src/brief/`, `prompts/morning-brief/` |

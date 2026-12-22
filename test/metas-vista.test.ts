@@ -1,4 +1,4 @@
-// ADR 0022: the screen's goal rules, without a browser: Metas on Compañía (lib/metas.ts), Inicio's totals
+// ADR 0025: the screen's goal rules, without a browser: Metas on Compañía (lib/metas.ts), Inicio's totals
 // (lib/metas-linea.ts), the delete sheet's goal rows (lib/borrar.ts) and where the places link.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
