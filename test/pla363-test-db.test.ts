@@ -30,7 +30,7 @@ const scratch = mkdtempSync(path.join(tmpdir(), "plania-363-"));
 const ROOT = path.join(scratch, "worktrees");
 const REPO = path.join(scratch, "repo");
 const ACT = { actor: { agent: "test", session_id: "s-363" } } as never;
-const SHARED = "postgresql://yo:clave@localhost:5432/filmia_verify?schema=public";
+const SHARED = "postgresql://yo:clave@localhost:5432/filmia_verify?schema=public"; // a made-up login: gitleaks:allow
 const APP = `DATABASE_URL=postgresql://localhost:5432/filmia\nTEST_DATABASE_URL=${SHARED}\n`;
 const VERIFY = [{ name: "test", command: "export TEST_DATABASE_URL=postgresql://localhost:5432/filmia_verify; npm run test:db", when: "close" }];
 const HEAD = "c1c2c3c4c5c6c7c8c9c0d1d2d3d4d5d6d7d8d9d0";
@@ -95,7 +95,7 @@ test("PLA-363: only the database name changes, it differs by initiative and it i
   const b = ownTestUrl(SHARED, "filmia", "FIL-I85")!;
   assert.notEqual(a.name, b.name);
   assert.match(a.name, /^filmia_verify_[0-9a-f]{8}$/);
-  assert.equal(a.url, `postgresql://yo:clave@localhost:5432/${a.name}?schema=public`, "host, user, port and options stay");
+  assert.equal(a.url, SHARED.replace("filmia_verify", a.name), "host, user, port and options stay");
   assert.equal(ownTestUrl(SHARED, "filmia", "FIL-I84")!.name, a.name);
   assert.ok(testDbName("x".repeat(50), "p", "I").length <= 63, "within Postgres's limit");
 });
