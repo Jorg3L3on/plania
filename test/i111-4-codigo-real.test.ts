@@ -5,7 +5,7 @@
 // A diff that cannot be read stays unknown; a project whose map was not read keeps the older rule. Throwaway DB.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -27,6 +27,8 @@ const { webCtx } = await import("../src/mcp/tx.js");
 const { runSession } = await import("../src/runner/run-session.js");
 const { saveMap } = await import("../src/screen/map/store.js");
 const { reconcile, viewOnScreens, STEP_REACH } = await import("../src/captures/codigo-real.js");
+const one = await import("../src/runner/one-branch.js");
+const { fotosDelCambio } = await import("../src/captures/fotos-cambio.js");
 const { cambioOf } = await import("../src/captures/muestra.js");
 const { mismatchedOf } = await import("../src/asking/at-end.js");
 const { ROUTE_MISMATCH } = await import("../src/mcp/ideas.js");
@@ -275,5 +277,94 @@ describe("what stays as before", () => {
     const r = await deliver(planned);
     assert.match((r.warnings as string[]).join(" "), /se_ve false but it touches screen files/);
     assert.deepEqual(await evs(planned, STEP_REACH), []);
+  });
+});
+
+// PLA-377: FIL-I93-5 was delivered as 39dee9c, sent back by the final review and delivered again, with nothing new, under
+// its whole sha. Read as another commit, its range was empty, so the step «showed nothing» and lost its photos.
+describe("the same commit delivered again, short and then whole", () => {
+  const BRANCH = "plania/dos-veces";
+  const SHORT = COMMIT.slice(0, 7);
+  let ini: string;
+  const reads: [string, string][] = [];
+  const again = (key: string, commit: string, extra: Json = {}) =>
+    finish(db, { project: P, key, branch: BRANCH, result: { kind: "unit", verdict: "pass", cite: "pnpm test: 3 pass", commit, check_ns: [1, 2] }, pr_url: PR, ...extra } as never, builder as never, {
+      deliveryCopy: () => null,
+      git,
+      // As git answers: nothing between a commit and itself.
+      changedFiles: async (_r: string, from: string, to: string) => {
+        reads.push([from, to]);
+        return from.startsWith(to) || to.startsWith(from) ? [] : ["components/boton.tsx"];
+      },
+    } as never) as Promise<Json>;
+  const step = async () => {
+    const key = ((await createTask(db, { project: P, title: "Color", parent_key: ini, scope: "s", checks: ["Se ve", "Pasa"], status: "Ready" } as never, builder)) as Json).key as string;
+    await raw.query("update tasks set se_ve = true, cambio = 'se_ve' where key = $1", [key]);
+    await claim(db, { project: P, key, action: "claim" } as never, builder);
+    return key;
+  };
+  const sentBack = async (key: string) => {
+    await raw.query("update tasks set status = 'Ready' where key = $1", [key]);
+    await claim(db, { project: P, key, action: "claim" } as never, builder);
+  };
+  const idOf = async (key: string) => (await raw.query("select id from tasks where key = $1", [key])).rows[0].id as string;
+  const event = (key: string, type: string, payload: Json) =>
+    raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, $2, '{"agent":"plania","session_id":"s"}'::jsonb, $3::jsonb from tasks where key = $1`, [key, type, JSON.stringify(payload)]);
+
+  before(async () => {
+    ini = ((await createTask(db, { project: P, kind: "initiative", title: "Dos veces" } as never, webCtx)) as Json).key;
+    await raw.query("update tasks set branch = $2 where key = $1", [ini, BRANCH]);
+    await event(ini, one.ONE_BRANCH_EVENT, { branch: BRANCH, from: null, step_id: null });
+  });
+
+  test("the step keeps its range, its visible mark, its muestra and its photos on the final card", async () => {
+    const key = await step();
+    await both(key, VIEW.carrito, { image: 9 });
+    await again(key, SHORT, { muestra: muestra(VIEW.carrito) });
+    const first = await evs(key, one.STEP_COMMITS_EVENT);
+    await sentBack(key);
+    reads.length = 0;
+    const r = await again(key, COMMIT);
+    assert.equal(r.status, "In review");
+    assert.equal(reads.some(([a, b]) => a.startsWith(b) || b.startsWith(a)), false, "never a commit against itself");
+    assert.deepEqual(await evs(key, one.STEP_COMMITS_EVENT), first, "no second range");
+    const t = await row(key);
+    assert.deepEqual([t.cambio, t.se_ve, t.muestra?.vistas.map((v: Json) => v.key)], ["se_ve", true, ["carrito"]]);
+    const paso = (await fotosDelCambio(db, P, ini))!.pasos.find((p) => p.key === key)!;
+    assert.deepEqual(paso.fotos.map((f) => f.viewport), ["desktop", "phone"]);
+  });
+
+  test("an empty range already recorded gives way to the real one before it; a step with only an empty one keeps it", async () => {
+    const o = { initiativeId: await idOf(ini), branch: BRANCH };
+    const [a, b] = ["a".repeat(40), "b".repeat(40)];
+    const key = await step();
+    await event(key, one.STEP_COMMITS_EVENT, { from: a, to: b.slice(0, 7), branch: BRANCH });
+    await event(key, one.STEP_COMMITS_EVENT, { from: b.slice(0, 7), to: b, branch: BRANCH });
+    assert.equal((await one.stepRangeOf(db, await idOf(key)))!.from, a);
+    assert.equal((await one.pendingRange(db, await idOf(key), o, b)).from, a);
+    assert.equal(await one.nextStepRange(db, await idOf(key), o, b), null);
+    const none = await step();
+    await event(none, one.STEP_COMMITS_EVENT, { from: b, to: b, branch: BRANCH });
+    assert.equal((await one.stepRangeOf(db, await idOf(none)))!.from, b);
+  });
+
+  test("0111 gives the lost mark back, twice over, and leaves a step that really shows nothing alone", async () => {
+    const sql = readFileSync(new URL("../drizzle/migrations/0111_same_commit_mark.sql", import.meta.url), "utf8");
+    const whole = "c".repeat(40);
+    const stored = async (ranges: [string, string][], reach: [string, string[]][]) => {
+      const key = await step();
+      for (const [from, to] of ranges) await event(key, one.STEP_COMMITS_EVENT, { from, to, branch: BRANCH });
+      for (const [real, f] of reach) await event(key, STEP_REACH, { real, files: f });
+      await raw.query("update tasks set se_ve = false, cambio = 'no_se_ve' where key = $1", [key]);
+      return key;
+    };
+    const lost = await stored([[SHORT, "ccccccc"], ["ccccccc", whole]], [["se_ve", ["components/boton.tsx"]], ["no_se_ve", []]]);
+    const internal = await stored([[SHORT, whole]], [["no_se_ve", ["lib/impuestos.ts"]]]);
+    const reworked = await stored([[SHORT, "ddddddd"], ["ddddddd", whole]], [["se_ve", ["components/boton.tsx"]], ["no_se_ve", ["lib/impuestos.ts"]]]);
+    for (let i = 0; i < 2; i++) await raw.query(sql);
+    const mark = async (k: string) => [(await row(k)).cambio, (await row(k)).se_ve];
+    assert.deepEqual(await mark(lost), ["se_ve", true]);
+    assert.deepEqual(await mark(internal), ["no_se_ve", false]);
+    assert.deepEqual(await mark(reworked), ["no_se_ve", false]);
   });
 });

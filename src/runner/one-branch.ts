@@ -130,11 +130,19 @@ export const STEP_ACCEPTED_EVENT = "step.accepted";
 
 export type StepRange = { from: string | null; to: string; branch: string };
 
-/** A step's newest recorded commit range, or null. */
+/** One commit, whether a delivery named it by its short or its whole sha. */
+const shaEq = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+
+/** A step's newest recorded commit range, or null. PLA-377: a commit delivered twice, short and then whole, used to
+ *  record an empty range (short..whole) over the real one; the real one, which ends at that same commit, is read. */
 export async function stepRangeOf(db: Q, stepId: string): Promise<StepRange | null> {
-  const [e] = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, stepId), eq(events.type, STEP_COMMITS_EVENT))).orderBy(desc(events.id)).limit(1);
-  const p = e?.payload as Partial<StepRange> | undefined;
-  return p?.to ? { from: p.from ?? null, to: p.to, branch: p.branch ?? "" } : null;
+  const rows = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, stepId), eq(events.type, STEP_COMMITS_EVENT))).orderBy(desc(events.id));
+  const ranges = rows.map((e) => e.payload as Partial<StepRange>);
+  const newest = ranges[0];
+  if (!newest?.to) return null;
+  const empty = (r: Partial<StepRange>) => !!r.from && !!r.to && shaEq(r.from, r.to);
+  const p = (empty(newest) && ranges.find((r) => r.to && shaEq(r.to, newest.to!) && !empty(r))) || newest;
+  return { from: p.from ?? null, to: p.to!, branch: p.branch ?? "" };
 }
 
 /** Where the next delivery on an initiative's branch starts: the newest `to` any of its steps recorded. */
@@ -157,7 +165,6 @@ export async function branchEndOf(db: Q, initiativeId: string): Promise<string |
 // first parent's side of the merge, so `from..to` is still exactly this step's commits (and the merge commit), and its
 // diff exactly what the step changed, whatever its siblings joined in between.
 export const STEP_INTEGRATED_EVENT = "step.integrated";
-const shaEq = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
 
 /** Where the range of a step joined from its own folder starts, when `to` is the commit its newest join made.
  *  undefined: `to` is not a join's commit (a step built in the initiative's folder). */
@@ -192,9 +199,10 @@ async function rangeStart(db: Q, stepId: string, initiativeId: string, to: strin
 }
 
 /** The range finish records for a step on one branch delivering `to`: from the branch's end so far (a re-delivery after
- *  a change asked starts on top of any later step's commits). Null when `to` is the range it already has. */
+ *  a change asked starts on top of any later step's commits). Null when `to` is the commit it already ends at. */
 export async function nextStepRange(db: Q, stepId: string, one: { initiativeId: string; branch: string }, to: string): Promise<StepRange | null> {
-  if ((await stepRangeOf(db, stepId))?.to === to) return null;
+  const had = await stepRangeOf(db, stepId);
+  if (had && shaEq(had.to, to)) return null;
   return { from: await rangeStart(db, stepId, one.initiativeId, to), to, branch: one.branch };
 }
 
@@ -279,6 +287,6 @@ export async function feedbackStepOf(db: Q, task: { id: string; kind: string; pa
  *  else from the branch's end so far. finish's own checks (the muestra, the secret scan) read this range. */
 export async function pendingRange(db: Q, stepId: string, one: { initiativeId: string; branch: string }, to: string): Promise<StepRange> {
   const had = await stepRangeOf(db, stepId);
-  if (had?.to === to) return had;
+  if (had && shaEq(had.to, to)) return had;
   return { from: await rangeStart(db, stepId, one.initiativeId, to), to, branch: one.branch };
 }
