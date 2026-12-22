@@ -43,7 +43,7 @@ const ALLOW: Record<string, number> = {
   "src/brief/actions.ts": 25,
   "src/brief/facts.ts": 7,
   "src/brief/ideas.ts": 6,
-  "src/brief/merge.ts": 8,
+  "src/brief/merge.ts": 7,
   "src/brief/pipeline.ts": 3,
   "src/brief/plan.ts": 2,
   "src/brief/types.ts": 1,

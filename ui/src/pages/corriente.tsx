@@ -16,7 +16,7 @@ import { MoveButton, PLAN_ASK, type AhoraLinks } from "@/components/corriente/ah
 import { Entrega } from "@/components/corriente/entrega";
 import { TeToca } from "@/components/corriente/tetoca";
 import { Pedir } from "@/components/corriente/pedir";
-import { Asistente, AsistenteLeyendo } from "@/components/corriente/asistente";
+import { pedirInitial } from "@/lib/pedir-picker";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
@@ -68,7 +68,7 @@ import { teamWord } from "@/lib/barra";
 import { nowLine } from "@/lib/edificio";
 import { ApiError, api, type Decision, type OrgCompany, type OrgProject } from "@/lib/api";
 import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, pedirFlotaShows, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
-import { lanesOf, projectOfKey } from "@/lib/corriente-stream";
+import { lanesOf } from "@/lib/corriente-stream";
 import { todosOf, type TodoItem } from "@/lib/todos";
 import { TODOS_WORDS } from "@/lib/todos-words";
 import { pending } from "@/lib/v2";
@@ -697,14 +697,14 @@ export const CorrientePage = () => {
 
   const body = () => {
     if (at.view === "piezas") return <Piezas />;
-    if (at.view === "brief") return <BriefPlace now={now} timeZone={timeZone} />;
+    if (at.view === "brief") return <BriefPlace now={now} timeZone={timeZone} asistente={company?.asistente ?? null} />;
     if (comp.isError && !company) return at.slug ? <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} /> : <CnReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
     if (!company)
       return at.slug ? (
         <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />
       ) : (
         <>
-          {at.view === "asistente" ? <AsistenteLeyendo pedirTo={pedirTo(null)} /> : <CnLoading view={at.view} label={w.loadingCompany} />}
+          <CnLoading view={at.view} label={w.loadingCompany} />
           {at.view === "corriente" && <PedirBar projects={[]} disabled onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
         </>
       );
@@ -782,23 +782,7 @@ export const CorrientePage = () => {
         />
       );
     if (at.view === "pedir")
-      return <Pedir projects={listedProjects(company.projects, new URLSearchParams(location.search).get("p"))} initial={new URLSearchParams(location.search).get("p")} initialText={new URLSearchParams(location.search).get("texto")} initialQuestion={new URLSearchParams(location.search).get("pregunta")} disabled={paused} onAsk={ask} onPictures={refresh} asistenteTo={hrefOf({ view: "asistente" })} pedidosTo={(slug) => linkTo({ slug, tab: "todo" })} dudaTo={(slug, id) => linkTo({ slug, tab: "todo", ver: { kind: "duda", id } })} onResume={async (slug) => (await api.setProjectPaused(slug, false), refresh())} />;
-    if (at.view === "asistente")
-      return (
-        <Asistente
-          threadId={company.asistente.thread_id}
-          unread={company.asistente.unread ?? 0}
-          waiting={company.asistente.state === "waiting_owner"}
-          timeZone={timeZone}
-          invalidate={[["company"]]}
-          pedirTo={pedirTo(null)}
-          workTo={(kind, ref) => {
-            const slug = projectOfKey(ref, summaries.data);
-            if (!slug) return null;
-            return kind === "idea" ? linkTo({ slug, ver: { kind: "pedido", key: ref } }) : linkTo({ slug, ver: { kind: "paso", key: ref } });
-          }}
-        />
-      );
+      return <Pedir projects={listedProjects(company.projects, new URLSearchParams(location.search).get("p"))} initial={pedirInitial(location.search)} initialText={new URLSearchParams(location.search).get("texto")} initialQuestion={new URLSearchParams(location.search).get("pregunta")} disabled={paused} onAsk={ask} onPictures={refresh} onUnsure={async (text) => (await api.postMessage(company.asistente.thread_id, text), refresh())} pedidosTo={(slug) => linkTo({ slug, tab: "todo" })} dudaTo={(slug, id) => linkTo({ slug, tab: "todo", ver: { kind: "duda", id } })} onResume={async (slug) => (await api.setProjectPaused(slug, false), refresh())} />;
     return <NotYet what={w.thisOne} to={legacyHref(at)} />;
   };
 
@@ -824,7 +808,7 @@ export const CorrientePage = () => {
     <div className={(at.slug && project) || at.view === "piezas" ? "cor" : "cor cn"} data-corriente={at.slug ? `proyecto:${at.tab}` : at.view}>
       <span className="cor-aura" aria-hidden />
       {bar ?? (
-        <Head view={at.slug ? (company && !project ? "corriente" : null) : at.view} waiting={todos.waiting} asistenteUnread={company?.asistente.unread ?? 0} now={now} briefToca={briefToca} paused={paused} quiet={!company} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
+        <Head view={at.slug ? (company && !project ? "corriente" : null) : at.view} waiting={todos.waiting} now={now} briefToca={briefToca} paused={paused} quiet={!company} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
       )}
       {project && pausaDe(paused, project.paused) === "ambas" ? (
         <div className="cor-notice amber" role="status" data-banner="paused-both">

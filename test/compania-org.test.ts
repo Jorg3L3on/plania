@@ -34,11 +34,3 @@ test("PLA-21: no budget state: however many tokens, the plumbing line never turn
   assert.equal(lib.plumbingLine({ spend: 900_000_000, running: 1, paused: false }).tone, "ok");
   assert.equal("no_budget" in lib.MEMBER_STATE, false);
 });
-
-test("I33-4 state PR fusionado and pregunta respondida: the result replaces the buttons", () => {
-  assert.equal(lib.actionStateText({ action: "responder", at: "x", result: "" }), "Respondido");
-  assert.equal(lib.actionStateText({ action: "cambios", at: "x", result: "el PO despierta" }), "Cambios pedidos · el PO despierta");
-  // The server writes every approve as "aceptar"; a merge carries result.merged.
-  assert.equal(lib.actionStateText({ action: "aceptar", at: "x", result: { merged: true, base: "sandbox", sha: "a".repeat(40) } }), "Aprobado · en la copia de prueba");
-  assert.equal(lib.actionStateText({ action: "aceptar", at: "x", result: { ticket: "MIA-1", status: "Done" } }), "Aprobado · cerrado");
-});

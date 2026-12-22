@@ -1,54 +1,6 @@
-// PLA-I2-10: the words of the Compañía pieces (components/compania/): the thread, the run list and the owner's
+// PLA-I2-10: the words of the Compañía pieces (components/compania/): the run list and the owner's
 // code, the meters and switches, the plumbing in Máquina. Pure: no "@/" imports.
 import { defineWords } from "./i18n.js";
-
-/** components/compania/use-thread.ts */
-export const COMPANIA_THREAD = defineWords({
-  es: {
-    refusal: {
-      PROJECT_PAUSED: "El proyecto está en pausa: reanúdalo en Máquina.",
-      COMPANY_PAUSED: "La compañía está detenida.",
-      NO_PO: "Este proyecto no tiene PO.",
-      ALREADY_DONE: "Ya se hizo.",
-      MERGE_FAILED: "No se pudo fusionar: revisa el PR.",
-      MERGE_CONFLICT: "Choca con lo último que aceptaste: volvió a Taller para ponerla al día y te llega otra vez.",
-    } as Record<string, string>,
-    refusedCode: (what: string, code: string) => `${what} (${code}).`,
-    asleep: (what: string) => `${what}. Si la máquina está dormida, intenta al despertar.`,
-    couldNotSend: "No se pudo enviar",
-    couldNot: "No se pudo",
-    idea: "idea",
-    ticket: "ticket",
-    asistente: "Asistente",
-    thePo: "el PO",
-    wakes: (who: string) => ` · ${who} despierta`,
-    afterCurrent: (who: string) => ` · ${who} lo toma al terminar lo que corre`,
-    onWake: (who: string) => ` · ${who} lo ve al despertar`,
-    sent: (rest: string) => `Enviado${rest}`,
-  },
-  en: {
-    refusal: {
-      PROJECT_PAUSED: "The project is paused: resume it in Machine.",
-      COMPANY_PAUSED: "The company is stopped.",
-      NO_PO: "This project has no PO.",
-      ALREADY_DONE: "Already done.",
-      MERGE_FAILED: "Could not merge: check the PR.",
-      MERGE_CONFLICT: "It clashes with the last thing you accepted: it went back to Taller to catch up and will reach you again.",
-    },
-    refusedCode: (what: string, code: string) => `${what} (${code}).`,
-    asleep: (what: string) => `${what}. If the machine is asleep, try again when it wakes.`,
-    couldNotSend: "Could not send",
-    couldNot: "Could not do it",
-    idea: "idea",
-    ticket: "ticket",
-    asistente: "Asistente",
-    thePo: "the PO",
-    wakes: (who: string) => ` · ${who} wakes up`,
-    afterCurrent: (who: string) => ` · ${who} takes it after the current run`,
-    onWake: (who: string) => ` · ${who} sees it on waking`,
-    sent: (rest: string) => `Sent${rest}`,
-  },
-});
 
 /** components/compania/sheets.tsx */
 export const COMPANIA_SHEETS = defineWords({

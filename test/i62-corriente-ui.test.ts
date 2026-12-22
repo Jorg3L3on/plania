@@ -41,7 +41,8 @@ test("I62-1: the address round-trips views, projects, tabs and what a tab has op
 
 test("I62-1: a part not drawn yet links to its place in the building with the right parameters", () => {
   assert.equal(lib.legacyHref({}), "/ceo");
-  assert.equal(lib.legacyHref({ view: "asistente" }), "/ceo?asistente");
+  // PLA-379: the Asistente page is gone; its address opens Pedir.
+  assert.equal(lib.atOf("?v=asistente").view, "pedir");
   assert.equal(lib.legacyHref({ slug: "filmia", tab: "todo" }), "/ceo?piso=filmia");
   assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "paso", key: "FIL-42" } }), "/ceo?piso=filmia&f=step%3AFIL-42");
   assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "entrega", id: "d1" } }), "/ceo?piso=filmia&decision=d1");
@@ -68,7 +69,7 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   assert.match(out, /aria-pressed="true" class="cor-opt"/);
   for (const c of ["cor-dot", "cor-agent", "cor-you", "cor-flowline", "cor-logo"]) assert.match(out, new RegExp(`class="([^"]* )?${c}[ "]`), c);
   assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1);
-  const head = html(h(header.Head, { view: "corriente", waiting: 2, asistenteUnread: 1, now: Date.parse("2026-11-17T21:06:00Z") }));
+  const head = html(h(header.Head, { view: "corriente", waiting: 2, now: Date.parse("2026-11-17T21:06:00Z") }));
   // PLA-I81-1: the view of every project is «Proyectos»; «Panel» is each project's entry.
   assert.match(head, /aria-current="page"[^>]*>Todos</);
   // PLA-I120-2: what waits is the count on «Te toca»; the header repeats no page name, no pill and no Pedir.
@@ -323,6 +324,42 @@ test("I62-5: pictures: type and size, said once; no count per request (PLA-I88-1
   assert.equal(stream.projectOfKey("ZZZ-1", []), null);
 });
 
+test("PLA-379: Asistente has no page: no tab, its addresses open Pedir on «No sé de qué proyecto»", async () => {
+  const picker = await load("lib/pedir-picker.ts");
+  assert.ok(!html(h(header.Head, { view: "corriente", waiting: 0, now: 0 })).includes("Asistente"));
+  assert.equal(picker.pedirInitial("?v=asistente"), picker.UNSURE);
+  assert.equal(picker.pedirInitial("?v=pedir&p=_"), picker.UNSURE);
+  assert.equal(picker.pedirInitial("?v=pedir&p=filmia"), "filmia");
+});
+
+test("PLA-379: Pedir without a project goes to Asistente: no modes, no pictures, no past questions", async () => {
+  const { Pedir } = await load("components/corriente/pedir.tsx");
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+  const at = (props: Record<string, unknown>) =>
+    html(h(QueryClientProvider, { client: new QueryClient() }, h(Pedir, { projects: [project("filmia")], initial: "_", onAsk: async () => ({}), onPictures: () => {}, pedidosTo: () => "/t", onResume: async () => {}, ...props })));
+  const unsure = at({ onUnsure: async () => {} });
+  assert.match(unsure, /aria-checked="true"[^>]*data-project="_"[^>]*>No sé de qué proyecto</);
+  assert.match(unsure, /te lo pregunta en Te toca/);
+  assert.ok(!/data-mode=|data-anteriores|type="file"/.test(unsure));
+  const chosen = at({ onUnsure: async () => {}, initial: "filmia" });
+  assert.match(chosen, /data-project="_"/);
+  assert.match(chosen, /data-mode="forma"/);
+  assert.ok(!at({}).includes('data-project="_"'), "not offered where nothing receives it");
+});
+
+test("PLA-379: the Brief's notices are Asistente's messages, newest first, never the owner's", async () => {
+  const { AvisosList } = await load("components/corriente/brief-avisos.tsx");
+  const m = (id: string, at: string, body: string, over: Record<string, unknown> = {}) => ({ id, at, body, author: { agent: "asistente", role: "asistente" }, links: [], actions: [], action_state: null, question_id: null, ...over });
+  const out = html(h(AvisosList, { language: "es", now: Date.parse("2026-12-22T12:00:00Z"), messages: [
+    m("a", "2026-12-20T10:00:00Z", "Filmia lleva 2 días sin movimiento."),
+    m("b", "2026-12-22T10:00:00Z", "Está en sandbox.", { question_id: "q1" }),
+    m("c", "2026-12-22T11:00:00Z", "Quiero algo", { author: { agent: "owner", role: "ceo" } }),
+  ] }));
+  assert.ok(out.indexOf('data-aviso="b"') < out.indexOf('data-aviso="a"'));
+  assert.ok(!out.includes("Quiero algo") && !out.includes("sandbox"));
+  assert.equal((out.match(/Ver en Te toca/g) ?? []).length, 1);
+});
+
 // ---- PLA-I62-6: Tablero, Paso, Equipo
 const equipo = await load("components/corriente/equipo.tsx");
 
@@ -384,7 +421,7 @@ test("I62-9: each old building address opens its screen in La corriente", async 
   };
   const cases: [string, string][] = [
     ["?edificio", "?v=tetoca"],
-    ["?asistente", "?v=asistente"],
+    ["?asistente", "?v=pedir&p=_"],
     ["?nuevo", "?hoja=nuevo"],
     ["?decision=abc", "?v=tetoca&decision=abc"],
     ["?piso=filmia", "?proyecto=filmia"],

@@ -435,10 +435,16 @@ replacing the database it uses. `--url` names another server.
 
 ## Morning brief
 
-A daily brief of every project, made by a headless `claude -p` on this machine with the owner's own Claude subscription
+A daily brief of every active project, made by a headless `claude -p` on this machine with the owner's own Claude subscription
 (no API key, nothing paid) and shown in Compañía (`/ceo?v=brief`). It runs once a day at `run_at` (default 07:00, local time) and on
 "Generate now". Passes A (brief) and B (ideas) are read-only: they read Plania with a read token and each repo with
 `git`, and write nothing.
+
+A project whose runs are paused is left out of the brief while it is paused, whatever its switch in Ajustes says; with
+every project paused, no pass runs. The daily run skips pass B, and keeps the ideas nobody acted on, when no step, idea
+or PR of the active projects moved since the last ideas; "Generate now" always runs it. "Avisos" on the page shows what
+Asistente tells the owner: its two-hour check (a quiet project or a stuck step is reported once, not on every check),
+what Send to Plania left, and where a request sent without a project went.
 
 To turn it on:
 

@@ -5,7 +5,7 @@
 // reads actionEffect().
 import type { Plumbed } from "./compania";
 import { tokens, type Tone } from "./compania";
-import type { MachinePlumbing, OrgLight, OrgMember, OrgMemberState, OrgPlumbing, ThreadAction, ThreadActionState, ThreadMessage } from "./api";
+import type { MachinePlumbing, OrgLight, OrgMember, OrgMemberState, OrgPlumbing, ThreadAction, ThreadMessage } from "./api";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 export const ORG_WORDS = defineWords({
@@ -37,11 +37,6 @@ export const ORG_WORDS = defineWords({
       aceptar: "La entrega pasa a Hecho y arranca el siguiente paso.",
       fusionar: "Se integra a la copia de prueba; lo publicado no cambia. Luego arranca el siguiente paso.",
     } as Partial<Record<ThreadAction, string>>,
-    done: { aceptar: "Aprobado · cerrado", cambios: "Cambios pedidos", responder: "Respondido", fusionar: "Aprobado · en la copia de prueba" } as Record<ThreadAction, string>,
-    // PLA-I99-11: a step of an initiative built on one branch, accepted: it lands with the initiative's PR.
-    landsWith: (title: string) => `Aprobado · llega con «${title}»`,
-    // PLA-I99-11: the line under Aprobar on a step of an initiative built on one branch.
-    landsWithEffect: (title: string) => `Queda aprobado; llega a la copia de prueba con «${title}», cuando se integre la iniciativa completa.`,
   },
   en: {
     light: { ok: "Fine", needs_owner: "Needs you", failed: "Failed", blocked: "Blocked", late: "Late", quiet: "Quiet", paused: "Paused" },
@@ -68,9 +63,6 @@ export const ORG_WORDS = defineWords({
       aceptar: "The delivery moves to Done and the next step starts.",
       fusionar: "It goes into the test copy; what is published does not change. Then the next step starts.",
     },
-    done: { aceptar: "Approved · closed", cambios: "Changes asked", responder: "Replied", fusionar: "Approved · in the test copy" },
-    landsWith: (title: string) => `Approved · lands with “${title}”`,
-    landsWithEffect: (title: string) => `It stays approved; it reaches the test copy with “${title}”, once the whole initiative lands.`,
   },
 });
 
@@ -122,46 +114,15 @@ export function plumbingLine(p: OrgPlumbing, language: Language = getLanguage())
 
 // ---- threads
 
-export const THREAD_PAGE = 30;
-
 // PLA-43: an approve button names its effect. fusionar is a delivery with a PR (merged into the test copy, never
 // main); aceptar is one without (the ticket goes to Done). The server offers exactly one of the two.
 /** The Spanish labels, kept for their readers. */
 export const ACTION_LABEL: Record<ThreadAction, string> = ORG_WORDS.es.action;
 // What each approve button does, in one line under the buttons.
-/** The Spanish lines, kept for their readers; the screen reads actionEffect(). */
+/** The Spanish lines, kept for their readers. */
 export const ACTION_EFFECT: Partial<Record<ThreadAction, string>> = ORG_WORDS.es.effect;
-export const actionEffect = (a: ThreadAction, language: Language = getLanguage()): string | undefined => words(ORG_WORDS, language).effect[a];
-/** The one line under a message's approve button. PLA-I99-11: a step that lands with its initiative says so. */
-export function messageEffect(m: Pick<ThreadMessage, "actions" | "lands_with">, language: Language = getLanguage()): string | undefined {
-  if (m.lands_with && m.actions.includes("aceptar")) return words(ORG_WORDS, language).landsWithEffect(m.lands_with);
-  return m.actions.map((a) => actionEffect(a, language)).find(Boolean);
-}
-// "Aprobado · cerrado", "Aprobado · en la copia de prueba", "Cambios pedidos · el PO despierta".
-// The server records every approve as action "aceptar"; a merge carries result.merged.
-export function actionStateText(s: ThreadActionState, language: Language = getLanguage()): string {
-  const { done, landsWith } = words(ORG_WORDS, language);
-  const raw = s.result;
-  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
-  if (s.action === "fusionar" || (s.action === "aceptar" && obj?.merged)) return done.fusionar;
-  // PLA-I99-11: an accepted step of an initiative built on one branch: nothing merged, it lands with its initiative.
-  if (s.action === "aceptar" && typeof obj?.lands_with === "string" && obj.lands_with) return landsWith(obj.lands_with);
-  if (s.action === "aceptar") return done.aceptar;
-  const head = done[s.action] ?? s.action;
-  // The server records an object ({ticket, status}); never print it raw.
-  const result = typeof raw === "string" ? raw.trim() : obj ? String(obj.status ?? "").slice(0, 12) : "";
-  if (!result) return head;
-  return result.toLowerCase().startsWith(head.toLowerCase()) ? result : `${head} · ${result}`;
-}
-
 // A message waits on the owner while it offers an action nobody took yet.
 export const waitsOnOwner = (m: ThreadMessage) => m.actions.length > 0 && m.action_state === null;
-
-// The thread opens on its last THREAD_PAGE messages, with "Ver anteriores" for the rest (open question 1).
-export const visibleMessages = (messages: ThreadMessage[], shown: number) => {
-  const sorted = [...messages].sort((a, b) => a.at.localeCompare(b.at));
-  return { messages: sorted.slice(Math.max(0, sorted.length - shown)), hidden: Math.max(0, sorted.length - shown) };
-};
 
 // ---- Máquina: the plumbing blocks reuse the PLA-I30 pieces, which read this shape.
 export const plumbedOf = (p: MachinePlumbing): Plumbed => ({

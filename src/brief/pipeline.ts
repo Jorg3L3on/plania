@@ -8,14 +8,14 @@
 // is fail. Stale rows (a run that died with the server) are marked fail by markStaleRuns.
 //
 // The 07:00 schedule, the fallback_at timer and waiting out the plan guard are in schedule.ts (PLA-I41-6).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
-import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type pg from "pg";
 import type { Db } from "../db/client.js";
-import { briefChecks, briefPlanRequests, briefRuns, morningBriefs, projects, tasks, type BriefPassRecord, type BriefRunStatus } from "../db/schema.js";
+import { briefChecks, briefRuns, morningBriefs, projects, pullRequests, tasks, type BriefPassRecord, type BriefRunStatus } from "../db/schema.js";
 import { writeTx } from "../mcp/tx.js";
 import { buildBrief as defaultBuildBrief, ASISTENTE_ACTOR } from "../runner/asistente.js";
 import { liveRuns as defaultLiveRuns, releaseReservation, reserveSlot, settleRunner } from "../runner/runner.js";
@@ -30,8 +30,8 @@ async function readyIdeas(db: Db, slugs: string[]) {
   const done = await actedTargetKeys(db);
   return (await ideasInMotion(db, slugs)).filter((i) => (i.next === "sketch_ready" || i.next === "research_ready") && !done.has(i.key));
 }
-import { briefWindow, buildFacts, type Facts } from "./facts.js";
-import { mergeBrief, projectionLines, type OpenIdea, type PassResult, type WaitingPaused } from "./merge.js";
+import { briefWindow, buildFacts } from "./facts.js";
+import { mergeBrief, projectionLines, type OpenIdea, type PassResult } from "./merge.js";
 import { loadPassPrompts, readSchemaText, type SystemVars } from "./prompts.js";
 import { loadBriefProjects, loadBriefSettings, resolveBriefSettings } from "./settings.js";
 import { BriefPassOutput, Idea, IdeasPassOutput, type BriefData } from "./types.js";
@@ -213,14 +213,49 @@ async function yesterdayIdeas(db: Db, today: string): Promise<Idea[]> {
   return ideas.filter((i) => !seen.has(i.id));
 }
 
-/** D7: Send to Plania targets waiting because their project's runs are paused (still paused per the facts). */
-async function waitingPaused(db: Db, facts: Facts | null): Promise<WaitingPaused[]> {
-  const rows = await db.select({ targets: briefPlanRequests.targets }).from(briefPlanRequests).where(eq(briefPlanRequests.status, "open"));
-  const stillPaused = (slug: string) => {
-    const p = facts?.projects.find((x) => x.slug === slug);
-    return p ? p.runs_paused : true;
-  };
-  return rows.flatMap((r) => r.targets.filter((t) => t.state === "waiting_paused" && stillPaused(t.slug)).map((t) => ({ slug: t.slug, codes: t.codes })));
+// ---- PLA-379: the ideas pass only when something important changed
+
+/**
+ * What the ideas were made from: the steps, initiatives and ideas of the projects with ideas on (where each stands),
+ * their pull requests, and the settings that shape the pass. No date and no age in it, so a quiet day gives the same value.
+ */
+export async function ideasBasis(db: Db, slugs: string[], shape: unknown): Promise<string> {
+  const rows = slugs.length
+    ? await db
+        .select({ project: projects.slug, key: tasks.key, title: tasks.title, status: tasks.status, stage: tasks.stage, promoted: tasks.promotedTo })
+        .from(tasks)
+        .innerJoin(projects, eq(projects.id, tasks.projectId))
+        .where(inArray(projects.slug, slugs))
+        .orderBy(asc(projects.slug), asc(tasks.key))
+    : [];
+  const prs = slugs.length
+    ? await db
+        .select({ project: projects.slug, number: pullRequests.number, state: pullRequests.state })
+        .from(pullRequests)
+        .innerJoin(projects, eq(projects.id, pullRequests.projectId))
+        .where(inArray(projects.slug, slugs))
+        .orderBy(asc(projects.slug), asc(pullRequests.number))
+    : [];
+  return createHash("sha1").update(JSON.stringify([[...slugs].sort(), shape, rows, prs])).digest("hex").slice(0, 16);
+}
+
+/** True when the last run that dealt with ideas ended well on this same basis. */
+async function ideasUnchanged(db: Db, basis: string): Promise<boolean> {
+  const [last] = await db
+    .select({ passes: briefRuns.passes })
+    .from(briefRuns)
+    .where(and(isNotNull(briefRuns.endedAt), sql`${briefRuns.passes} ? 'ideas'`))
+    .orderBy(desc(briefRuns.startedAt))
+    .limit(1);
+  const p = last?.passes.ideas;
+  return !!p && (p.status === "ok" || p.status === IDEAS_UNCHANGED) && p.basis === basis;
+}
+export const IDEAS_UNCHANGED = "unchanged";
+
+/** The GitHub repo of each of these projects that has one. */
+async function reposOf(db: Db, slugs: string[]): Promise<Map<string, string>> {
+  const rows = slugs.length ? await db.select({ slug: projects.slug, settings: projects.settings }).from(projects).where(inArray(projects.slug, slugs)) : [];
+  return new Map(rows.flatMap((r) => (r.settings.github?.repo ? [[r.slug, r.settings.github.repo] as const] : [])));
 }
 
 /** Ticket keys named in the items that are settled (Done, Won't do). */
@@ -330,6 +365,9 @@ async function execute(db: Db, runId: string, opts: RunBriefOptions, deps: RunBr
   const wanted = new Set<BriefPass>(opts.passes ?? ["brief", "ideas"]);
   if (!s.ideas_enabled || !included.some((p) => p.include_ideas)) wanted.delete("ideas");
   let factsOnly: string | null = opts.factsOnly ?? null;
+  // PLA-379: the brief covers active projects only; with every chosen one paused there is nothing for Claude to read.
+  const anyChosen = bps.some((p) => stored.projects[p.slug]?.include ?? true);
+  if (!factsOnly && anyChosen && !included.length) factsOnly = say(PIPELINE_WORDS, s.language === "es" ? "es" : "en").allPaused;
   const passes: Record<string, BriefPassRecord> = {};
   const setRun = (patch: Partial<typeof briefRuns.$inferInsert>) => db.update(briefRuns).set(patch).where(eq(briefRuns.id, runId));
 
@@ -417,9 +455,24 @@ async function execute(db: Db, runId: string, opts: RunBriefOptions, deps: RunBr
       } else if (FACTS_ONLY_REASONS.has(a.reason)) factsOnly = a.reason === "aborted" ? ceilingText(s.language, stored.fallback_at, opts.ceilingLabel ?? "the run was stopped") : a.summary;
       else brief = { ok: false, summary: a.summary };
     }
+    const ideaSlugs = included.filter((p) => p.include_ideas).map((p) => p.slug);
+    const leftOut = new Set(bps.filter((p) => !p.include).map((p) => p.slug));
+    const earlier = (await yesterdayIdeas(db, localDate)).filter((i) => !leftOut.has(i.app));
+    const acted = await actedIdeaIds(db);
+    let kept: Idea[] = [];
     if (!factsOnly && wanted.has("ideas")) {
-      const b = await run("ideas", IdeasPassOutput);
-      if (b.ok) ideas = { ok: true, data: b.data };
+      const basis = await ideasBasis(db, ideaSlugs, [s.ideas_per_project, s.language, s.hidden_refs, s.model]);
+      // Only the morning's own run may skip it: «Generar ahora» is the owner asking for it.
+      const still = opts.trigger === "schedule" ? earlier.filter((i) => !acted.has(i.id)) : [];
+      if (still.length && (await ideasUnchanged(db, basis))) {
+        kept = still;
+        passes.ideas = { status: IDEAS_UNCHANGED, basis };
+        await setRun({ passes: { ...passes } });
+      }
+      const b = kept.length ? null : await run("ideas", IdeasPassOutput);
+      if (b && passes.ideas) passes.ideas = { ...passes.ideas, basis };
+      if (!b) ideas = null;
+      else if (b.ok) ideas = { ok: true, data: b.data };
       else ideas = { ok: false, summary: b.summary };
     }
 
@@ -446,12 +499,13 @@ async function execute(db: Db, runId: string, opts: RunBriefOptions, deps: RunBr
       ideas,
       factsOnly,
       serverLines,
-      openIdeas: await openIdeas(db, included.filter((p) => p.include_ideas).map((p) => p.slug)),
-      yesterdayIdeas: await yesterdayIdeas(db, localDate),
-      waitingPaused: await waitingPaused(db, facts),
+      openIdeas: await openIdeas(db, ideaSlugs),
+      yesterdayIdeas: earlier,
+      ideasKept: kept,
+      leftOutRepos: await reposOf(db, [...leftOut]),
       settledKeys: await settledKeys(db, brief?.ok ? brief.data.items : []),
       setAside: await setAsideItems(db, localDate),
-      actedIdeas: await actedIdeaIds(db),
+      actedIdeas: acted,
       ideaSeen: await ideaSeen(db, localDate),
       ideasReady: await readyIdeas(db, included.map((p) => p.slug)),
     });
@@ -477,10 +531,12 @@ async function execute(db: Db, runId: string, opts: RunBriefOptions, deps: RunBr
 // PLA-I2-10: the pipeline's lines for the page, in the brief's language; the Spanish is unchanged.
 export const PIPELINE_WORDS = defineWords({
   es: {
+    allPaused: "Los proyectos del brief están en pausa. El brief cubre solo los proyectos activos.",
     signIn: (detail: string) => `Claude no pudo iniciar sesión (${detail}). Corre \`claude\` en la máquina, escribe /login y pulsa Generar ahora.`,
     ceiling: (fallbackAt: string, because: string) => `El brief completo no corrió antes de las ${fallbackAt} porque ${because}. Pulsa Generar ahora cuando esté libre.`,
   },
   en: {
+    allPaused: "Every project in the brief is paused. The brief covers active projects only.",
     signIn: (detail: string) => `Claude could not sign in (${detail}). Run \`claude\` on the machine, type /login, then press Generate now.`,
     ceiling: (fallbackAt: string, because: string) => `The full brief didn't run by ${fallbackAt} because ${because}. Press Generate now when it's free.`,
   },

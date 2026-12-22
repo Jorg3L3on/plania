@@ -656,3 +656,11 @@ test("PLA-I88-15: sketch first keeps the idea unpromoted, not now creates nothin
   assert.match(summary!.body, /- W1: not now, the goal is retention\./);
   assert.match(summary!.body, new RegExp(`- W2 gets a sketch first, as ${idea2.key}\\.`));
 });
+
+test("PLA-379: in Spanish the summary names each idea by its title, with no key and no English", () => {
+  const req = { codes: ["W1", "W2"], ideas: [{ code: "W1", title: "Tablero" }, { code: "W2", title: "Avisos" }], targets: [{ slug: "workia", codes: ["W1", "W2"], results: [{ code: "W1", status: "created", initiative_key: "WRK-I9", ticket_keys: ["WRK-1"] }, { code: "W2", status: "failed", note: "no bot" }] }] };
+  assert.deepEqual(plan.summaryLines(req as never, new Map([["workia", "Workia"]]), "es"), [
+    "«Tablero» quedó planeada en Workia con 1 paso, sin empezar.",
+    "«Avisos» no se pudo planear en Workia. El motivo está en la idea, en el Brief.",
+  ]);
+});

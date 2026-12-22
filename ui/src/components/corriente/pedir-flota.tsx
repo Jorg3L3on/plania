@@ -174,7 +174,6 @@ export const PedirFlota = ({
             disabled={disabled}
             onAsk={onAsk}
             onPictures={onPictures}
-            asistenteTo=""
             pedidosTo={pedidosTo}
             dudaTo={dudaTo}
             onResume={onResume}

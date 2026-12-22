@@ -4,14 +4,15 @@ import { LOCALE } from "./locale.js";
 // PLA-I2-10: the words are in CORRIENTE_LIB_WORDS, in both languages. TAB_NAME and MODES keep their Spanish for their
 // readers; the screen reads tabName() and modesOf().
 //   (nothing)                 the stream, every project by stage
-//   ?v=tetoca|asistente|pedir|brief|piezas   the global pages (piezas is the internal kit page; brief is PLA-I63)
+//   ?v=tetoca|pedir|brief|piezas   the global pages (piezas is the internal kit page; brief is PLA-I63). PLA-379: the
+//                             Asistente page is gone; ?v=asistente opens Pedir
 //   ?proyecto=<slug>[&t=<door>] a project: its Panel (PLA-I81, the entry), its list (t=todo, PLA-I64), or a door
 //                             (hecho, equipo, motores, maquinas, ajustes)
 //   &ver=<kind>:<ref>         what a tab has open (a paso, a pedido, an idea, a PR, a doc, an entrega, a teammate…)
 //   &paso=<K>                 PLA-I3-5: the step open in the side panel beside the list (the list stays); never with ver
 // The stream is the first screen; inside a project it shrinks to a strip on top.
 
-export const VIEWS = ["corriente", "tetoca", "asistente", "pedir", "brief", "piezas"] as const;
+export const VIEWS = ["corriente", "tetoca", "pedir", "brief", "piezas"] as const;
 export type View = (typeof VIEWS)[number];
 
 // PLA-I64-7: inside a project there is one list (todo, the entry) and its doors: Archivo, Hecho, Equipo (with
@@ -250,7 +251,7 @@ export function atOf(search: string): At {
   const listLine = /^(sueltos|guardadas)(:|$)/.test(q.get("ver") ?? "");
   const tab: Tab = ver && (!t || (q.get("t") && OLD_TAB[q.get("t")!] && tabOfVer(ver) !== t)) ? tabOfVer(ver) : (t ?? (step || listLine ? "todo" : ENTRY));
   const v = q.get("v") as View | null;
-  const view: View = slug ? "corriente" : v && (VIEWS as readonly string[]).includes(v) ? v : "corriente";
+  const view: View = slug ? "corriente" : v && (VIEWS as readonly string[]).includes(v) ? v : q.get("v") === "asistente" ? "pedir" : "corriente";
   const paso = tab === "todo" ? step : null;
   return paso ? { view, slug, tab, ver, paso } : { view, slug, tab, ver };
 }
@@ -294,7 +295,6 @@ export function oldProjectHref(slug: string, search: string): string {
 export function legacyHref(at: Partial<At>): string {
   const slug = at.slug ?? null;
   if (!slug) {
-    if (at.view === "asistente") return "/ceo?asistente";
     if (at.view === "tetoca") return "/ceo?edificio";
     if (at.view === "brief") return "/ceo?v=brief";
     return "/ceo";
@@ -459,7 +459,7 @@ export function slashFocuses(e: { key: string; meta?: boolean; ctrl?: boolean; a
 }
 
 // ---- PLA-I62-9: the building's addresses, each to its screen in La corriente (null: nothing to move).
-//   ?edificio (Oficina) → Te toca · ?asistente → Asistente · ?nuevo → the Nuevo proyecto sheet · ?decision=<id> → its card
+//   ?edificio (Oficina) → Te toca · ?asistente → Pedir, with no project chosen · ?nuevo → the Nuevo proyecto sheet · ?decision=<id> → its card
 //   in Te toca · ?piso=<slug> → the project (with ?nivel=maquinas → Máquinas) · ?f=<ficha ref> → its tab and what it
 //   opens · ?m=<slug>:<agent> → the teammate · ?plan=<slug> → the board · ?add=<slug> → Sumar. ?doc=<id> stays (a sheet).
 const FICHA_TAB: Record<string, Tab> = { resumen: "todo", pedido: "todo", ideas: "todo", diseno: "todo", prs: "camino", docs: "ajustes", motores: "motores" };
@@ -468,7 +468,7 @@ export function fromBuilding(search: string, ref: { kind: string; [k: string]: u
   const legacy = ["edificio", "asistente", "nuevo", "decision", "piso", "f", "m", "plan", "add", "nivel"].some((k) => q.has(k));
   if (!legacy) return null;
   const keep: Record<string, string> = q.has("doc") ? { doc: q.get("doc")! } : {};
-  if (q.has("asistente")) return searchOf({ view: "asistente", extra: keep });
+  if (q.has("asistente")) return searchOf({ view: "pedir", extra: { ...keep, p: "_" } });
   if (q.has("nuevo")) return searchOf({ view: "corriente", extra: { ...keep, hoja: "nuevo" } });
   const slug = refSlug ?? q.get("piso");
   if (q.has("decision") && !slug) return searchOf({ view: "tetoca", extra: { ...keep, decision: q.get("decision")! } });
