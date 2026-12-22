@@ -14,15 +14,26 @@ const W = (language: Language = getLanguage()) => words(PANTALLA_WORDS, language
 
 /** The paths of the screen. The home stays Inicio (the logo); Te toca has a page of its own. */
 // PLA-373: pedir is kept only so its old address redirects (App.tsx); the page is gone.
-export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", compania: "/ceo" } as const;
+export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", compania: "/ceo", brief: "/brief" } as const;
+
+export type NavPlace = "compania" | "teToca" | "brief";
 
 /**
- * The header's nav: Proyectos, then Te toca (PLA-372: the projects first, Compañía named Proyectos; PLA-373: no Pedir page since
- * Proyectos has its own Pedir, and no switch: this is the only screen).
+ * The header's nav: Proyectos, Te toca, Brief (PLA-372: the projects first, Compañía named Proyectos; PLA-373: no Pedir
+ * page and no switch: this is the only screen; PLA-I123-1: Brief is a place of its own).
  */
-export function screenNav(language?: Language): { to: string; label: string; place: "teToca" | "compania" }[] {
+export function screenNav(language?: Language): { to: string; label: string; place: NavPlace }[] {
   const w = W(language);
-  return (["compania", "teToca"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
+  return (["compania", "teToca", "brief"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
+}
+
+/** The nav's place an address belongs to. The brief also shows inside Proyectos (/ceo?v=brief): that is Brief. */
+export function navPlace(pathname: string, search = ""): NavPlace | null {
+  const under = (p: string) => pathname === p || pathname.startsWith(`${p}/`);
+  if (under(SCREEN_PATHS.brief)) return "brief";
+  if (under(SCREEN_PATHS.teToca)) return "teToca";
+  if (under(SCREEN_PATHS.compania)) return new URLSearchParams(search).get("v") === "brief" ? "brief" : "compania";
+  return null;
 }
 
 // ---- the owner's words, clean

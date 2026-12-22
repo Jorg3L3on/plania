@@ -1,7 +1,6 @@
 // The Pedir palette (ui/src/components/paleta/paleta.tsx): one field, from any screen, to ask a project for something
-// or go to a project or a screen. ⌘K / Ctrl+K opens it; the header's button does the same on a phone. Its keys, which
-// project it starts on and its rows, tested without a browser (test/paleta.test.ts). ADR 0008: La corriente's bar stays
-// the Pedir inside a project; this is the Pedir for the whole app.
+// or go to a project or a screen. ⌘K / Ctrl+K, `/` or the floating button open it. Its keys, which project it starts on
+// and its rows, tested without a browser (test/paleta.test.ts). ADR 0008: it is the one Pedir of the app (PLA-I123-1).
 // Pure and relative imports only, so the node tests load it.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
@@ -10,7 +9,6 @@ export const PALETA_WORDS = defineWords({
     abrir: "Pedir",
     titulo: "Pedir o ir a…",
     campo: "Qué necesitas, o adónde ir",
-    placeholder: "Pide algo, o escribe un proyecto o una pantalla…",
     placeholderDestino: "Elige el proyecto…",
     proyecto: "Proyecto",
     cambiarProyecto: (p: string) => `Proyecto: ${p}. Cambiar con @`,
@@ -33,7 +31,6 @@ export const PALETA_WORDS = defineWords({
     abrir: "Ask",
     titulo: "Ask or go to…",
     campo: "What you need, or where to go",
-    placeholder: "Ask for something, or type a project or a screen…",
     placeholderDestino: "Pick the project…",
     proyecto: "Project",
     cambiarProyecto: (p: string) => `Project: ${p}. Change it with @`,
@@ -64,11 +61,6 @@ export function esMac(platform: string): boolean {
   return /mac|iphone|ipad|ipod/i.test(platform);
 }
 
-/** The hint shown on the header's button. */
-export function atajoTexto(mac: boolean): string {
-  return mac ? "⌘K" : "Ctrl K";
-}
-
 /**
  * What ⌘K / Ctrl+K does now: open the palette, close it (the same key toggles), or nothing. It works from inside any
  * field (it is a chord, nothing anyone types), but never over another dialog (the wizard, a sheet): the palette would
@@ -84,11 +76,14 @@ export function atajo(e: Tecla, mac: boolean, estado: { abierta: boolean; otroDi
 
 // ---- Which project it starts on
 
-/** The project the screen is on: /p/<slug>, or La corriente's floor (/ceo?piso=<slug>). */
+/** The project the screen is on: /p/<slug>, or La corriente's (/ceo?proyecto=<slug>; the Pedir page's ?p=, the old ?piso=). */
 export function proyectoDeRuta(pathname: string, search: string): string | null {
   const p = pathname.match(/^\/p\/([^/?#]+)/);
   if (p) return decodeURIComponent(p[1]!);
-  if (pathname === "/ceo") return new URLSearchParams(search).get("piso");
+  if (pathname === "/ceo") {
+    const q = new URLSearchParams(search);
+    return q.get("proyecto") ?? q.get("p") ?? q.get("piso");
+  }
   return null;
 }
 

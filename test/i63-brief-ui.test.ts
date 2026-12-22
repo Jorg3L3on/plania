@@ -298,7 +298,7 @@ test("I63-5: /brief, the Te toca link and a plan notice open /ceo?v=brief; Brief
   assert.match(org, /link: "\/ceo\?v=brief" \} : null/);
   assert.match(readFileSync(new URL("../src/brief/pipeline.ts", import.meta.url), "utf8"), /link: "\/ceo\?v=brief"/);
   const shell = readFileSync(new URL("../ui/src/components/app-shell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /\["\/ceo", "\/machine"\]/);
+  assert.match(shell, /fullBleed = \["\/ceo", "\/machine", SCREEN_PATHS\.brief, SCREEN_PATHS\.teToca\]/);
   for (const gone of ["../ui/src/pages/brief.tsx", "../ui/src/components/brief/city.tsx"]) assert.equal(existsSync(new URL(gone, import.meta.url)), false, gone);
   assert.equal(lib.legacyHref({ view: "brief" }), "/ceo?v=brief");
 });

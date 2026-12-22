@@ -1,6 +1,6 @@
 # 0008. One Pedir bar inside a project, one Pedir palette for the app
 
-Status: Accepted
+Status: Accepted, amended 2026-12-22 (PLA-I123-1: one Pedir)
 Recorded: 2026-11-21 (Inicio redesign)
 
 ## Context
@@ -43,3 +43,17 @@ no longer has a field of its own.
 - `ui/src/components/paleta/paleta.tsx`, mounted once in `ui/src/components/app-shell.tsx`.
 - `ui/src/components/corriente/pedir-bar.tsx`: the project's bar, unchanged.
 - `test/pla87-pedir-home.test.ts`: the route, the modes and the limit, now read from the palette.
+
+## Amended: one Pedir (PLA-I123-1)
+
+The owner approved a screen where every page has the same round button at the bottom right. So there is one Pedir for
+the whole app, the palette, and the first half of the decision above no longer holds:
+
+- The floating button opens the palette on every screen inside the shell. ⌘K / Ctrl+K and `/` open it too. The header has
+  no Pedir button.
+- The bar at the foot of Proyectos (`pedir-bar.tsx`) and the project's own floating button are gone. The palette took what
+  only they did: pictures (chosen, pasted or dropped), «Reanudar y pedir» for a paused project, a way to a question's
+  answer, and «Lo pedido» (also beside the floating button on a computer).
+- It starts on the project of the screen, now also for `/ceo?proyecto=<slug>`.
+- The project's Pedir panel (`pedir-flota.tsx`) stays for one thing: the Mapa's «Pedir un cambio aquí», which asks about
+  one screen with its photo.

@@ -43,8 +43,3 @@ test("PLA-I92-10 F-5: the service worker registers only where it can, after /sw.
   assert.match(src, /swScriptOk\(script\)/);
   assert.match(src, /\.catch\(\(\) => markSw\("off:register"\)\)/);
 });
-
-test("PLA-I92-10 F-5: the Pedir bar picks a project even when mounted before the projects arrive (PLA-373: the /pedir page is gone)", () => {
-  // The bar mounted before the projects arrived kept an empty pick; it now falls back to the first.
-  assert.match(read("components/corriente/pedir-bar.tsx"), /const slug = entries\.some\(\(x\) => x\.project\.slug === picked\) \? picked : firstPick\(entries, initial\);/);
-});

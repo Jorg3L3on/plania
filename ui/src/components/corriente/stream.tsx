@@ -4,7 +4,7 @@
 // skipped). Amber waits on him and carries its one action; violet is being worked on; red is overdue; green is what was
 // done today. Paused projects sit in one strip. What each row holds is lib/todos.ts; this file only draws it.
 // A phone (todos.css) gets the same rows in its own shape: seven bars and what waits on him.
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import type { OrgProject } from "@/lib/api";
 import { COLUMNS, columnName, type Column } from "@/lib/corriente-stream";
@@ -309,7 +309,6 @@ export const Stream = ({
   onGoal,
   resuming,
   stopped,
-  pedir,
 }: {
   todos: Todos;
   projects: OrgProject[];
@@ -324,16 +323,14 @@ export const Stream = ({
   resuming: string | null;
   /** The company is stopped: its one button resumes it. */
   stopped?: { busy: boolean; onResume: () => void } | null;
-  pedir: ReactNode;
 }) => {
   const w = words(TODOS_WORDS);
   const sw = words(STREAM_WORDS);
   const [opened, setOpened] = useState<Opened | null>(null);
   const { active, paused, headline } = todos;
-  // ProyectosVacio: no project yet is one centred state with the page's one white button; the bar waits under it.
+  // ProyectosVacio: no project yet is one centred state with the page's one white button.
   if (!active.length && !paused.length && onNew)
     return (
-      <>
         <div className="cn-page-state cn-empty-co">
           <CnState
             icon="folder"
@@ -347,8 +344,6 @@ export const Stream = ({
             }
           />
         </div>
-        {pedir}
-      </>
     );
   const hands: Hands = { acts, links, onGoal, opened, onOpen: (o) => setOpened((was) => (was?.anchor === o.anchor ? null : o)) };
   const busyCols = new Set(active.flatMap((r) => r.lines.flat().map((i) => i.col)));
@@ -450,7 +445,6 @@ export const Stream = ({
           </>
         )}
       </div>
-      {pedir}
       {opened?.kind === "answer" && openItem && openProject && <Responder key={openItem.id} p={openProject} item={openItem} anchor={opened.anchor} now={now} acts={acts} links={pendLinks} openTo={links.open(opened.slug, openItem)} onClose={() => setOpened(null)} />}
       {opened?.kind === "landed" && openRow && openRow.landed.length > 0 && (
         <Ancla anchor={opened.anchor} label={w.doneTodayIn(openRow.title)} className="tds-done" onClose={() => setOpened(null)}>

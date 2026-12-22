@@ -41,13 +41,6 @@ test("PLA-I82-15: Pedir's page clears and confirms before it waits for the serve
   assert.match(s, /setText\(\(now\) => restoreText\(input\.text, now\)\)/, "a failure restores the words");
 });
 
-test("PLA-I82-15: the Pedir bar clears and confirms before it waits for the server", () => {
-  const head = beforeAwait("pedir-bar.tsx", "await onAsk(");
-  assert.match(head, /setSaid\(\{ text: onItsWayLine\(/);
-  assert.match(head, /setText\(""\)/);
-  assert.match(src("pedir-bar.tsx"), /setText\(\(now\) => restoreText\(sentText, now\)\)/);
-});
-
 test("PLA-I82-15: both Marca buttons say they are sending while the request is on its way", () => {
   for (const l of ["es", "en"] as const) {
     assert.ok(MARCA_WORDS[l].sheet.sending && MARCA_WORDS[l].sheet.sending !== MARCA_WORDS[l].sheet.send);
