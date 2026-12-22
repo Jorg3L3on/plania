@@ -594,7 +594,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
     frames_asked: framesAsked,
     unseen: stops.filter((s) => s.delivered && !s.seen && s.stop !== "buzon").length,
     quiet_since: base.state === "quieta" && !inLine && t.status === "Open" && !t.promotedTo ? (lastEv?.at.toISOString() ?? null) : null,
-    fallo: t.status === "Open" && !t.promotedTo ? ((await fallosOf(db, project.id, [t.key])).get(t.key) ?? null) : null,
+    fallo: t.status === ST.open && !t.promotedTo ? ((await fallosOf(db, project.id, [t.key])).get(t.key) ?? null) : null,
     queued: inLine?.role ?? null,
     trail: await trailOf(db, t),
     pictures: t.origin === "owner" ? (await listTaskImages(db, slug, t.key)).map((i) => ({ id: i.id, url: i.url, at: i.created_at })) : [],
