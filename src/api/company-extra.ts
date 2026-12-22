@@ -170,7 +170,7 @@ export async function companyExtras(db: Db, now = new Date()): Promise<CompanyEx
           max(t.updated_at) as last_move_at
         from projects p left join tasks t on t.project_id = p.id group by p.slug`,
   );
-  // ADR 0022: each project's #1 goal, by the order every reader shares.
+  // ADR 0025: each project's #1 goal, by the order every reader shares.
   const tops = await topGoalsByProject(db);
   const slugRows = await db.select({ id: projects.id, slug: projects.slug }).from(projects);
   const goalBy = new Map(slugRows.flatMap((p) => (tops.get(p.id) ? [[p.slug, tops.get(p.id)!.title] as const] : [])));

@@ -1,19 +1,42 @@
-# The new screen («Pantalla nueva»)
+# The screen (once «Pantalla nueva»)
 
 PLA-I86-11, from PLA-I86-6's plan and mockup pass 1. Decision record: [ADR 0019](adr/0019-the-new-screen-is-a-switch-over-the-same-data.md).
 
-## The switch
+## One screen (PLA-373)
 
-`owner_profile.screen` (migration 0091): `null` or `'compania'` keeps today's screen, `'nueva'` turns the new one on.
-The owner flips it in the header's «…» menu (`ScreenSwitch`, `data-control="pantalla-nueva"`). Only his cookie may:
-`GET|PUT /api/screen/setting` answers 401 with no session and 403 to a Bearer.
+PLA-373 made the new screen the only one and removed the switch from the header's «…» menu, along with the old nav
+(Compañía · Bandeja · Progreso · Máquina) and the old phone tab bar. The screen no longer reads the setting:
 
-With it on:
+- the header nav is Proyectos (the Compañía page, `/ceo`, whose own title is Proyectos too) · Te toca (with its count)
+  (`ScreenHeaderNav`, `ScreenTabBar` on the phone); the palette button (⌘K) stays;
+- Bandeja, Progreso and Máquina live in «…» (`data-menu`);
+- `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/ceo?v=pedir`).
 
-- the header nav is Te toca (with its count) · Pedir (⌘K) · Producto · Compañía (`ScreenHeaderNav`, `ScreenTabBar` on
-  the phone); the palette button hides, since Pedir carries ⌘K and the shortcut still opens the palette;
-- Bandeja, Progreso and Máquina move into «…» (`data-menu`);
-- `/te-toca`, `/pedir`, `/producto` exist. With it off they redirect to `/`, and the shell is unchanged.
+The server still keeps `owner_profile.screen` (migration 0091) and `GET|PUT /api/screen/setting`: auto-accept reads
+it (`src/api/auto-accept.ts`, a delivery at «al final» gets the product bot's verdict when it is `'nueva'`). The screen
+has no control that writes it any more, so it stays at whatever the owner last chose.
+
+Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned this one on, from the «…» menu.
+
+## Todos (PLA-I120)
+
+`/ceo` with no project is Todos: every project on one page. The header says each thing once: the places, the live light
+and the clock. It has no page name, no «N te esperan» and no Pedir (the bar at the foot is the one).
+
+- **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
+  on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
+  (a play that starts exactly that step, or puts it first) and `wait`. Things whose paths do not touch share a line. A
+  busy row says «Ver N más», and never hides what waits on the owner or is being worked on.
+- **The path**: a check per stage it went through, a ring per one it skipped: left out by its route, or passed with no
+  stage doc (`stagesSkipped`, `src/api/stream-read.ts`). Work that came from no idea starts at Lista.
+- **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline,
+  the header's «Te toca» and that page (`/ceo?v=tetoca`) read it. The app bar's Te toca (`/te-toca`, below) has its own.
+- **Hecho hoy**: the server sends what landed in the last 26 h and the screen keeps the owner's own day.
+- **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
+  makes. Deliveries still open where they are reviewed.
+- **Stopped**: the headline and one «Reanudar la compañía»; nothing can be started, questions can be answered.
+
+Styles: `ui/src/todos.css` (`tds-*`; `td-*` is the project's own list). Tests: `test/i120-todos.test.ts`.
 
 ## Te toca
 
@@ -22,8 +45,8 @@ time it is read. It keeps no copy:
 
 | Pile | Cards | Acts through |
 |---|---|---|
-| Antes de empezar | El mundo's proposed behaviours (three a card, the planner's batch rule), «Qué va a pasar», an open sketch round | the world and sketches routes |
-| Listo para ver | deliveries of ordinary kinds, with «Video de prueba» when the project uses it | `POST /api/company/decisions/:id` |
+| Antes de empezar | «Qué va a pasar» and an open sketch round | the sketches routes |
+| Listo para ver | deliveries of ordinary kinds | `POST /api/company/decisions/:id` |
 | Siempre me pregunta | deliveries of a fixed kind (payments, deleting data, sign-in, releases), Publicar, Deshacer (a release in the last 24 h that can be undone), any other question | the decisions route; Borrar via `POST /api/screen/delete/:id` |
 
 Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"`).
@@ -38,24 +61,21 @@ Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"
 - An owner's request split into steps never has a card of its own: the step's card is the delivery, and accepting the
   last step closes the request (`src/mcp/order-steps.ts`, PLA-270).
 
-The header shows two pills, the plan's usage and the watch line, plus «Parar todo». The watch line is the last turn
+The header shows the place's title, two quiet lines (the plan's usage and the watch line) and «Parar todo», the only red on these pages. A phone shows the plan's window alone in the header and the watch line at the foot of Te toca. The watch line is the last turn
 sweep (`lastTurnPass` in `src/jobs/turns.ts`): when it last looked, and what nobody is working on.
 
 ## Parar todo
 
-`POST /api/screen/stop` (`src/screen/stop-all.ts`) does five things, then answers one plain sentence per thing it
+`POST /api/screen/stop` (`src/screen/stop-all.ts`) does four things, then answers one plain sentence per thing it
 stopped:
 
 - pauses the company, keeping the first pause time;
 - stops live runs and ends queued ones;
-- stops every night mission at work (`stopNight`, `src/runner/night/index.ts`). The mission ends as the owner's stop
-  («Lo detuviste tú»), which is final, and the caffeinate hold is released. While the company is paused, the night
-  tick starts, steps and holds nothing;
 - ends every «Pensarlo mejor» use still queued or running (`stopUses`, `src/runner/deliberate/use.ts`) and stops its
   live thinking runs (`stopThinking`). The use fails with reason `stopped`, asks the owner nothing and shows nothing.
   A run that finishes after the stop cannot turn it into a result.
 
-It does not shut app copies. While paused, a red bar replaces the header with «Reanudar», which only lifts the pause:
+It does not shut app copies. While paused, «Reanudar» (the white button) takes the place of «Parar todo» and an amber line says since when; what it stopped shows as a card under the header. Reanudar only lifts the pause:
 it restarts no stopped mission and no stopped use.
 
 ## Pedir
@@ -63,11 +83,6 @@ it restarts no stopped mission and no stopped use.
 La corriente's own `PedirBar`, plus one screenshot with up to six numbered pins, each with a note. The pins travel in
 the request's own words (`requestWithPins`), shown as «Lo que le llega al equipo». The picture is attached through the
 request pictures route.
-
-## Producto
-
-`ProductoPlace` (`data-producto-slot`) is the scroller that holds PLA-I86-7's map, `ProductoMapa`
-([docs/product-map.md](product-map.md)).
 
 ## Files
 

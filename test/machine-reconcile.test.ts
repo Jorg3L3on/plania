@@ -622,6 +622,29 @@ describe("ghost rows", () => {
     assert.equal((await stateOf(raw, "docker:pg")).state, "ghost");
     assert.equal((await stateOf(raw, "fixtures/seed")).state, "live", "a cache has no collector");
   });
+
+  // PLA-333: a declared worktree whose repo group never runs stayed in Limpieza for good.
+  test("a declared worktree whose path is gone becomes a ghost and is released, even when its repo is never scanned", async () => {
+    const gone = "/nowhere/pla-333-gone";
+    const kept = "/nowhere/pla-333-kept";
+    await declare("worktree", gone, "both", "$4, $4, 0");
+    await declare("worktree", kept, "both", "$4, $4, 0");
+    await raw.query(`update footprints set details = '{"repo":"not-scanned"}', state = 'stale' where locator in ($1, $2)`, [gone, kept]);
+    const exists = (p: string) => p === kept;
+    const wtTick = (min: number) =>
+      reconcile(db, { machine: "test-mac", now: at(min), dir: dir(), inferred: [], ran: new Set(["ports", "worktrees:zigzag"]), pathExists: exists });
+    await wtTick(800);
+    await wtTick(801);
+    assert.equal((await stateOf(raw, gone)).state, "ghost");
+    assert.equal((await stateOf(raw, kept)).state, "stale", "a path still on disk is left alone while its group does not run");
+    await wtTick(801 + 59);
+    assert.equal((await stateOf(raw, gone)).state, "ghost", "not released before its hour");
+    const r = await wtTick(801 + 61);
+    assert.ok(r.released >= 1);
+    assert.equal(await stateOf(raw, gone), undefined);
+    const ev = await raw.query("select payload from events where type = 'footprint.released' and payload->>'locator' = $1", [gone]);
+    assert.equal(ev.rows[0]?.payload.reason, "ghost");
+  });
 });
 
 // ---- services that start at login

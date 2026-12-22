@@ -24,6 +24,7 @@ const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js")
 const { seedLegacyOrg: seedOrg } = await import("./fixtures/legacy-org.js");
 const runner = await import("../src/runner/runner.js");
 const { insertRun } = await import("../src/runner/queue.js");
+const { setTestDbDeps } = await import("../src/runner/test-db.js");
 const { SKETCH_DENY_RULES, deniedBy } = await import("../src/runner/deny.js");
 const { SKETCH_MODEL, resolveMotor } = await import("../src/runner/motor.js");
 const { SKETCH_SLOTS } = await import("../src/runner/hold.js");
@@ -88,7 +89,6 @@ const repo = path.join(scratch, "repos", "micasa");
 const wtRoot = path.join(scratch, "worktrees");
 const APP_KEY = "sk_live_app_key_0123456789";
 const APP_TEST_DB = "postgres://localhost:5432/micasa_test";
-const scenarios = path.join(scratch, "scenarios");
 
 // ---- Fakes
 
@@ -118,7 +118,6 @@ function fakes() {
       HOME: scratch,
       PATH: "/usr/bin:/bin",
       // PLA-I86-3 (M2): a sketch is sealed, and a sealed run needs the subscription sign-in (no API key).
-      PLANIA_SCENARIOS_DIR: scenarios,
       PLANIA_RUNNER_TOKEN: "runner-token",
       PLANIA_PROMPTS_PROJECT: "micasa",
       PLANIA_LOOP: "off",
@@ -199,6 +198,7 @@ const taller = async () => (await store.get("agents", { slug: "taller" }))!;
 const runsOf = async () => store.find("agentRuns", { projectId: pid });
 
 before(async () => {
+  setTestDbDeps({ exec: async () => ({ code: 0, stdout: "", stderr: "" }), pgPath: async () => "/usr/bin" }); // PLA-363: no real Postgres
   raw = await resetTestDb();
   ({ db, close: closeDb } = makeDb());
   store = storeOf(db);
@@ -329,11 +329,9 @@ test("check 1 + 2: three sketch runs are live at once while ordinary work stays 
     ] as const) assert.notEqual(deniedBy(tool, cmd, deny), null, `${tool} ${cmd}`);
     assert.ok(deny.includes("Read(**/.env*)"));
     assert.ok(deny.some((r) => r.startsWith("Read(//") && r.endsWith("micasa/**)")), "its file tools stay off the owner's checkout");
-    // PLA-I86-3 (M2): sealed as a worker: Claude Code's sandbox on, no way around it, the scenarios folder and
-    // Plania's own checkout unreadable.
+    // PLA-I86-3 (M2): sealed as a worker: Claude Code's sandbox on, no way around it, Plania's own checkout unreadable.
     assert.equal(s.settings.sandbox?.enabled, true);
     assert.equal(s.settings.sandbox.allowUnsandboxedCommands, false);
-    assert.ok(s.settings.sandbox.filesystem.denyRead.includes(path.resolve(scenarios)), "the scenarios folder is walled off");
     assert.ok(s.settings.sandbox.filesystem.denyRead.includes(path.join(scratch, "plania-checkout")), "Plania's checkout is walled off");
     // Its copy is a fresh checkout: no env file in it.
     assert.deepEqual(readdirSync(s.cwd).filter((f) => f.startsWith(".env")), []);
@@ -341,7 +339,8 @@ test("check 1 + 2: three sketch runs are live at once while ordinary work stays 
   // The ordinary run, for contrast, gets its run token, the project's variable and the app's test database.
   assert.match(workProc.env.PLANIA_RUNNER_TOKEN ?? "", /^pla_/);
   assert.equal(workProc.env.APP_SECRET, "app-secret-value-123456");
-  assert.equal(workProc.env.TEST_DATABASE_URL, APP_TEST_DB);
+  // PLA-363: on the database of its own initiative.
+  assert.match(workProc.env.TEST_DATABASE_URL ?? "", /^postgres:\/\/localhost:5432\/micasa_test_[0-9a-f]{8}$/);
   assert.ok(workProc.mcp.mcpServers.plania);
 
   // The server's own check behind it: a sketch never starts with any of them.
@@ -366,7 +365,7 @@ test("check 1 + 2: three sketch runs are live at once while ordinary work stays 
   assert.equal((await store.find("pullRequests", {})).length, 0, "no PR");
 });
 
-test("keeping one sketch discards the others, and the planner is asked for behaviours with the pins; a live sketch is stopped when its round is discarded", async () => {
+test("keeping one sketch discards the others, and the planner is asked for the idea's plan with the pins; a live sketch is stopped when its round is discarded", async () => {
   const f = fakes();
   setSketchRouteDeps({ git: f.deps.git, env: f.deps.env, root: wtRoot, footprints: false });
   const round = (await store.find("sketchRounds", { taskKey: "MIC-IDEA1" }))[0]!;
@@ -396,7 +395,10 @@ test("keeping one sketch discards the others, and the planner is asked for behav
   assert.equal(plannerRun.taskKey, "MIC-IDEA1");
   assert.equal(plannerRun.role, "product-owner");
   assert.equal(plannerRun.lane, "work");
-  assert.match(plannerRun.reason ?? "", /propose_behaviour/);
+  // PLA-I93-5: the planner proposes the idea's plan (propose), no longer behaviours.
+  assert.match(plannerRun.reason ?? "", /propose this idea's plan with propose/);
+  assert.doesNotMatch(plannerRun.reason ?? "", /behaviour/);
+  assert.equal(plannerRun.summary, "queued: plan for MIC-IDEA1");
   assert.match(plannerRun.reason ?? "", /El corazón es muy chico/);
   assert.match(plannerRun.reason ?? "", /borrador\/mic-idea1-1/);
   // The idea's stage is not touched by this lane.

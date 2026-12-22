@@ -6,7 +6,8 @@
 //   runs                 finished runs of the group in the period (ok, fail or stopped; queued and skipped never ran)
 //   tickets_landed       tickets that entered Merged, Released or Done in the period and have a run of the group
 //   runs_per_ticket      the group's runs on those tickets over the tickets (runs up to LOOKBACK_DAYS before the
-//   tokens_per_ticket    period count: a ticket's cost includes the work that started earlier); input + output tokens
+//   tokens_per_ticket    period count: a ticket's cost includes the work that started earlier); every kind of token (input, output, cache
+//                        read and cache write: src/lib/run-tokens.ts, PLA-I96-1)
 //   qa_first             attempt-1 QA lanes that passed over attempt-1 lanes concluded (pass or fail) in the period
 //   sent_back            QA-passed deliveries the owner sent back with «Pedir cambios», over QA-passed deliveries
 //   failures             failed runs by the reason in the run summary; max-turn failures are also counted apart
@@ -27,6 +28,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { withDb, type Db } from "../db/client.js";
 import { ToolError, findProject } from "../mcp/queries.js";
 import { SYSTEM_ACTOR } from "../mcp/tx.js";
+import { runTokensSql } from "../lib/run-tokens.js";
 
 export const SCOREBOARD_GROUPS = ["role", "model", "prompt_version", "skills", "resumed"] as const;
 export type ScoreboardBy = (typeof SCOREBOARD_GROUPS)[number];
@@ -202,7 +204,7 @@ export async function scoreboard(db: Db, input: { days?: number; project?: strin
     (await db.execute<RunRow>(sql`
       select r.id, r.agent_id, r.project_id, p.slug as project, r.task_key, r.role, r.status, r.summary, r.resumed,
              r.requested_model, r.prompt_version, r.skills,
-             (r.input_tokens + r.output_tokens)::float8 as tokens, r.context_tokens::float8 as context_tokens,
+             ${runTokensSql("r")}::float8 as tokens, r.context_tokens::float8 as context_tokens,
              coalesce(r.ended_at, r.started_at, r.queued_at) as at, coalesce(r.started_at, r.queued_at) as started
       from agent_runs r join projects p on p.id = r.project_id
       where r.status in ('ok', 'fail', 'stopped')

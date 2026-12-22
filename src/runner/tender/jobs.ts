@@ -11,7 +11,7 @@
 //                       tickets in the last TIDY_DAYS days and no open debt ticket of its own. Each one becomes a request
 //                       to the run: propose one tidy-up as an ordinary ticket.
 // The tickets the run creates are ordinary: create_task, in Backlog, with no mark of their own. They reach Ready, the
-// hidden scenarios, the verifier, In review and landing by the same path as any change (test/maintenance.test.ts).
+// review, In review and landing by the same path as any change (test/maintenance.test.ts).
 // A finding whose ticket is already open (the same title) is not asked again.
 // Every read is bounded: the project's docs (each text has to be scanned), then only the keys and titles found; the
 // bug count is one grouped query over the areas.

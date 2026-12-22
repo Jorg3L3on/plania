@@ -11,7 +11,7 @@ const { datesOf } = await import("../src/api/routes.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { makeDb } = await import("../src/db/client.js");
 const { createTask } = await import("../src/mcp/writes.js");
-const { dayText, dueText, isOverdue } = await import("../ui/src/lib/due.js");
+const { dayText } = await import("../ui/src/lib/due.js");
 
 type Json = Record<string, any>;
 let raw: pg.Client;
@@ -76,12 +76,8 @@ describe("dates in the API", () => {
 
 describe("dates on screen (ui/src/lib/due.ts)", () => {
   const now = new Date("2026-10-15T12:00:00").getTime();
-  test("vence 24 oct; venció once past; nothing for closed work", () => {
+  test("24 oct; the year only when it is not this one", () => {
     assert.equal(dayText("2026-10-24", now), "24 oct");
-    assert.equal(dueText({ due_on: "2026-10-24", status: "Ready" }, now), "vence 24 oct");
-    assert.equal(dueText({ due_on: "2026-10-12", status: "In progress" }, now), "venció 12 oct");
-    assert.equal(isOverdue({ due_on: "2026-10-12", status: "In progress" }, now), true);
-    assert.equal(dueText({ due_on: "2026-10-12", status: "Done" }, now), null);
     assert.equal(dayText("2027-01-03", now), "3 ene 2027");
   });
 });

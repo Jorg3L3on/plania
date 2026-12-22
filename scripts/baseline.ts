@@ -39,6 +39,7 @@ import { databaseName, hasRecord, withDatabase } from "../src/db/migrate.js";
 import * as schema from "../src/db/schema.js";
 import { agentRuns, events, projects, tasks, tokenUsage, type AgentRun, type Task } from "../src/db/schema.js";
 import { isScreenActor, type Q } from "../src/mcp/tx.js";
+import { sumTokens, totalOf } from "../src/lib/run-tokens.js";
 
 // The inputs, as plain records: the derivation (baseline) is pure and tested; readBaseline fills these from Postgres.
 export type BEvent = { projectId: string; taskKey: string | null; type: string; at: Date; payload: Record<string, unknown>; screen: boolean };
@@ -218,7 +219,7 @@ function measure(input: Omit<BaselineInput, "projects">, now: Date): Measures & 
   const own = ownerOf(input.events);
 
   // Tokens.
-  const sum = (rows: BTokens[]) => rows.reduce((a, r) => a + r.input + r.output + r.cacheRead + r.cacheCreate, 0);
+  const sum = (rows: BTokens[]) => totalOf(sumTokens(rows));
   const tokTotal = sum(input.tokens);
   const tokAccepted = sum(input.tokens.filter((r) => acceptedKeys.has(`${r.projectId}|${r.taskKey}`)));
 

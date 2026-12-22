@@ -1,7 +1,6 @@
-// PLA-I86-11: «Parar todo» reaches the night shift (PLA-I86-4) and «Pensarlo mejor» (PLA-I86-5). A night mission at work
-// stops as the owner's stop (final), the Mac's caffeinate hold is released and no mission starts while paused; a use
+// PLA-I86-11: «Parar todo» reaches «Pensarlo mejor» (PLA-I86-5): a use
 // still thinking ends failed with reason «stopped», its live thinking runs are stopped and nothing half-judged reaches
-// the owner. «Reanudar» restarts neither. Throwaway DB; caffeinate, pmset, the thinking runs and the runner's stop are
+// the owner. «Reanudar» restarts neither. Throwaway DB; the thinking runs and the runner's stop are
 // fakes: nothing real is stopped or started.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -23,8 +22,6 @@ const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js")
 const { seedOrg } = await import("../scripts/seed-org.js");
 const writes = await import("../src/mcp/writes.js");
 const { setStopAllDeps } = await import("../src/api/screen.js");
-const power = await import("../src/runner/night/power.js");
-const { candidates, nightTick } = await import("../src/runner/night/index.js");
 const { runUse, setDeliberateDeps, STOPPED_REASON } = await import("../src/runner/deliberate/use.js");
 const { claudeThink, stopThinking } = await import("../src/runner/deliberate/engine.js");
 
@@ -37,22 +34,10 @@ const post = (p: string, body: unknown = {}) => app.request(p, { method: "POST",
 const one = async (q: string, args: unknown[] = []) => (await raw.query(q, args)).rows[0] as Json;
 const ticket = async (title: string) => ((await writes.createTask(db, { project: "micasa", title, scope: "s", checks: ["c"], work_type: "code" } as never, { actor: { agent: "po-micasa", session_id: "s" } })) as Json).key as string;
 
-// The Mac: AC power, and a caffeinate child that records its kill.
-type Child = { pid: number; killed: string[] };
-const children: Child[] = [];
 before(async () => {
   raw = await resetTestDb();
   ({ db, close: closeDb } = makeDb());
   await seedOrg(db);
-  power.setPowerDeps({
-    exec: async (cmd: string) => (cmd === "pmset" ? "Now drawing from 'AC Power'\n" : ""),
-    spawn: () => {
-      const c: Child = { pid: 9100 + children.length, killed: [] };
-      children.push(c);
-      return { pid: c.pid, kill: (sig?: NodeJS.Signals | number) => (c.killed.push(String(sig)), true), exited: () => c.killed.length > 0 } as never;
-    },
-    pid: 4242,
-  });
 });
 
 beforeEach(async () => {
@@ -60,56 +45,14 @@ beforeEach(async () => {
   setDeliberateDeps(null);
   await raw.query(`update runner_settings set company_paused = false, company_paused_at = null`);
   await raw.query(`update projects set runs_paused = (slug <> 'micasa')`);
-  await raw.query(`delete from night_missions`);
   await raw.query(`delete from deliberations`);
 });
 
 after(async () => {
   setStopAllDeps(null);
   setDeliberateDeps(null);
-  await power.releaseAwake(null);
-  power.setPowerDeps(null);
   await closeDb?.();
   await raw?.end();
-});
-
-const mission = async (key: string, state: string) =>
-  (await one(`insert into night_missions (project_id, task_id, task_key, state) select project_id, id, key, $2 from tasks where key = $1 returning id`, [key, state])).id as string;
-
-test("I86-11 «Parar todo» stops the night mission at work as the owner's stop, lets the Mac sleep, and starts nothing until «Reanudar», which picks none up again", async () => {
-  // Night work on for micasa, all day long, so only the pause can be what holds a mission back.
-  await raw.query(`update projects set settings = settings || '{"night":{"share_pct":50,"from_hour":0,"to_hour":24}}'::jsonb where slug = 'micasa'`);
-  const working = await mission(await ticket("Avisos por correo"), "working");
-  const waitingKey = await ticket("Lista de compras");
-  const waiting = await mission(waitingKey, "waiting");
-  await raw.query(`update tasks set status = 'Ready' where key = $1`, [waitingKey]);
-  assert.equal(await power.holdAwake(null), true, "a mission at work holds the Mac awake");
-  const held = children.at(-1)!;
-
-  const out = (await (await post("/api/screen/stop")).json()) as Json;
-  const w = await one(`select state, end_reason from night_missions where id = $1`, [working]);
-  assert.deepEqual([w.state, w.end_reason], ["stopped", "owner"]);
-  assert.equal((await one(`select state from night_missions where id = $1`, [waiting])).state, "waiting", "a waiting mission is not one at work");
-  assert.equal(power.awakeHeld(), false);
-  assert.deepEqual(held.killed, ["SIGTERM"]);
-  assert.deepEqual(out.stopped.filter((x: Json) => x.kind === "mission").map((x: Json) => x.what), ["Avisos por correo"]);
-  assert.match(out.lines.join("\n"), /turno de noche de «Avisos por correo» en .* quedó parado/);
-  const ev = await one(`select payload from events where type = 'night.mission' order by id desc limit 1`);
-  assert.equal(ev.payload.reason, "owner");
-
-  // Paused: a tick starts nothing, steps nothing and holds nothing.
-  const spawned = children.length;
-  const tick = await nightTick(db, new Date());
-  assert.deepEqual([tick.started, tick.created, tick.stepped, tick.awake], [null, 0, 0, false]);
-  assert.equal(children.length, spawned);
-  assert.equal((await one(`select state from night_missions where id = $1`, [waiting])).state, "waiting");
-
-  // «Reanudar»: the owner's stop is final; the waiting one may start at its turn, the stopped one never again.
-  assert.equal((await post("/api/company/switch", { paused: false })).status, 200);
-  const ids = (await candidates(db, new Date())).map((c) => c.mission.id);
-  assert.ok(ids.includes(waiting));
-  assert.ok(!ids.includes(working));
-  assert.deepEqual(Object.values(await one(`select state, end_reason from night_missions where id = $1`, [working])), ["stopped", "owner"]);
 });
 
 // ---- «Pensarlo mejor»: a fake engine that holds the first draft until released.

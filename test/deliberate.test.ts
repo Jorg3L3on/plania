@@ -562,7 +562,9 @@ test("I86-5: within its budget a run through the wrapper answers, its folder is 
     assert.equal(settings.sandbox?.failIfUnavailable, true);
     assert.deepEqual(settings.sandbox?.network?.allowedDomains, []);
     assert.ok((settings.permissions.deny as string[]).includes("Read"), "every tool denied");
-    assert.ok((settings.permissions.deny as string[]).some((r) => r.includes(".plania") || r.includes("scenarios")), "the hidden scenarios denied");
+    // PLA-I93-5: no scenarios folder any more; Plania's checkout is what the wall keeps.
+    assert.ok((settings.sandbox?.filesystem?.denyRead as string[]).length === 1, "Plania's checkout denied to the shell");
+    assert.ok((settings.permissions.deny as string[]).some((r) => r.startsWith("Read(") && r.endsWith("/**)")), "Plania's checkout denied to Read");
     assert.deepEqual(readdirSync(tmp), [], "the run's folder is gone");
   } finally {
     rmSync(tmp, { recursive: true, force: true });

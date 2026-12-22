@@ -45,6 +45,7 @@ const facts = async () => (await buildFacts(db, { from: new Date(Date.now() - 86
 before(async () => {
   assert.match(TEST_DATABASE_URL, /\/plania_test_[0-9a-f]{6}$/);
   raw = await resetTestDb();
+  await raw.query(`update projects set runs_paused = false`); // PLA-379: the brief covers active projects only
   ({ db, close: closeDb } = makeDb());
   const p = await project();
   await setProject(db, { project: "zigzag", version: p.version, settings: { github: { repo: REPO }, release_target: "prod", release: { from: "sandbox", into: "main", env: "prod" } } }, ctx);

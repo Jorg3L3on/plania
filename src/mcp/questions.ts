@@ -1,12 +1,16 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { LEGACY_ASK_FIELD } from "../db/legacy-names.js";
-import { decisions, delegatedAnswers, projects, questions, tasks, type Actor, type Task } from "../db/schema.js";
+import { agentRuns, agents, decisions, delegatedAnswers, projects, questions, tasks, type Actor, type Task } from "../db/schema.js";
 import { decisionShape } from "./decisions.js";
 import { ToolError } from "./errors.js";
 import { TERMINAL, assertTransition } from "./lifecycle.js";
 import { deadRunOwner, findProject, liveOwner, requireTask, writeReply } from "./queries.js";
+import { runPrefixOf } from "../runner/run-session.js";
+import { say } from "../words.js";
+import { PO_QUESTION } from "../../ui/src/lib/po-question-words.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { asksToAcceptUnseen, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
 import { ST } from "../state/status.js";
 import { TECHNICAL_HINT, answeredRepeat, operatorCard, technicalTerms } from "./ask-guard.js";
 
@@ -83,7 +87,13 @@ export async function ask(
   ctx: Ctx,
   // PLA-I86-11: runs first inside the question's own write (under the global write lock); false writes nothing and
   // throws AskGuarded. «Pensarlo mejor» uses it so a «Parar todo» that landed first leaves no question behind.
-  opts: { guard?: (tx: Q) => Promise<boolean> } = {},
+  // PLA-321: ownWords: the question is Plania's own wording around a step's title (the nobody-moves watchdog, the module
+  // review). The technical-words guard is for agents' questions; a title naming a tool or product made it refuse the
+  // watchdog's question every minute, so the stuck step never reached the owner.
+  // PLA-I99-7: again: Plania's own card on a step that is stuck now. The owner answered an earlier card with the same
+  // words, the step moved on and stalled again: that is a new fact, so the repeat check (PLA-I82-11, for agents that
+  // ask what was already answered) does not apply. Only the turn watchdog passes it, at most once per owner's answer.
+  opts: { guard?: (tx: Q) => Promise<boolean>; ownWords?: boolean; again?: boolean } = {},
 ) {
   if (!input.question.trim()) throw new ToolError("INVALID_QUESTION");
   if (input.urgency !== undefined && !(URGENCIES as readonly string[]).includes(input.urgency)) throw new ToolError("INVALID_QUESTION", { field: "urgency", accepts: URGENCIES });
@@ -92,7 +102,7 @@ export async function ask(
   const ignoredLegacy = legacy !== undefined && legacy !== null;
   const p = await findProject(db, input.project);
   // PLA-I82-10: an agent's technical question never reaches the owner; it becomes the operator's card.
-  if (!ctx.human) {
+  if (!ctx.human && !(ctx.system && opts.ownWords)) {
     const terms = technicalTerms([input.question, ...(input.options ?? [])].join("\n"));
     if (terms.length) {
       const t = await requireTask(db, p.id, input.key);
@@ -103,8 +113,13 @@ export async function ask(
   return writeTx(db, p, ctx, async (tx, emit) => {
     if (opts.guard && !(await opts.guard(tx))) throw new AskGuarded("the ask's guard refused it");
     const t = await requireTask(tx, p.id, input.key);
+    // PLA-I105-3: never a question to stand in for photos of a visual item.
+    if (!ctx.human && !ctx.system) {
+      const unseen = await asksToAcceptUnseen(tx, p, t, [input.question, ...(input.options ?? [])].join("\n"), ctx);
+      if (unseen) throw new ToolError("ASK_VISUAL_UNSEEN", { ns: unseen, hint: VISUAL_NEEDS_PHOTO_HINT });
+    }
     // PLA-I82-11: the owner answered this already on this ticket.
-    if (!ctx.human) {
+    if (!ctx.human && !(ctx.system && opts.again)) {
       const done = await answeredRepeat(tx, t, input.question);
       if (done)
         throw new ToolError("QUESTION_ALREADY_ANSWERED", {
@@ -255,6 +270,25 @@ export async function answerInTx(
   await emit("question.answered", t, { question_id: q.id, answer: input.answer, decision_id: d?.id ?? null, ...evidence, ...(dismissed ? { dismissed: true } : {}) }, by);
   if (d) await emit("decision.added", t, { decision_id: d.id, text: d.line, tags: ["answer"] }, by);
 
+  // PLA-362: the owner's answer to a question the product owner asked him also answers the team's questions on this
+  // step that had gone to the product owner before it. Seen in a real project: Taller's question (blocking the step) went to
+  // the product owner, which asked the owner its own human-only question instead of answering; the owner answered that
+  // one, the team's stayed open and hidden, and the step never left Needs owner.
+  if ((delegation || (ctx.human && isScreenActor(ctx.actor))) && !dismissed && (await askedByProductOwner(tx, q.askedBy as Actor | null))) {
+    const { routedToPo } = await import("../asking/at-end.js");
+    const routed = await routedToPo(tx, [t.id]);
+    const stood = [...routed].filter(([id, at]) => id !== q.id && at <= q.askedAt).map(([id]) => id);
+    if (stood.length) {
+      const text = say(PO_QUESTION).answeredVia(input.answer, q.question.slice(0, 300));
+      const closed = await tx
+        .update(questions)
+        .set({ answer: text, answeredBy: by, answeredAt: sql`now()` })
+        .where(and(inArray(questions.id, stood), isNull(questions.answeredAt)))
+        .returning({ id: questions.id });
+      for (const c of closed) await emit("question.answered", t, { question_id: c.id, answer: text, decision_id: null, via_question_id: q.id }, by);
+    }
+  }
+
   // Back to where it was once nothing is left open. In progress without a live lease is Ready.
   const [first] = await tx
     .select({ statusBefore: questions.statusBefore })
@@ -334,4 +368,20 @@ export async function sweepQuestionsOfClosedTasks(db: Db): Promise<string[]> {
     }
   }
   return out;
+}
+
+// PLA-362: a question the project's product owner asked, by its own seat or by a runner run of that role.
+async function askedByProductOwner(tx: Q, actor: Actor | null): Promise<boolean> {
+  if (!actor) return false;
+  const [seat] = await tx.select({ id: agents.id }).from(agents).where(and(eq(agents.slug, actor.agent ?? ""), eq(agents.role, "product-owner"))).limit(1);
+  if (seat) return true;
+  const prefix = runPrefixOf(actor.session_id);
+  if (!prefix) return false;
+  const [run] = await tx
+    .select({ role: agentRuns.role })
+    .from(agentRuns)
+    .where(sql`replace(${agentRuns.id}::text, '-', '') like ${`${prefix}%`}`)
+    .orderBy(sql`${agentRuns.queuedAt} desc`)
+    .limit(1);
+  return run?.role === "product-owner";
 }

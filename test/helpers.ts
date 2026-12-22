@@ -34,8 +34,14 @@ export function useTestEnv(): void {
   process.env.PLANIA_CI_TOKEN = TEST_CI_TOKEN;
   process.env.SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes";
   process.env.PLANIA_JOBS = "0";
+  // PLA-I108-7: without PLANIA_TZ the server counts in the machine's zone; tests do not depend on the machine
+  // they run on. A test of the zone itself deletes this or passes its own env.
+  process.env.PLANIA_TZ ??= "UTC";
   // PLA-I60-2: admission's free-memory and disk floor reads this machine; tests that check it pass deps.machine.
   process.env.PLANIA_MACHINE_CHECK = "0";
+  // PLA-I99-8: build lanes follow the machine's heavy slots (one on an 8 GB machine); tests do not depend on the
+  // machine they run on. Tests of the slots themselves pass their own env.
+  process.env.PLANIA_HEAVY_SLOTS ??= "4";
   // PLA-I85-1 (fork PLA-I3-20): a write waits for the loop pass its nudge asked for (on the service it does not:
   // loopWaits in src/runner/loop/act.ts), so a test that writes and then reads the queue sees what the pass queued.
   process.env.PLANIA_LOOP_WAIT ??= "1";
@@ -46,6 +52,14 @@ export function useTestEnv(): void {
   // AUDIT-2: tests never read the repo's own kit (its skills and default kits would join every run). A test that
   // wants a kit points PLANIA_KIT_DIR at its own folder.
   process.env.PLANIA_KIT_DIR ??= path.join(REPO_ROOT, "test", "fixtures", "no-kit");
+  // PLA-314: copies and project folders go to a scratch root, never this machine's real one. A test that deleted the
+  // project «filmia» through the API removed ~/plania/worktrees/filmia on the owner's Mac, with live agent copies in
+  // it, mid-run. A test that wants its own root still sets it (or passes worktreeRoot / env).
+  if (!process.env.PLANIA_WORKTREES_ROOT) {
+    const root = path.join(tmpdir(), `plania-test-worktrees-${process.pid}`);
+    process.env.PLANIA_WORKTREES_ROOT = root;
+    process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+  }
   // PLA-I72-4: the kept test passwords go to a scratch file, never the user's ~/.config. PLA-159: the file this
   // chose is removed when the test process ends (one was left in the temp folder on every run); a path a test set
   // itself stays the test's to clean.

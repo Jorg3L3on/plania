@@ -1,6 +1,6 @@
 // PLA-I86-11 (fork PLA-I3-17): the owner's new screen (docs/screen.md). The session cookie only, like the company routes:
 // a Bearer (any agent token, a run's token) is 403 even with a cookie, no cookie is 401. No MCP tool reaches these.
-//   GET  /api/screen/setting                 {screen}: "compania" (default) or "nueva"
+//   GET  /api/screen/setting                 {screen}: "nueva" (default, PLA-374) or "compania"
 //   PUT  /api/screen/setting {screen}        the owner's switch
 //   GET  /api/screen                         the header's facts and Te toca's cards (src/screen/read.ts)
 //   POST /api/screen/stop                    «Parar todo» (src/screen/stop-all.ts) → {paused, already, stopped, lines}
@@ -30,7 +30,7 @@ export const setStopAllDeps = (d: StopAllDeps | null): void => {
 screenRoutes.use("*", async (c, next) => {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "FORBIDDEN", hint: "the owner's screen only" }, 403);
   if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
-  await next();
+  return next();
 });
 
 async function body<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T> | Response> {

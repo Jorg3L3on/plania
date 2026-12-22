@@ -15,7 +15,7 @@ import { WRITE_LOCK, writeTx, type Ctx, type Q } from "./tx.js"; // the same adv
 // with tasks.goal_id; a ticket shows that chain through its parent. Progress is how many of the
 // linked initiatives' tickets are Done, rolled up from a project goal to its company goal.
 // Nothing here scores an OKR or enforces target_on.
-// ADR 0022: a project goal sits under one or more company goals (goal_parents) and counts in each; every goal has a
+// ADR 0025: a project goal sits under one or more company goals (goal_parents) and counts in each; every goal has a
 // level (urgent, important, normal) and the order of goal-order.ts. Only the owner sets the level: set_goal ignores it.
 
 
@@ -35,7 +35,7 @@ export type GoalView = {
   target_on: string | null;
   position: number;
   project: string | null;
-  // The first of parent_ids, for readers from before ADR 0022.
+  // The first of parent_ids, for readers from before ADR 0025.
   parent_id: string | null;
   parent_ids: string[];
   progress: GoalProgress;
@@ -113,7 +113,7 @@ export async function whyChainOf(db: Q, task: Task): Promise<WhyLink[] | null> {
   const link = (g: { title: string; why: string }, level: WhyLink["level"]): WhyLink => ({ level, key: null, title: g.title, why: g.why || null });
   if (goal.projectId) {
     chain.push(link(goal, "project_goal"));
-    // ADR 0022: every company goal it serves, in the company order.
+    // ADR 0025: every company goal it serves, in the company order.
     const parents = (ix.byId.get(goal.id)?.parents ?? []).map((p) => p.id).sort((a, b) => (ix.companyPlace.get(a) ?? 0) - (ix.companyPlace.get(b) ?? 0));
     for (const id of parents) {
       const parent = rows.find((g) => g.id === id);
@@ -273,7 +273,7 @@ async function nextChildPosition(db: Q, parentId: string): Promise<number> {
 }
 
 // The goal's company goals become ids: links kept keep their position, new ones go last under their parent, and
-// goals.parent_id follows the first (ADR 0022: kept for an older build until a later migration drops it).
+// goals.parent_id follows the first (ADR 0025: kept for an older build until a later migration drops it).
 async function setParents(db: Q, goalId: string, ids: string[]): Promise<void> {
   const current = await db.select().from(goalParents).where(eq(goalParents.goalId, goalId));
   const gone = current.filter((l) => !ids.includes(l.parentId)).map((l) => l.parentId);
@@ -395,7 +395,7 @@ export async function setGoal(db: Db, input: SetGoalInput, ctx: Ctx): Promise<Go
 export type MoveGoalInput = { id: string; parent_id: string | null; direction: "up" | "down" };
 
 /**
- * Subir / Bajar (ADR 0022): swaps a goal with its neighbour among its siblings, only one with the same effective
+ * Subir / Bajar (ADR 0025): swaps a goal with its neighbour among its siblings, only one with the same effective
  * level, the same source of that level (set or inherited) and the same open or closed state, so a move never
  * crosses what the order puts first. Siblings are the children of parent_id, else the company goals, else the
  * project's goals with no company goal. At either end it changes nothing.
@@ -508,7 +508,7 @@ export function registerGoalTools(server: McpServer, db: Db, hooks: Hooks): void
       },
       annotations: write,
     },
-    // ADR 0022: the level is the owner's; an agent's priority never reaches the write.
+    // ADR 0025: the level is the owner's; an agent's priority never reaches the write.
     hooks.writeHandler("set_goal", (input, ctx) => {
       const { priority: _owner, ...rest } = input as SetGoalInput;
       return setGoal(db, rest, ctx);

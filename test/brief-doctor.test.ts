@@ -35,6 +35,7 @@ function fakeExec(dry: { stdout: string; code?: number } = { stdout: FIXTURE }) 
 
 before(async () => {
   raw = await resetTestDb();
+  await raw.query(`update projects set runs_paused = false`); // PLA-379: the brief covers active projects only
   ({ db } = makeDb());
   for (const slug of ["micasa", "workia", "zigzag"]) mkdirSync(path.join(root, slug), { recursive: true });
   // Product owners: po-<slug> for two, a product-owner agent by project_id for the third, none for filmia.

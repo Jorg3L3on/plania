@@ -1,4 +1,4 @@
-// ADR 0022: goal priority, project goals under several company goals, one #1 for every reader, Subir / Bajar.
+// ADR 0025: goal priority, project goals under several company goals, one #1 for every reader, Subir / Bajar.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -135,7 +135,7 @@ describe("goal priority (database)", () => {
     const company = (await raw.query<{ id: string }>("insert into goals (title) values ('Migrada') returning id")).rows[0]!.id;
     const child = (await raw.query<{ id: string }>("insert into goals (title, project_id, parent_id, position) values ('Hija', $1, $2, 4) returning id", [workia, company])).rows[0]!.id;
     const sub = (await raw.query<{ id: string }>("insert into goals (title, project_id, parent_id) values ('Nieta', $1, $2) returning id", [workia, child])).rows[0]!.id;
-    const sql = readFileSync(path.resolve(import.meta.dirname, "../drizzle/migrations/0095_goal_priority.sql"), "utf8");
+    const sql = readFileSync(path.resolve(import.meta.dirname, "../drizzle/migrations/0112_goal_priority.sql"), "utf8");
     await raw.query(sql);
     await raw.query(sql);
     const links = await raw.query<{ goal_id: string; parent_id: string; position: number }>("select goal_id, parent_id, position from goal_parents where goal_id = any($1)", [[child, sub]]);

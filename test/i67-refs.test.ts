@@ -378,18 +378,20 @@ test("I67-4 #1 #3 #5: a dropped image is stored re-encoded and reduced, with its
   assert.deepEqual(research.map((x) => [x.id, x.mine]), [[ref.id, false]]);
   assert.equal(((await send("PATCH", url("research", `/${ref.id}`), { note: "no" })).status), 404);
 
-  // An unknown id is REFERENCE_NOT_FOUND; a seat at its limit is REFERENCE_LIMIT.
+  // An unknown id is REFERENCE_NOT_FOUND. PLA-I88-14: no count per seat: with 100 stored one more still arrives, and a
+  // run still carries at most MAX_CARRIED_REFERENCES (the prompt's size is the real limit).
   const unknown = await send("DELETE", url("taller", "/00000000-0000-4000-8000-000000000000"));
   assert.equal(unknown.status, 404);
   assert.equal(((await unknown.json()) as Json).error, "REFERENCE_NOT_FOUND");
   await raw.query(
-    `insert into agent_references (project_id, agent_id, kind, title, actor) select a.project_id, a.id, 'link', 'r' || g, '{}'::jsonb from agents a, generate_series(1, $1::int) g where a.slug = 'taller'`,
-    [store.MAX_REFERENCES_PER_SEAT],
+    `insert into agent_references (project_id, agent_id, kind, title, actor) select a.project_id, a.id, 'link', 'r' || g, '{}'::jsonb from agents a, generate_series(1, 100) g where a.slug = 'taller'`,
   );
-  const full = await upload(png(2, 2), "una más.png");
-  assert.equal(full.status, 409);
-  assert.equal(((await full.json()) as Json).error, "REFERENCE_LIMIT");
+  const more = await upload(png(3, 3), "una más.png");
+  assert.equal(more.status, 201, await more.clone().text());
+  const seat = (await raw.query(`select id, project_id from agents where slug = 'taller'`)).rows[0];
+  assert.equal((await store.carriedReferences(db, seat.project_id, seat.id, runRefs.MAX_CARRIED_REFERENCES)).length, 12);
   await raw.query(`delete from agent_references where title ~ '^r[0-9]+$'`);
+  assert.equal((await send("DELETE", url("taller", `/${((await more.json()) as Json).reference.id}`))).status, 200);
 
   const del = await send("DELETE", url("taller", `/${pdfRef.id}`));
   assert.deepEqual(await del.json(), { deleted: true, file_removed: true });

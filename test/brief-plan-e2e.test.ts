@@ -62,6 +62,8 @@ const runningAtSpawn: number[] = [];
 const spawnedPos: string[] = [];
 const fakeErrors: string[] = [];
 let readyFor = new Set<string>();
+/** PLA-I88-15: a shape other than initiative per idea title (ticket: one standalone ticket; not_now: nothing). */
+let shapeFor = new Map<string, "ticket" | "not_now">();
 
 /**
  * What a PO does for "Plan these ideas" (po-plan-ideas.md), with its run's session and brief-plan request ids: per code
@@ -83,6 +85,16 @@ async function poRun(prompt: string): Promise<void> {
   const entries: string[] = [];
   for (const code of codes) {
     const i = ideas.find((x) => x.code === code)!;
+    if (shapeFor.get(i.title) === "not_now") {
+      entries.push(`${code} -> not now: it does not fit the goal`);
+      continue;
+    }
+    if (shapeFor.get(i.title) === "ticket") {
+      await writes.createTask(db, { project: run.slug, kind: "idea", title: i.title } as never, ctx(code, "idea"));
+      const t = (await writes.createTask(db, { project: run.slug, title: i.title, scope: "s", checks: ["It works (test)"], priority: "P2", work_type: "code", status: readyFor.has(code) ? "Ready" : "Backlog" } as never, ctx(code, "ticket-1"))) as { key: string };
+      entries.push(`${code} -> ticket ${t.key}`);
+      continue;
+    }
     const idea = (await writes.createTask(db, { project: run.slug, kind: "idea", title: i.title } as never, ctx(code, "idea"))) as { key: string };
     const ideaDoc = (h: string) => IDEA_HEADINGS.map((x) => `${x}\n${x === "## Constraints" ? h : i.why}`).join("\n\n");
     await docs.attachDoc(db, { project: run.slug, key: idea.key, title: "Idea", markdown: ideaDoc("none yet") } as never, ctx(code, "idea-doc", "attach_doc"));
@@ -261,11 +273,11 @@ test("acceptance 9 (D3): W1 + W2, Z3, X1 → three PO runs one after another; ea
   readyFor = new Set();
 });
 
-test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief asks to turn runs on; runs on → posted and woken once; item gone", async () => {
-  await raw.query(`update projects set runs_paused = true where slug = 'zigzag'`);
+test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief says nothing of it (PLA-379); runs on → posted and woken once", async () => {
   const brief = await newBrief();
   const Z1 = brief.codes.get("Route history")!;
   assert.equal(Z1, "Z1");
+  await raw.query(`update projects set runs_paused = true where slug = 'zigzag'`); // paused after the brief went out
   const zigMsgs = await serverMessages("zigzag");
   const zigRuns = await runsOf("po-zigzag");
 
@@ -277,21 +289,10 @@ test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief asks to t
   const waiting = await getJson(`/plan/${sent.request_id}`);
   assert.deepEqual([waiting.ideas[0].state, waiting.ideas[0].note], ["waiting_paused", "Zigzag runs are paused"]);
 
-  // The next brief has "Turn on runs for Zigzag to plan Z1"; checking it keeps it hidden on later briefs.
-  const turnOn = async () => {
-    const latest = await getJson("/latest");
-    const item = latest.brief.data.items.find((i: any) => /^Turn on runs for Zigzag to plan /.test(i.title));
-    return { item, checks: latest.checks as string[] };
-  };
+  // PLA-379: the next brief covers active projects only, so it says nothing of zigzag.
   await newBrief();
-  const first = await turnOn();
-  assert.equal(first.item?.title, "Turn on runs for Zigzag to plan Z1");
-  assert.equal(first.item.status, "needs_you");
-  assert.equal((await post(`/checks/${encodeURIComponent(first.item.id)}`, {}, "PUT")).status, 200);
-  await newBrief();
-  const second = await turnOn();
-  assert.equal(second.item.id, first.item.id, "same stable id");
-  assert.ok(second.checks.includes(first.item.id), "checked, so hidden in Not checked");
+  const next = (await getJson("/latest")).brief.data;
+  assert.ok(![...next.items, ...next.ideas].some((r: any) => r.app === "zigzag" || /zigzag/i.test(r.title)));
 
   // Runs on (Compañía's switch): the next asistente tick posts and wakes po-zigzag, once.
   await raw.query(`update projects set runs_paused = false where slug = 'zigzag'`);
@@ -304,9 +305,32 @@ test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief asks to t
   assert.equal(await serverMessages("zigzag"), zigMsgs + 1, "no second message on later ticks");
   assert.equal(await runsOf("po-zigzag"), zigRuns + 1, "no second wake on later ticks");
 
-  // The run plans it; the item is gone from the next brief.
+  // The run plans it.
   assert.equal(await drainAll(), 1);
   assert.equal((await getJson(`/plan/${sent.request_id}`)).status, "done");
-  await newBrief();
-  assert.equal((await turnOn()).item, undefined);
+});
+
+test("PLA-I88-15: a real run (fake spawn) answering one standalone ticket and one not now is planned, not failed", async () => {
+  await raw.query(`update projects set runs_paused = false where slug in ('workia', 'zigzag', 'plania')`);
+  const brief = await newBrief();
+  const W1 = brief.codes.get("Renewal board")!;
+  const W2 = brief.codes.get("Contract reminders")!;
+  shapeFor = new Map([["Renewal board", "ticket"], ["Contract reminders", "not_now"]]);
+  readyFor = new Set([W1]);
+  try {
+    const sent = (await (await post("/plan", { brief_id: brief.id, codes: [W1, W2] })).json()) as Awaited<ReturnType<typeof plan.sendToPlania>>;
+    assert.equal(await drainAll(), 1);
+    assert.deepEqual(fakeErrors, []);
+    const p = await getJson(`/plan/${sent.request_id}`);
+    assert.equal(p.status, "done");
+    const [t, n] = [p.ideas.find((i: any) => i.code === W1).result, p.ideas.find((i: any) => i.code === W2).result];
+    assert.deepEqual([t.status, t.shape, t.ticket_keys.length], ["created", "ticket", 1]);
+    const row = (await raw.query(`select parent_id, status from tasks where key = $1`, [t.ticket_keys[0]])).rows[0];
+    assert.deepEqual([row.parent_id, row.status], [null, "Backlog"], "standalone, and put back from Ready");
+    assert.equal((await raw.query(`select promoted_to from tasks where key = $1`, [t.idea_key])).rows[0].promoted_to, t.ticket_keys[0]);
+    assert.deepEqual([n.status, n.why], ["not_now", "it does not fit the goal"]);
+  } finally {
+    shapeFor = new Map();
+    readyFor = new Set();
+  }
 });

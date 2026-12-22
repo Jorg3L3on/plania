@@ -48,8 +48,8 @@ describe("domain events", () => {
     await raw.end();
   });
 
-  test("the type list is the nine the ticket names, in order", () => {
-    assert.deepEqual([...DOMAIN_EVENT_TYPES], ["change.approved", "run.wanted", "run.started", "run.ended", "scenario.passed", "scenario.failed", "change.delivered", "change.accepted", "change.landed"]);
+  test("the type list is the seven left once the scenario events went (PLA-I93), in order", () => {
+    assert.deepEqual([...DOMAIN_EVENT_TYPES], ["change.approved", "run.wanted", "run.started", "run.ended", "change.delivered", "change.accepted", "change.landed"]);
   });
 
   test("an event and its row go out in one writeTx, and readDomainEvents filters by after, types and project", async () => {
@@ -58,11 +58,11 @@ describe("domain events", () => {
       await tx.insert(machineState).values({ key: "approved.1", value: {} });
       await emitDomainEvent(tx, { type: "change.approved", projectId: P, taskKey: "MIC-1", payload: { by: "owner" } });
     });
-    await writeTx(db, { id: P, slug: "micasa" }, ctx, (tx) => emitDomainEvent(tx, { type: "scenario.passed", projectId: P, taskKey: "MIC-1" }));
+    await writeTx(db, { id: P, slug: "micasa" }, ctx, (tx) => emitDomainEvent(tx, { type: "change.accepted", projectId: P, taskKey: "MIC-1" }));
     const events = await readDomainEvents(db, { after: from });
-    assert.deepEqual(events.map((e) => [e.type, e.taskKey]), [["change.approved", "MIC-1"], ["scenario.passed", "MIC-1"]]);
+    assert.deepEqual(events.map((e) => [e.type, e.taskKey]), [["change.approved", "MIC-1"], ["change.accepted", "MIC-1"]]);
     assert.ok(events[1]!.seq > events[0]!.seq);
-    assert.deepEqual((await readDomainEvents(db, { after: events[0]!.seq })).map((e) => e.type), ["scenario.passed"]);
+    assert.deepEqual((await readDomainEvents(db, { after: events[0]!.seq })).map((e) => e.type), ["change.accepted"]);
     assert.equal((await readDomainEvents(db, { types: ["change.approved"], projectId: P })).length, 1);
     assert.equal((await readDomainEvents(db, { types: ["change.approved"], projectId: Z })).length, 0);
     assert.equal((await readDomainEvents(db, { after: from, limit: 1 })).length, 1);
@@ -209,19 +209,19 @@ describe("domain events", () => {
 
   test("the horizon reader honours limit, types and project, and a cursor read twice returns nothing new", async () => {
     await writeTx(db, { id: Z, slug: "zigzag" }, ctx, async (tx) => {
-      for (const type of ["scenario.passed", "scenario.failed", "scenario.passed"] as const) await emitDomainEvent(tx, { type, projectId: Z, taskKey: "ZIG-9" });
-      await emitDomainEvent(tx, { type: "scenario.passed", projectId: P, taskKey: "MIC-9" });
+      for (const type of ["change.accepted", "run.wanted", "change.accepted"] as const) await emitDomainEvent(tx, { type, projectId: Z, taskKey: "ZIG-9" });
+      await emitDomainEvent(tx, { type: "change.accepted", projectId: P, taskKey: "MIC-9" });
     });
-    const all = await readDomainEventsSince(db, { cursor: null, projectId: Z, types: ["scenario.passed", "scenario.failed"] });
-    assert.deepEqual(all.events.map((e) => e.type), ["scenario.passed", "scenario.failed", "scenario.passed"]);
+    const all = await readDomainEventsSince(db, { cursor: null, projectId: Z, types: ["change.accepted", "run.wanted"] });
+    assert.deepEqual(all.events.map((e) => e.type), ["change.accepted", "run.wanted", "change.accepted"]);
     assert.ok(all.events.every((e) => e.projectId === Z));
-    const one = await readDomainEventsSince(db, { cursor: null, projectId: Z, types: ["scenario.passed", "scenario.failed"], limit: 1 });
+    const one = await readDomainEventsSince(db, { cursor: null, projectId: Z, types: ["change.accepted", "run.wanted"], limit: 1 });
     assert.equal(one.events.length, 1);
-    const rest = await readDomainEventsSince(db, { cursor: one.cursor, projectId: Z, types: ["scenario.passed", "scenario.failed"] });
+    const rest = await readDomainEventsSince(db, { cursor: one.cursor, projectId: Z, types: ["change.accepted", "run.wanted"] });
     assert.deepEqual(rest.events.map((e) => e.seq), all.events.slice(1).map((e) => e.seq));
-    const passed = await readDomainEventsSince(db, { cursor: null, projectId: Z, types: ["scenario.passed"] });
+    const passed = await readDomainEventsSince(db, { cursor: null, projectId: Z, types: ["change.accepted"] });
     assert.equal(passed.events.length, 2);
-    const again = await readDomainEventsSince(db, { cursor: all.cursor, projectId: Z, types: ["scenario.passed", "scenario.failed"] });
+    const again = await readDomainEventsSince(db, { cursor: all.cursor, projectId: Z, types: ["change.accepted", "run.wanted"] });
     assert.deepEqual(again.events, []);
     assert.deepEqual(again.cursor, all.cursor);
   });

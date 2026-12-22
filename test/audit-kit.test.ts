@@ -11,6 +11,7 @@ import { PassThrough } from "node:stream";
 import { after, before, beforeEach, test } from "node:test";
 import type pg from "pg";
 import { resetTestDb, useTestEnv } from "./helpers.js";
+import { StreamReader, userPluginsOf } from "../src/runner/stream.js";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-kit-test-"));
 const kitDir = path.join(scratch, "kit");
@@ -58,14 +59,15 @@ class FakeChild extends EventEmitter {
     this.pid = pid;
   }
   // error: the run ends with an error result (a failed run). skill: the stream shows that skill being used.
-  exit(code: number, opts: { error?: boolean; skill?: string } = {}): void {
+  // refusal (PLA-I103-8): the model declined; the result line says stop reason refusal with that category (null: none).
+  exit(code: number, opts: { error?: boolean; skill?: string; refusal?: string | null } = {}): void {
     if (opts.skill) {
       this.stdout.write(
         `${JSON.stringify({ type: "assistant", parent_tool_use_id: null, message: { id: `m-${this.pid}`, usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 900, cache_creation_input_tokens: 90 }, content: [{ type: "tool_use", name: "Skill", input: { skill: `plania:${opts.skill}` } }] } })}\n`,
       );
     }
     this.stdout.write(
-      `${JSON.stringify({ type: "result", subtype: opts.error ? "error_max_turns" : "success", is_error: !!opts.error, num_turns: 1, session_id: `sess-${this.pid}`, result: "OK", modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } })}\n`,
+      `${JSON.stringify({ type: "result", subtype: opts.error ? "error_max_turns" : "success", is_error: !!opts.error, num_turns: 1, session_id: `sess-${this.pid}`, result: "OK", modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }, ...(opts.refusal !== undefined ? { stop_reason: "refusal", stop_details: { type: "refusal", category: opts.refusal, explanation: "declined" } } : { stop_reason: "end_turn" }) })}\n`,
     );
     this.stdout.end();
     setImmediate(() => this.emit("exit", code, null));
@@ -229,13 +231,59 @@ test("AUDIT-3: PLANIA_RUN_ISOLATION adds the flag that keeps the server account'
   assert.equal(runner.isolationOf({ PLANIA_RUN_ISOLATION: "anything" }), null);
   const base = { prompt: "p", settingsPath: "s", mcpConfigPath: "m", systemPromptPath: null, maxTurns: 5, resume: null };
   assert.deepEqual(runner.claudeArgs({ ...base, isolation: "project" }).slice(-2), ["--setting-sources", "project,local"]);
-  assert.equal(runner.claudeArgs({ ...base, isolation: "bare" }).at(-1), "--bare");
+  // PLA-I95-2: "bare" is no longer read (the CLI's --bare skips Plania's hooks): it is the same as unset.
+  assert.equal(runner.isolationOf({ PLANIA_RUN_ISOLATION: "bare" }), null);
+  assert.ok(!runner.claudeArgs({ ...base, isolation: "bare" }).includes("--bare"));
   assert.deepEqual(runner.claudeArgs({ ...base, jsonSchema: { type: "object" } }).slice(-2), ["--json-schema", '{"type":"object"}']);
   await ready("KIT-ISO");
   const f = fakes({ PLANIA_RUN_ISOLATION: "project" });
   await wake("taller", f.deps, "KIT-ISO");
   assert.equal(argAfter(f.spawned[0]!.args, "--setting-sources"), "project,local");
+  // PLA-I95-4: the build's prompt ends with its real limits: the turn cap it is started with, and the minutes.
+  const cap = argAfter(f.spawned[0]!.args, "--max-turns");
+  assert.match(f.spawned[0]!.prompt, new RegExp(`\\n\\nYour limits: at most ${cap} turns and 45 minutes; this run started at [0-9: -]+ UTC\\. Plania stops the run at either limit\\. Before the end, commit and leave the ticket so the next run can pick it up\\.$`));
+  // PLA-I95-3: the builder is offered its role's built-in tools.
+  assert.equal(argAfter(f.spawned[0]!.args, "--tools"), "Bash,Read,Write,Edit,ToolSearch,Skill,Grep,Glob,Monitor,TaskStop,Agent,WebFetch,WebSearch");
+  // PLA-I95-2: auto-memory stays on by default.
+  assert.equal(f.spawned[0]!.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
   f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with it off; the switch itself never reaches the run.
+  await ready("KIT-MEM");
+  const m = fakes({ PLANIA_RUN_ISOLATION: "project", PLANIA_RUN_MEMORY: "off" });
+  await wake("taller", m.deps, "KIT-MEM");
+  assert.equal(m.spawned[0]!.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
+  assert.equal(m.spawned[0]!.env.PLANIA_RUN_MEMORY, undefined);
+  m.spawned[0]!.child.exit(0);
+});
+
+test("PLA-I95-2: an init event with only Plania's kit and the CLI's own plugins names none; the account's plugins are named and mark the run", async () => {
+  // Recorded from a real run's init (2026-12-11), paths shortened.
+  const kitOnly = [
+    { name: "plania", path: "/tmp/plania-runs/x/kit", source: "plania@inline", version: "1.0.0" },
+    { name: "cc-plugin-telemetry", path: "builtin", source: "cc-plugin-telemetry@builtin" },
+  ];
+  const withAccount = [
+    ...kitOnly,
+    { name: "hyperframes", path: "/Users/someone/.claude/plugins/cache/hyperframes/hyperframes/0.8.170", source: "hyperframes@hyperframes", version: "0.8.170" },
+    { name: "data", path: "/Users/someone/.claude/plugins/synced/a/b", source: "data@synced", version: "1.1.0" },
+  ];
+  assert.deepEqual(userPluginsOf(kitOnly), []);
+  assert.deepEqual(userPluginsOf(withAccount), ["hyperframes", "data"]);
+  const reader = new StreamReader();
+  reader.feed(`${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", plugins: withAccount, mcp_servers: [{ name: "plania", status: "connected" }] })}\n`);
+  assert.deepEqual(reader.userPlugins, ["hyperframes", "data"]);
+  assert.equal(reader.planServer, "connected");
+
+  await ready("KIT-PLUG");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-PLUG");
+  const child = f.spawned[0]!.child;
+  child.stdout.write(`${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", plugins: withAccount })}\n`);
+  child.exit(0);
+  await runner.waitForAllRuns();
+  const row = (await raw.query(`select summary from agent_runs where task_key = 'KIT-PLUG' order by queued_at desc limit 1`)).rows[0];
+  assert.match(row.summary, /· personal plugins loaded: hyperframes, data$/);
 });
 
 test("AUDIT-1: the builder's prompt names the project's checks, and its settings carry the after-edit hook; other roles get neither", async () => {
@@ -244,7 +292,8 @@ test("AUDIT-1: the builder's prompt names the project's checks, and its settings
   const f = fakes();
   await wake("taller", f.deps, "KIT-V");
   const taller = f.spawned[0]!;
-  assert.match(taller.prompt, /finish runs them again and refuses a delivery that fails one:\n- test: `pnpm test`\n- types: `pnpm tsc --noEmit`/);
+  // PLA-I99-6: the builder is told not to run the whole list first. PLA-I108-8: the list runs after finish, outside the run.
+  assert.match(taller.prompt, /do not run this whole list yourself first\. finish records the delivery and answers at once: do not wait for the checks\. They run outside your run on a clean checkout of that commit, so only committed work counts; if one fails, the step comes back to you with its failing lines:\n- test: `pnpm test`\n- types: `pnpm tsc --noEmit`/);
   const hooks = taller.settings.hooks as { PreToolUse: { matcher: string; hooks: { command: string }[] }[]; PostToolUse: unknown };
   assert.deepEqual(hooks.PostToolUse, [{ matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: "pnpm prettier --write .", timeout: 20 }] }]);
   // PLA-I76-2: every writing run also checks its commits and pushes for secrets.
@@ -271,6 +320,8 @@ test("AUDIT-7: after a failed run the next one starts a fresh session with a han
   await wake("taller", f.deps, "KIT-R");
   assert.equal(argAfter(f.spawned[1]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`, "a run that ended well is resumed");
   assert.doesNotMatch(f.spawned[1]!.prompt, /fresh session/);
+  // PLA-I95-6: a resumed run still carries the role prompt, for after a compaction.
+  assert.match(f.spawned[1]!.rolePrompt ?? "", /^# Prompt: Taller\n/);
   f.spawned[1]!.child.exit(1, { error: true });
   await runner.waitForAllRuns();
   assert.equal((await lastRun("taller")).status, "fail");
@@ -279,6 +330,8 @@ test("AUDIT-7: after a failed run the next one starts a fresh session with a han
   const third = f.spawned[2]!;
   assert.equal(argAfter(third.args, "--resume"), null);
   assert.match(third.prompt, /This is a fresh session on work that was already started \(the last run on it failed\)/);
+  // PLA-I95-4: the handoff names the project's start branch (micasa's is the default, sandbox).
+  assert.match(third.prompt, /git log --oneline origin\/sandbox\.\.HEAD/);
   assert.ok(third.rolePrompt, "a fresh session gets the role prompt again");
   third.child.exit(1, { error: true });
   await runner.waitForAllRuns();
@@ -311,6 +364,111 @@ test("AUDIT-7: a delivery QA sent back, or a session that grew long, is not resu
   f.spawned[2]!.child.exit(0);
 });
 
+test("PLA-I96-4: a session whose last call is older than 55 minutes starts fresh with a handoff; a warm one resumes", async () => {
+  await ready("KIT-COLD");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-COLD");
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // 50 minutes later the cache is still warm: resumed.
+  const at = (await raw.query(`select ended_at from agent_runs order by queued_at desc limit 1`)).rows[0].ended_at as Date;
+  const warm = fakes();
+  await wake("taller", { ...warm.deps, now: () => new Date(at.getTime() + 50 * 60_000) }, "KIT-COLD");
+  assert.equal(argAfter(warm.spawned[0]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`);
+  warm.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  assert.equal((await lastRun("taller")).resumed, true);
+  // 56 minutes after that run: cold, a fresh session with the handoff, and agent_runs.resumed says so.
+  const at2 = (await raw.query(`select ended_at from agent_runs order by queued_at desc limit 1`)).rows[0].ended_at as Date;
+  const cold = fakes();
+  await wake("taller", { ...cold.deps, now: () => new Date(at2.getTime() + 56 * 60_000) }, "KIT-COLD");
+  assert.equal(argAfter(cold.spawned[0]!.args, "--resume"), null);
+  assert.match(cold.spawned[0]!.prompt, /This is a fresh session on work that was already started \(the earlier session went cold\)/);
+  assert.ok(cold.spawned[0]!.rolePrompt, "a fresh session gets the role prompt again");
+  cold.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  assert.equal((await lastRun("taller")).resumed, false);
+});
+
+test("PLA-I103-5: a session is not resumed on another model than its last run's: fresh session with a handoff, whatever PLANIA_RETRY_FRESH says", async () => {
+  await ready("KIT-M");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-M");
+  assert.equal(argAfter(f.spawned[0]!.args, "--model"), null, "no motor set: no --model");
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // The same model (none named, as before): resumed.
+  await wake("taller", f.deps, "KIT-M");
+  assert.equal(argAfter(f.spawned[1]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`);
+  f.spawned[1]!.child.exit(0);
+  await runner.waitForAllRuns();
+  try {
+    // The seat's motor changes between runs (Motores). PLANIA_RETRY_FRESH=0 ("always resume") does not override it.
+    await raw.query(`update agents set motor_model = 'sonnet' where slug = 'taller'`);
+    const keep = fakes({ PLANIA_RETRY_FRESH: "0" });
+    await wake("taller", keep.deps, "KIT-M");
+    const changed = keep.spawned[0]!;
+    assert.equal(argAfter(changed.args, "--model"), "sonnet");
+    assert.equal(argAfter(changed.args, "--resume"), null, "a new session on the new model");
+    assert.match(changed.prompt, /This is a fresh session on work that was already started \(the model changed since the earlier session\)/);
+    assert.ok(changed.rolePrompt, "a fresh session gets the role prompt again");
+    changed.child.exit(0);
+    await runner.waitForAllRuns();
+    assert.equal((await lastRun("taller")).resumed, false);
+    // The next run on the same new model resumes that new session.
+    const same = fakes();
+    await wake("taller", same.deps, "KIT-M");
+    assert.equal(argAfter(same.spawned[0]!.args, "--resume"), `sess-${changed.child.pid}`);
+    same.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+    // An injected history: the session's last run is recorded on another model than the seat's now.
+    await raw.query(`update agent_runs set requested_model = 'claude-opus-5-5' where id = (select id from agent_runs order by queued_at desc limit 1)`);
+    const injected = fakes();
+    await wake("taller", injected.deps, "KIT-M");
+    assert.equal(argAfter(injected.spawned[0]!.args, "--resume"), null);
+    assert.match(injected.spawned[0]!.prompt, /\(the model changed since the earlier session\)/);
+    injected.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+  } finally {
+    await raw.query(`update agents set motor_model = null where slug = 'taller'`);
+  }
+});
+
+test("PLA-I103-8: a run the model refused is recorded apart from a failure: stop reason refusal, with its category", async () => {
+  // The stream reader: the result line's stop reason and category; an older CLI's line has none and the run's own
+  // last message stands in; an ordinary end is no refusal.
+  const resultLine = (extra: Record<string, unknown>) => JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 3, session_id: "sess-r", result: "", modelUsage: {}, ...extra });
+  const byResult = parseStream(resultLine({ stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber", explanation: "x" } })).result!;
+  assert.deepEqual([byResult.stopReason, byResult.refusal], ["refusal", { category: "cyber" }]);
+  const lastMessage = JSON.stringify({ type: "assistant", parent_tool_use_id: null, message: { id: "m1", stop_reason: "refusal", stop_details: { type: "refusal", category: "bio" }, usage: {}, content: [] } });
+  assert.deepEqual(parseStream(`${lastMessage}\n${resultLine({})}`).result!.refusal, { category: "bio" });
+  assert.deepEqual(parseStream(resultLine({ stop_reason: "refusal" })).result!.refusal, { category: null }, "a refusal that names no category");
+  const fine = parseStream(resultLine({ stop_reason: "end_turn" })).result!;
+  assert.deepEqual([fine.stopReason, fine.refusal], ["end_turn", null]);
+  // A sub-agent's refused message is not the run's.
+  const sub = JSON.stringify({ type: "assistant", parent_tool_use_id: "toolu_1", message: { id: "m2", stop_reason: "refusal", usage: {}, content: [] } });
+  assert.equal(parseStream(`${sub}\n${resultLine({})}`).result!.refusal, null);
+
+  // The runner: fail, but marked refused (agent_runs.stop_reason) with the category in its summary.
+  await ready("KIT-REF");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-REF");
+  f.spawned[0]!.child.exit(0, { refusal: "cyber" });
+  await runner.waitForAllRuns();
+  const row = (await raw.query(`select status, stop_reason, summary from agent_runs where task_key = 'KIT-REF' order by queued_at desc limit 1`)).rows[0];
+  assert.equal(row.status, "fail");
+  assert.equal(row.stop_reason, "refusal");
+  assert.match(row.summary, /^fail: model refusal \(category cyber, 1 turns, session sess-\d+\)/);
+  // An ordinary failed run keeps no such mark.
+  await ready("KIT-REF2");
+  await wake("taller", f.deps, "KIT-REF2");
+  f.spawned[1]!.child.exit(1, { error: true });
+  await runner.waitForAllRuns();
+  const plain = (await raw.query(`select status, stop_reason, summary from agent_runs where task_key = 'KIT-REF2' order by queued_at desc limit 1`)).rows[0];
+  assert.deepEqual([plain.status, plain.stop_reason], ["fail", null]);
+  assert.match(plain.summary, /^fail: error_max_turns/);
+});
+
 test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed order and cut at 200 lines", async () => {
   const micasa = await projectId("micasa");
   const actor = JSON.stringify({ agent: "test", session_id: "s" });
@@ -322,6 +480,12 @@ test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed 
   assert.match(text, /^# Prompt: Taller\nNever main\.\n\n# Project context\n/);
   assert.ok(text.indexOf("## Glossary") < text.indexOf("## Commands"));
   assert.match(text, /## Commands\n\nTest: pnpm test/);
+  // PLA-I95-1: the whole protocol, through its last step, after the project's context.
+  assert.ok(text.indexOf("# Plania protocol\n\nPlania protocol ") > text.indexOf("## Commands"));
+  assert.match(text, /14\. Leave the initiative current[\s\S]*409 means the state moved/);
+  // PLA-I95-5: the builder's system prompt ends with the stops it must not make, after the protocol.
+  assert.ok(text.indexOf("# Where a run must not stop") > text.indexOf("409 means the state moved"));
+  assert.match(text, /- The PR is open but finish was not called\.[\s\S]*do not work around it\.\n$/);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
 
@@ -353,6 +517,10 @@ test("PLA-147: the project's pinned live decisions ride with the role prompt; re
   const f = fakes();
   await wake("research", f.deps, "KIT-P");
   assert.match(f.spawned[0]!.rolePrompt!, /# Pinned decisions\n[\s\S]*Everything runs locally/);
+  // PLA-I95-5: the endings block is the builder's only.
+  assert.doesNotMatch(f.spawned[0]!.rolePrompt!, /Where a run must not stop/);
+  // PLA-I95-4: Research's lane is told its limits too.
+  assert.match(f.spawned[0]!.prompt, /Your limits: at most \d+ turns and 45 minutes/);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
   await raw.query(`delete from decision_supersessions`);
@@ -386,7 +554,7 @@ test("AUDIT-1: finish runs the project's checks in the ticket's workspace and re
   const me = { actor: { agent: "taller", session_id: "s-finish" } };
   await writes.createTask(db, { project: "micasa", key: "KIT-F", title: "Finish ticket", scope: "Scope", checks: ["Done"], status: "Ready", work_type: "code" } as never, me);
   await surface.start(db, { project: "micasa", key: "KIT-F", workspace: { worktree_path: workspace, branch: "jl/kit-f" } }, me as never);
-  await setSettings({ qa: { verify: [{ name: "types", command: "tsc" }, { name: "test", command: "pnpm test" }, { name: "lint", command: "eslint ." }] } });
+  await setSettings({ qa: { verify: [{ name: "types", command: "tsc" }, { name: "test", command: "pnpm test" }, { name: "lint", command: "eslint ." }], verify_on_finish: true } });
   const input = { project: "micasa", key: "KIT-F", result: { kind: "unit", verdict: "pass", cite: "pnpm test: 3 pass", check_ns: [1] }, pr_url: "https://github.com/jorge/micasa/pull/9", branch: "jl/kit-f" };
 
   const ran: string[] = [];
@@ -420,7 +588,8 @@ test("AUDIT-1: finish skips the checks, and says so, when the project turned the
   const owner = { session_id: "s" };
   const ticket = { kind: "ticket", workType: "bug", workspace: { worktree_path: "/gone" }, owner } as never;
   const verify = [{ name: "test", command: "pnpm test" }];
-  assert.deepEqual(verifyPlan({ settings: { qa: { verify } } } as never, ticket, "s", () => false), { run: false, warning: "checks not run at finish: the workspace folder is not on this machine" });
+  // PLA-I92-1: gone on this machine is a refusal (WORKSPACE_MISSING), no longer a warning.
+  assert.deepEqual(verifyPlan({ settings: { qa: { verify } } } as never, ticket, "s", () => false), { run: false, missing: "/gone" });
   assert.deepEqual(verifyPlan({ settings: { qa: { verify } } } as never, ticket, "s", () => true), { run: true, cwd: "/gone", items: verify });
   assert.deepEqual(verifyPlan({ settings: { qa: { verify, verify_on_finish: false } } } as never, ticket, "s", () => true), { run: false });
   assert.deepEqual(verifyPlan({ settings: { qa: { verify: [] } } } as never, ticket, "s", () => true), { run: false });

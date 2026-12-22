@@ -1,4 +1,4 @@
-// ADR 0022: goals as goal-order reads them, from the database, and the project's #1. Kept apart from goals.ts (which
+// ADR 0025: goals as goal-order reads them, from the database, and the project's #1. Kept apart from goals.ts (which
 // pulls in the write path) so the runner and the screen's routes can ask for a project's goal without it.
 import { goalParents, goals, type Goal } from "../db/schema.js";
 import { indexGoals, topOfProject, type GoalIndex, type OrderGoal, type OrderParent } from "./goal-order.js";
@@ -15,7 +15,7 @@ export async function loadGoalOrder(db: Q): Promise<GoalOrder> {
     list.push({ id: l.parentId, position: l.position });
     parentsOf.set(l.goalId, list);
   }
-  // A parent_id that names a company goal with no goal_parents row yet (a write by a build from before ADR 0022)
+  // A parent_id that names a company goal with no goal_parents row yet (a write by a build from before ADR 0025)
   // counts as a link, at the goal's own position.
   const company = new Set(rows.filter((r) => r.projectId === null).map((r) => r.id));
   for (const r of rows) {
@@ -37,7 +37,7 @@ export async function loadGoalOrder(db: Q): Promise<GoalOrder> {
   return { rows, order, ix: indexGoals(order) };
 }
 
-/** The project's #1 goal (ADR 0022), or null when it has no active goal. */
+/** The project's #1 goal (ADR 0025), or null when it has no active goal. */
 export async function topProjectGoal(db: Q, projectId: string): Promise<Goal | null> {
   const { rows, ix } = await loadGoalOrder(db);
   const top = topOfProject(ix, projectId);

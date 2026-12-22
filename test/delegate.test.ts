@@ -58,7 +58,6 @@ async function gate(title: string) {
 test("the Bandeja renders the Delegada badge with the quote and the time", () => {
   const badge = readFileSync(path.resolve(import.meta.dirname, "../ui/src/components/delegada-badge.tsx"), "utf8");
   const inbox = readFileSync(path.resolve(import.meta.dirname, "../ui/src/pages/inbox.tsx"), "utf8");
-  const sheet = readFileSync(path.resolve(import.meta.dirname, "../ui/src/components/task-sheet.tsx"), "utf8");
   const sw = readFileSync(path.resolve(import.meta.dirname, "../ui/src/components/delegation-switch.tsx"), "utf8");
   // PLA-I2-10: the words live in wording modules (lib/delegation-words.ts, lib/inbox-words.ts).
   const delegationWords = readFileSync(path.resolve(import.meta.dirname, "../ui/src/lib/delegation-words.ts"), "utf8");
@@ -69,7 +68,6 @@ test("the Bandeja renders the Delegada badge with the quote and the time", () =>
   assert.match(inbox, /DelegadaBadge/);
   assert.match(inboxWords, /Respuestas delegadas/);
   assert.match(inbox, /DelegationSwitch/);
-  assert.match(sheet, /DelegadaBadge/);
   assert.match(delegationWords, /El bot puede responder por ti/);
   assert.match(sw, /api\.setDelegation/);
 });
@@ -189,7 +187,8 @@ describe("answer_delegated", () => {
       arguments: { ...P, question_id: g.id, option: "pursue", actor: { agent: "plania-bot", session_id: "bot-1", machine: "screen" }, ...evidence() },
     })) as { isError?: boolean; content: { text: string }[] };
     const body = JSON.parse(spoof.content[0]!.text) as Json;
-    assert.equal(body.error, "ACTOR_MISMATCH");
+    // PLA-I97-1: the token's agent (Cursor) replaces the claimed plania-bot, so the delegated path stays closed.
+    assert.equal(body.error, "HUMAN_ONLY");
     await otherClient.close();
   });
 
