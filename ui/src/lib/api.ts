@@ -735,6 +735,8 @@ export type OrgPedido = {
   // PLA-I61-6: deliveries he has not opened and the newest one (an older server sends neither).
   unseen?: number;
   unseen_stop?: PedidoStop | null;
+  // PLA-356: why its last run failed (null: it did not; an older server sends nothing).
+  fallo?: { summary: string; at: string | null } | null;
 };
 export type OrgLight = "ok" | "needs_owner" | "failed" | "blocked" | "late" | "quiet" | "paused";
 export type OrgLightReason = { text: string; action: { label: string; href: string } | null };

@@ -200,7 +200,7 @@ export function itemsOf({ p, summary, decisions, companyPaused, now, timeZone, n
     const agent = ready ? starterOf(step.key, p) : null;
     // Nobody can take it now: the play puts it first, unless it already is.
     const start = ready && !stopped && (agent || p.next_first !== step.key) ? { key: step.key, agent } : null;
-    const state = ready ? (companyPaused ? w.readyStopped : w.ready) : isIdea ? (c.grupo === "fila" ? w.inInbox : c.hilo.at === "lista" ? w.poTurns : w.nobody) : (step?.word ?? c.espera);
+    const state = ready ? (companyPaused ? w.readyStopped : w.ready) : isIdea ? (c.falla ? w.runFailed : c.grupo === "fila" ? w.inInbox : c.hilo.at === "lista" ? w.poTurns : w.nobody) : (step?.word ?? c.espera);
     out.push({ ...base, kind: days > 0 ? "late" : ready ? "ready" : "wait", sub: days > 0 ? w.overdue(days) : say(state), start });
   }
 

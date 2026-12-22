@@ -43,7 +43,7 @@ export const ACTS_WORDS = defineWords({
     autoInvisibleOn: "Las entregas que no cambian la pantalla se aprueban solas.",
     autoInvisibleOff: "Vuelves a aprobar también lo que no se ve.",
     // PLA-356: Despertar while Claude is signed out.
-    signedOut: "No la desperté: Claude no tiene la sesión iniciada en la Mac.",
+    signedOut: "No la desperté: Claude no tiene la sesión iniciada.",
     signedInAgain: "Ya entré: despertar",
     resendQueued: "Se lo mandaste al PO otra vez.",
     resendBusy: "El PO está ocupado; lo toma al terminar.",
@@ -107,7 +107,7 @@ export const ACTS_WORDS = defineWords({
     autoAcceptOff: "You approve each delivery again.",
     autoInvisibleOn: "Deliveries that don't change the screen are approved on their own.",
     autoInvisibleOff: "You approve what can't be seen again too.",
-    signedOut: "Not woken: Claude is not signed in on the Mac.",
+    signedOut: "Not woken: Claude is not signed in.",
     signedInAgain: "I signed in: wake it",
     resendQueued: "You sent it to the PO again.",
     resendBusy: "The PO is busy; it takes it when done.",

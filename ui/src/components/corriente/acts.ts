@@ -169,7 +169,7 @@ export function useCorrienteActs() {
         } catch (e) {
           // PLA-356: Claude is signed out, so nothing was queued: it says why, and he can say he signed in again.
           if (!(e instanceof ApiError) || e.code !== "CLAUDE_SIGNED_OUT") throw e;
-          toast.error(typeof e.detail.hint === "string" ? e.detail.hint : w.signedOut, {
+          toast.error(w.signedOut, {
             duration: 20_000,
             action: {
               label: w.signedInAgain,

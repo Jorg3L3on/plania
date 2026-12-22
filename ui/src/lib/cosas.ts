@@ -305,6 +305,8 @@ export type Cosa = {
   tokens?: Tokens | null;
   /** PLA-190: who works one of its steps now, when the thing sits in another group (a step of it waits on him). */
   trabaja?: string;
+  /** PLA-356: an idea whose last run failed: the one word for it («Falló»), where a card has no room for why. */
+  falla?: string;
 };
 export type Hecha = { key: string; title: string; idea_key: string | null; done_at: string | null };
 export type Cosas = {
@@ -564,7 +566,7 @@ function ideaThing(i: { key: string; title: string; origin: string | null; stop:
     const who = worker ? seatName(worker.role) : w.theTeam;
     return { ...base, grupo: "mueve", hilo: hilo("vivo", "cerrada"), espera: w.worksIt(who, stopName), cap: stopName.toUpperCase(), palanca: worker?.now?.run_id ? { kind: "detener", run: worker.now.run_id } : null, since: worker?.now?.since ?? i.at };
   }
-  if (fallo) return { ...base, grupo: "quieto", hilo: hilo("quieto", "cerrada"), espera: `${fallo.por} ${fallo.sigue}`, cap: `${fallo.cap} · ${stopName}`.toUpperCase(), palanca: paused ? null : { kind: "despertar", key: i.key }, since: i.fallo?.at ?? i.at };
+  if (fallo) return { ...base, grupo: "quieto", hilo: hilo("quieto", "cerrada"), falla: fallo.cap, espera: `${fallo.por} ${fallo.sigue}`, cap: `${fallo.cap} · ${stopName}`.toUpperCase(), palanca: paused ? null : { kind: "despertar", key: i.key }, since: i.fallo?.at ?? i.at };
   if (i.state === "cola") return { ...base, grupo: "fila", hilo: hilo("fila", "cerrada"), espera: paused ? w.inboxPaused : w.inbox, cap: stopName.toUpperCase(), palanca: null, since: i.at };
   // Quieta: nobody works it; it says what its stop still needs.
   const espera = i.stop === "lista" ? w.readyIdea : w.nobodyWorksIt(waits && waits !== "Puede avanzar" ? waits : w.atStop(stopName));
@@ -632,7 +634,7 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
       guardadasList.push({ key: pd.key, title: ideaName(pd.title) || pd.title });
       continue;
     }
-    out.push(ideaThing({ key: pd.key, title: pd.title, origin: "owner", stop: pd.stop, state: pd.state, question: pd.question, waits: null, at: pd.at }, { p, paused, mine, w, language }));
+    out.push(ideaThing({ key: pd.key, title: pd.title, origin: "owner", stop: pd.stop, state: pd.state, question: pd.question, waits: null, at: pd.at, fallo: pd.fallo ?? null }, { p, paused, mine, w, language }));
   }
 
   // Open initiatives and loose steps from the board.

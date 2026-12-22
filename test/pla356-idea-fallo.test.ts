@@ -19,6 +19,7 @@ const ui = async (f: string) => (await import(new URL(`../ui/src/lib/${f}.ts`, i
 const { falloAviso } = await ui("fallo");
 const { cosasOf } = await ui("cosas");
 const { ideaHeadOf } = await ui("ficha-riel");
+const { itemsOf } = await ui("todos");
 
 type Json = Record<string, any>;
 let raw: pg.Client;
@@ -87,6 +88,11 @@ test("PLA-356: the row and the head say why it failed, not «Nadie la trabaja» 
   const failed = read({ fallo: { summary: SIGNED, at: "2026-12-02T10:00:00Z" } });
   assert.match(failed.espera, /^La última corrida falló: Claude no tiene la sesión/);
   assert.equal(failed.cap, "FALLÓ · INVESTIGACIÓN");
+  // The home board's card has room for a few words: it names the failure too.
+  const ask = { key: "MIC-IDEA1", title: "Exportar", stop: "investigacion", state: "quieta", who: "research", images: 0, understood: null, question: null, guardada: false, at: "2026-12-01T10:00:00Z" };
+  const board = (over: Json) => itemsOf({ p: { ...p, pedidos: [{ ...ask, ...over }] }, summary: undefined, decisions: [], companyPaused: false, now: Date.parse("2026-12-03T10:00:00Z"), noGoal: false, language: "es" }).find((i: Json) => i.id === "micasa:MIC-IDEA1");
+  assert.equal(board({ fallo: { summary: SIGNED, at: null } }).sub, "Su última corrida falló");
+  assert.equal(board({}).sub, "Nadie la trabaja");
   assert.deepEqual(failed.palanca, { kind: "despertar", key: "MIC-IDEA1" });
   assert.match(read({ state: "cola", stop: "buzon", fallo: { summary: SIGNED, at: null } }).espera, /falló/, "not «el PO la toma en su turno»");
   assert.match(read({ state: "valvula", stop: "lista", fallo: { summary: SIGNED, at: null } }).espera, /falló/);
@@ -101,7 +107,9 @@ test("PLA-356: the idea's reads carry its newest failed run, and drop it once a 
   const both = async () => {
     const list = (await get("/api/company/projects/micasa/ficha")).ideas.find((i: Json) => i.key === key);
     const one = await get(ideaUrl(key));
+    const asked = (await get("/api/company")).projects.find((x: Json) => x.slug === "micasa").pedidos.find((i: Json) => i.key === key);
     assert.deepEqual(list.fallo, one.fallo);
+    assert.deepEqual(asked.fallo, one.fallo, "the home board's card too");
     return one.fallo;
   };
   assert.equal(await both(), null);
