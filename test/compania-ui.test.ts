@@ -156,7 +156,7 @@ test("nav (PLA-I123-1): the logo is Inicio; the capsule and the phone's tabs are
   assert.match(header, /data-badge="brief"/);
   // Each place is an icon with its accessible name; the word under it is only for the eye.
   assert.match(header, /aria-label="Proyectos"/);
-  assert.match(header, /aria-label="Te toca: 3 cosas esperan tu decisión\."/);
+  assert.match(header, /aria-label="Te toca: Tres cosas esperan tu decisión\."/);
   assert.match(header, /aria-label="Brief: 6 cosas del brief de hoy te esperan\."/);
   assert.equal((header.match(/<span class="bi-place-t" aria-hidden="true">/g) ?? []).length, 3);
   assert.doesNotMatch(html(h(nav.ScreenHeaderNav!, { waiting: 0, brief: 0 })), /data-badge/, "no zero");

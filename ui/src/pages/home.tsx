@@ -80,7 +80,9 @@ export function HomePage() {
   const screen = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
   const teToca = screen.data ? screen.data.waiting : null;
   const briefToca = useBriefToca();
-  const brief = useBriefLatest().data ? briefToca : null;
+  const briefHoy = useBriefLatest().data;
+  const brief = briefHoy ? briefToca : null;
+  const briefLineas = !!briefHoy?.brief && briefHoy.brief.data.items.length + briefHoy.brief.data.ideas.length > 0;
 
   const company = comp.data;
   const companyPaused = !!company?.company.paused;
@@ -165,7 +167,7 @@ export function HomePage() {
       {modo !== "bienvenida" ? (
         <div className="in-tres">
           <div className="in-medio">
-            <Centro linea={lineaEstado({ lanes, companyPaused, teToca, brief })} teToca={teToca} brief={brief} />
+            <Centro linea={lineaEstado({ lanes, companyPaused, teToca, brief })} teToca={teToca} brief={brief} briefLineas={briefLineas} />
           </div>
           <ProyectosLista {...filas} onReanudar={reanudar.mutate} reanudando={reanudar.isPending ? reanudar.variables : null} />
           <div className="in-lado">

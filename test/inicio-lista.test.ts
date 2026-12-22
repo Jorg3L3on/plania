@@ -12,6 +12,7 @@ import { MemoryRouter } from "react-router";
 type J = Record<string, any>;
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as J;
 const lib = await load("lib/inicio-lista.ts");
+const { fraseTeToca } = lib;
 const { lanesOf } = await load("lib/corriente-stream.ts");
 const { todosOf } = await load("lib/todos.ts");
 const { Centro } = await load("components/home/centro.tsx");
@@ -81,17 +82,28 @@ test("the line on the state of things: who works, then what waits; it never says
 });
 
 test("the card: the two rows with their counts; at zero a row is dimmed with no number; unknown says nothing", () => {
-  const card = (teToca: number | null, brief: number | null) => html(h(Centro, { linea: "Nadie trabaja ahora.", teToca, brief }));
+  const card = (teToca: number | null, brief: number | null, briefLineas = false) => html(h(Centro, { linea: "Nadie trabaja ahora.", teToca, brief, briefLineas }));
   const lleno = card(1, 6);
   assert.match(lleno, /<h1>Hola\.<\/h1>/);
   assert.match(lleno, /class="in-via"[^>]*data-via="te-toca" href="\/te-toca"[^]*?Una cosa espera tu decisión\.[^]*?data-n="1"/);
-  assert.match(lleno, /class="in-via"[^>]*data-via="brief" href="\/brief"[^]*?Seis líneas de hoy\.[^]*?data-n="6"/);
+  assert.match(lleno, /class="in-via"[^>]*data-via="brief" href="\/brief"[^]*?Seis líneas te esperan\.[^]*?data-n="6"/);
   const vacio = card(0, 0);
   assert.equal(vacio.match(/class="in-via nada"/g)?.length, 2);
   assert.match(vacio, /Nada te espera\.[^]*Nada nuevo hoy\./);
   assert.doesNotMatch(vacio, /data-n=/);
+  assert.match(card(0, 1), /Una línea te espera\.[^]*?data-n="1"/);
+  const quieto = card(0, 0, true);
+  assert.match(quieto, /data-via="brief"[^]*?Nada te espera en el de hoy\./, "a brief with lines and none waiting is not «Nada nuevo»");
+  assert.doesNotMatch(quieto, /data-n=/);
   const nada = card(null, null);
   assert.doesNotMatch(nada, /in-via nada|data-n=|Nada te espera/);
+});
+
+test("PLA-I123: Te toca writes its count as Inicio does, in words up to ten", async () => {
+  const { teTocaHead } = await import("../ui/src/lib/pantalla.js");
+  for (const language of ["es", "en"] as const) for (const n of [1, 2, 10, 11]) assert.equal(teTocaHead(n, language), fraseTeToca(n, language));
+  assert.equal(teTocaHead(2, "es"), "Dos cosas esperan tu decisión.");
+  assert.equal(teTocaHead(11, "es"), "11 cosas esperan tu decisión.");
 });
 
 test("the counts are the top bar's own reads", () => {

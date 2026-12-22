@@ -2,6 +2,10 @@
 // above them), in both languages (lib/i18n.ts). The builders in lib/pantalla.ts read these; components never write their own.
 // No "@/" imports: node tests read this file directly.
 import { defineWords } from "./i18n.js";
+import { TETOCA_WORDS } from "./tetoca-words.js";
+
+// PLA-I123: Te toca's count in words up to ten, the sentence Inicio says («Dos cosas esperan tu decisión.»).
+const cuenta = (w: (typeof TETOCA_WORDS)["es"]) => (n: number) => (n === 0 ? w.nothing : n === 1 ? w.oneThing : w.things(w.numbers[n] ?? String(n)));
 
 export type FixedKindWord = "payments" | "deleting_data" | "sign_in" | "releases";
 
@@ -60,7 +64,7 @@ export const PANTALLA_WORDS = defineWords({
     // Te toca
     teTocaTitle: "Te toca",
     teTocaEmpty: "Nada te espera. Cuando algo necesite tu decisión, aparece aquí.",
-    teTocaCount: (n: number) => (n === 1 ? "Una cosa espera tu decisión." : `${n} cosas esperan tu decisión.`),
+    teTocaCount: cuenta(TETOCA_WORDS.es),
     briefCount: (n: number) => (n === 1 ? "Una cosa del brief de hoy te espera." : `${n} cosas del brief de hoy te esperan.`),
     kinds: { antes: "Antes de empezar", listo: "Listo para ver", siempre: "Siempre me pregunta" },
     // PLA-I87-22: a plan for a request
@@ -191,7 +195,7 @@ export const PANTALLA_WORDS = defineWords({
     shotFailed: "The request went out, but the screenshot could not be uploaded. Upload it from What you asked.",
     teTocaTitle: "Your turn",
     teTocaEmpty: "Nothing waits on you. When something needs your decision, it shows here.",
-    teTocaCount: (n: number) => (n === 1 ? "One thing waits for your decision." : `${n} things wait for your decision.`),
+    teTocaCount: cuenta(TETOCA_WORDS.en),
     briefCount: (n: number) => (n === 1 ? "One thing in today's brief waits for you." : `${n} things in today's brief wait for you.`),
     kinds: { antes: "Before starting", listo: "Ready to see", siempre: "Always asks me" },
     planLead: "The team proposes this plan. Nothing starts until you say «Start».",

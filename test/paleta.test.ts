@@ -146,6 +146,10 @@ test("the floating button: icon only, named Pedir, no key drawn; «Lo pedido» b
   assert.match(css, /\.bi-flota-b \{[^}]*width: 56px; height: 56px;/);
   assert.match(css, /\.bi-flota-past \{[^}]*width: 44px; height: 44px;/);
   assert.match(css, /\.bi-flota \{ right: [^}]*bottom: calc\(var\(--bi-nav, 76px\) \+ 12px/, "over the phone's tab bar");
+  // PLA-I123: the pages end clear of it, by one rule of the shell.
+  assert.match(css, /\.bi-shell:has\(\.bi-flota\) \{ --bi-libre: 96px; \}/);
+  assert.match(css, /\.bi-shell:has\(\.bi-flota\) main :is\(\.tds-page, \.pan-col, [^{]*\{ padding-bottom: var\(--bi-libre\); \}/);
+  assert.match(css, /main \.cor-bf-foot \{ padding-right: 150px; \}/, "Brief's footer ends to its left");
 });
 
 test("PLA-I123: a draft left in the palette marks the floating button, and its name says so", () => {

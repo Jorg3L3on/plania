@@ -13,7 +13,8 @@ export const HOME_PAGE = defineWords({
     worksIn: (seat: string, project: string) => `${seat} trabaja en ${project}.`,
     teToca: "Te toca",
     brief: "Brief",
-    briefLines: (num: string, n: number) => `${num} ${n === 1 ? "línea" : "líneas"} de hoy.`,
+    briefWaits: (num: string, n: number) => (n === 1 ? `${num} línea te espera.` : `${num} líneas te esperan.`),
+    briefQuiet: "Nada te espera en el de hoy.",
     briefNone: "Nada nuevo hoy.",
   },
   en: {
@@ -25,7 +26,8 @@ export const HOME_PAGE = defineWords({
     worksIn: (seat: string, project: string) => `${seat} is working on ${project}.`,
     teToca: "Your turn",
     brief: "Brief",
-    briefLines: (num: string, n: number) => `${num} ${n === 1 ? "line" : "lines"} from today.`,
+    briefWaits: (num: string, n: number) => (n === 1 ? `${num} line waits for you.` : `${num} lines wait for you.`),
+    briefQuiet: "Nothing in today's waits for you.",
     briefNone: "Nothing new today.",
   },
 });

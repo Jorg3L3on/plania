@@ -73,10 +73,10 @@ export function fraseTeToca(n: number, language: Language = getLanguage()): stri
   return n === 0 ? w.nothing : n === 1 ? w.oneThing : w.things(numero(n, language));
 }
 
-/** Brief's sentence: «Seis líneas de hoy.», «Nada nuevo hoy.» */
-export function fraseBrief(n: number, language: Language = getLanguage()): string {
+/** Brief's sentence, about the same lines its number counts: «Seis líneas te esperan.». With none, whether today's brief says anything. */
+export function fraseBrief(n: number, hayLineas: boolean, language: Language = getLanguage()): string {
   const w = words(HOME_PAGE, language);
-  return n === 0 ? w.briefNone : w.briefLines(numero(n, language), n);
+  return n === 0 ? (hayLineas ? w.briefQuiet : w.briefNone) : w.briefWaits(numero(n, language), n);
 }
 
 /**

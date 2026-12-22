@@ -30,8 +30,9 @@ const Via = ({ to, icon, name, count, frase, via }: { to: string; icon: IcoName;
   </Link>
 );
 
-/** linea: null while it cannot be told yet. teToca and brief: null while unknown. */
-export function Centro({ linea, teToca, brief }: { linea: string | null; teToca: number | null; brief: number | null }) {
+/** linea: null while it cannot be told yet. teToca and brief: null while unknown.
+ * briefLineas: today's brief has something in it, though nothing waits. */
+export function Centro({ linea, teToca, brief, briefLineas }: { linea: string | null; teToca: number | null; brief: number | null; briefLineas: boolean }) {
   const w = words(HOME_PAGE);
   return (
     <article className="in-centro" data-centro>
@@ -42,7 +43,7 @@ export function Centro({ linea, teToca, brief }: { linea: string | null; teToca:
       </header>
       <div className="in-vias">
         <Via to={SCREEN_PATHS.teToca} icon="inbox" name={w.teToca} count={teToca} frase={fraseTeToca} via="te-toca" />
-        <Via to="/brief" icon="sun" name={w.brief} count={brief} frase={fraseBrief} via="brief" />
+        <Via to="/brief" icon="sun" name={w.brief} count={brief} frase={(n) => fraseBrief(n, briefLineas)} via="brief" />
       </div>
     </article>
   );

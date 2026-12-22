@@ -125,6 +125,13 @@
   body:has(.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts, .eq.eqn .eq-add, .mn-phbar) .bi-flota { bottom: calc(var(--bi-nav, 76px) + 100px + env(safe-area-inset-bottom)); }
   body:has(.td-cajon) .bi-flota { visibility: hidden; }
 }
+/* What it floats over ends clear of it: every box that scrolls to the foot of a full-width page leaves the same room
+   under its last line (on a phone, over the tab bar's own room; the other pages have it from main). The Panel and the
+   Mapa are canvases that do not scroll, and a tab whose own box scrolls inside is named by that box. A new page with
+   its own scroll box adds it here. Brief's footer is a line at the foot of the window, so it ends to its left. */
+.bi-shell:has(.bi-flota) { --bi-libre: 96px; }
+.bi-shell:has(.bi-flota) main :is(.tds-page, .pan-col, .cor-todo-scroll, .cor-pedirpage, .fi-main, .cor:not(.grow) .mqn-pl, .mqn-inv, .cor-pbody:not(:has(.ob-panel, .mpn, .cor-idea, .cor-docs, .cor-pedidos, .cor-todo, .cor-oficio))) { padding-bottom: var(--bi-libre); }
+@media (min-width: 640px) { .bi-shell:has(.bi-flota) main .cor-bf-foot { padding-right: 150px; } }
 /* It steps aside while something is open over the page: a sheet, a drawer, the project's Pedir panel. */
 body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota-back:not([hidden]), .mpn.open, .ob-box.sheet.open) .bi-flota { visibility: hidden; }
 
