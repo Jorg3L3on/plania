@@ -26,7 +26,9 @@ export const TeTocaAbajo = ({ focus = null }: { focus?: string | null }) => {
   const live = projects.filter((p) => !p.paused);
   const reads = useQueries({ queries: live.map((p) => ({ queryKey: ["consultas", p.slug], queryFn: () => api.consultas(p.slug), staleTime: 30_000 })) });
   const answers = newestAnswers(live.map((project, i) => ({ project, consultas: reads[i]?.data?.consultas ?? [] })));
-  const ideas = looseLightIdeas(acts.decisions.withActed(company?.decisions ?? []), projects.map((p) => p.slug));
+  // An idea answered here stays in place saying what was done; one answered before (the server keeps it a day) is gone.
+  const decisions = company?.decisions ?? [];
+  const ideas = looseLightIdeas(acts.decisions.withActed(decisions), projects.map((p) => p.slug)).filter((d) => !d.state || !decisions.includes(d));
 
   // ?decision=<id> of one of these ideas: its card comes into view with the focus on it.
   const box = useRef<HTMLDivElement>(null);
@@ -59,7 +61,7 @@ export const TeTocaAbajo = ({ focus = null }: { focus?: string | null }) => {
           <h2 id="abajo-respuestas">{w.answers}</h2>
           {/* The palette is there once there is a project to ask. */}
           {listedProjects(projects).length > 0 && (
-            <Btn kind="link" onClick={abrirPaleta} data-control="hacer-pregunta">
+            <Btn kind="link" onClick={() => abrirPaleta("pregunta")} data-control="hacer-pregunta">
               {w.ask}
             </Btn>
           )}

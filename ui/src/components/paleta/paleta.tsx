@@ -77,9 +77,10 @@ export function useAtajoPaleta(abierta: boolean, setAbierta: (v: boolean) => voi
   }, [abierta, setAbierta, activo]);
 }
 
-// Another place that asks (Inicio's sleeping city) opens the shell's one palette with this event.
+// Another place that asks (an empty project, Te toca) opens the shell's one palette with this event. PLA-I123: modo
+// opens it in that mode («Hacer una pregunta» in Preguntar); without it the palette opens in the mode it is in.
 const ABRIR = "plania:paleta-abrir";
-export const abrirPaleta = () => window.dispatchEvent(new Event(ABRIR));
+export const abrirPaleta = (modo?: AskMode) => window.dispatchEvent(new CustomEvent<AskMode | null>(ABRIR, { detail: modo ?? null }));
 export function useAbrirPaleta(setAbierta: (v: boolean) => void, activo: boolean) {
   useEffect(() => {
     if (!activo) return;
@@ -211,6 +212,25 @@ export function Paleta({ abierta, onAbierta, onBorrador, proyectos, pantallas }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abierta]);
 
+  // PLA-I123: opened in a mode (abrirPaleta), it keeps the words already there. The mode it had comes back on closing,
+  // unless he wrote or chose a mode meanwhile: a draft for «Hacerlo ya» does not become a question by itself.
+  const modoAntes = useRef<AskMode | null>(null);
+  useEffect(() => {
+    const abre = (e: Event) => {
+      const pedido = (e as CustomEvent<AskMode | null>).detail;
+      if (!pedido) return;
+      modoAntes.current = modo;
+      setModo(pedido);
+    };
+    window.addEventListener(ABRIR, abre);
+    return () => window.removeEventListener(ABRIR, abre);
+  }, [modo]);
+  useEffect(() => {
+    if (abierta || !modoAntes.current) return;
+    setModo(modoAntes.current);
+    modoAntes.current = null;
+  }, [abierta]);
+
   // PLA-I123: the floating button marks a draft left here.
   const borrador = hayBorrador(texto, fotos.length);
   useEffect(() => onBorrador?.(borrador), [borrador, onBorrador]);
@@ -272,6 +292,7 @@ export function Paleta({ abierta, onAbierta, onBorrador, proyectos, pantallas }:
       guardarUltimo(slug);
       setTexto("");
       setFotos([]);
+      modoAntes.current = null;
       setModo("forma");
       onAbierta(false);
       void queryClient.invalidateQueries({ queryKey: ["project", slug] });
@@ -306,6 +327,7 @@ export function Paleta({ abierta, onAbierta, onBorrador, proyectos, pantallas }:
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Tab" && e.shiftKey) {
       e.preventDefault();
+      modoAntes.current = null;
       setModo((m) => nextMode(m));
       return;
     }
@@ -389,6 +411,7 @@ export function Paleta({ abierta, onAbierta, onBorrador, proyectos, pantallas }:
               value={texto}
               maxLength={ASK_MAX}
               onChange={(e) => {
+                modoAntes.current = null;
                 setTexto(e.target.value);
                 setActiva(0);
                 setFallo(null);
@@ -452,6 +475,7 @@ export function Paleta({ abierta, onAbierta, onBorrador, proyectos, pantallas }:
                     aria-pressed={modo === m.id}
                     data-mode={m.id}
                     onClick={() => {
+                      modoAntes.current = null;
                       setModo(m.id);
                       campo.current?.focus();
                     }}

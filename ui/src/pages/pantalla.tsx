@@ -40,7 +40,7 @@ export function TeTocaPage() {
   // PLA-I123: ?decision=<id> (where the old tab's address lands) opens that card and moves the focus to it.
   const focus = new URLSearchParams(useLocation().search).get("decision");
   return (
-    <Frame place="te-toca" title={w.teTocaTitle} sub={q.data?.cards.length ? teTocaHead(q.data.cards) : null}>
+    <Frame place="te-toca" title={w.teTocaTitle} sub={q.data?.waiting ? teTocaHead(q.data.waiting) : null}>
       {q.data ? (
         <>
           <TeTocaPlace read={q.data} focus={focus} />

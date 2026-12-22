@@ -180,9 +180,9 @@ export function teTocaGroups(cards: CardFacts[], language?: Language): { place: 
   return (["antes", "listo", "siempre"] as const).map((place) => ({ place, title: w.kinds[place], cards: cards.filter((c) => placeOf(c) === place) })).filter((g) => g.cards.length > 0);
 }
 
-export function teTocaHead(cards: CardFacts[], language?: Language): string {
+export function teTocaHead(waiting: number, language?: Language): string {
   const w = W(language);
-  return cards.length ? w.teTocaCount(cards.length) : w.teTocaEmpty;
+  return waiting ? w.teTocaCount(waiting) : w.teTocaEmpty;
 }
 
 // ---- «Antes de empezar»

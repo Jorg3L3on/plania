@@ -61,12 +61,25 @@ test("the ideas from Plania Light with no project here show with their two butto
   assert.match(out, /data-action="forma"[^]*data-action="descartar"/);
   // The page's own read has only decisions of a project, so nothing here is shown twice.
   const read = readFileSync(new URL("../src/screen/read.ts", import.meta.url), "utf8");
-  assert.match(read, /const p = d\.project \? bySlug\.get\(d\.project\) : undefined;\s*if \(!p\) continue;/);
+  assert.match(read, /const p = d\.project \? bySlug\.get\(d\.project\) : undefined;\s*if \(!p\) \{/);
+});
+
+test("an idea already answered on another visit is gone from the block", () => {
+  const done = { ...idea("x-9", null), actions: [], state: { action: "descartar", at: "2026-01-01T00:00:00Z", result: {} } };
+  assert.doesNotMatch(abajo([done], { zeep: [], casa: [] }), /data-idea=/);
+});
+
+test("with no cards «Nada te espera» shows only when nothing waits; every count is the read's own", () => {
+  const at = (waiting: number) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, h(TeTocaPlace, { read: { now: "2026-01-01T00:00:00Z", elsewhere: 0, waiting, cards: [] } }))));
+  assert.match(at(0), /Nada te espera/);
+  assert.equal(at(1), "", "the idea shows in the block under it");
+  assert.match(src("pages/pantalla.tsx"), /teTocaHead\(q\.data\.waiting\)/);
+  assert.match(src("components/app-shell.tsx"), /const waiting = screenRead\.data\?\.waiting \?\? 0;/, "the top bar and the phone's tab");
 });
 
 test("?decision=<id> opens that card in its pile; an id that is not there changes nothing", () => {
   const card = (id: string, question: string) => ({ kind: "pregunta", id, project: "zeep", project_title: "Zeep", key: "", question, options: [] });
-  const read = { now: "2026-01-01T00:00:00Z", elsewhere: 0, cards: [card("q-1", "¿Primera?"), card("q-2", "¿Segunda?")] };
+  const read = { now: "2026-01-01T00:00:00Z", elsewhere: 0, waiting: 2, cards: [card("q-1", "¿Primera?"), card("q-2", "¿Segunda?")] };
   const at = (focus: string | null) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, h(TeTocaPlace, { read, focus }))));
   assert.match(at(null), /data-peek="q-2"/);
   assert.match(at("q-2"), /data-peek="q-1"/);

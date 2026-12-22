@@ -127,7 +127,7 @@ test("Te toca groups the cards in three kinds, in order; a question is in Siempr
   const g = s.teTocaGroups(cards, "es");
   assert.deepEqual(g.map((x) => x.place), ["antes", "listo", "siempre"]);
   assert.deepEqual(g.map((x) => x.title), ["Antes de empezar", "Listo para ver", "Siempre me pregunta"]);
-  assert.equal(s.teTocaHead([], "es"), PANTALLA_WORDS.es.teTocaEmpty);
+  assert.equal(s.teTocaHead(0, "es"), PANTALLA_WORDS.es.teTocaEmpty);
   assert.deepEqual(s.teTocaGroups([], "es"), []);
 });
 
@@ -190,7 +190,7 @@ test("check 4: no ticket key or branch name reaches any word the screen builds",
       outputs.push(s.peekOf(c, lang));
       if (c.kind === "pregunta") outputs.push(s.preguntaCard(c, lang));
     }
-    outputs.push(s.teTocaGroups(cards, lang).map((g) => g.title), s.teTocaHead(cards, lang));
+    outputs.push(s.teTocaGroups(cards, lang).map((g) => g.title), s.teTocaHead(cards.length, lang));
     outputs.push(
       s.stopLines(
         {

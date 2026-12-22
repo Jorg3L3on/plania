@@ -78,7 +78,7 @@ export function HomePage() {
   const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.goals() });
   // The top bar's two counts, from the reads it makes; null until they are known.
   const screen = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
-  const teToca = screen.data ? screen.data.cards.length : null;
+  const teToca = screen.data ? screen.data.waiting : null;
   const briefToca = useBriefToca();
   const brief = useBriefLatest().data ? briefToca : null;
 

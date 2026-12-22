@@ -567,6 +567,8 @@ const restSentences = (s: string) => s.split(/(?<=\.)\s/).slice(1).join(" ");
 export const TeTocaPlace = ({ read, focus = null }: { read: ScreenRead; focus?: string | null }) => {
   const w = words(PANTALLA_WORDS);
   const now = new Date(read.now).getTime();
+  // PLA-I123: only ideas from Plania Light wait: they show right under the header, with no «Nada te espera» over them.
+  if (!read.cards.length && read.waiting > 0) return null;
   if (!read.cards.length)
     return (
       <div className="cor-card pan-empty" data-te-toca-empty>

@@ -164,6 +164,29 @@ test("PLA-I123: a draft left in the palette marks the floating button, and its n
   assert.match(leer("components/paleta/paleta.tsx"), /setTexto\(""\);\s*onAbierta\(false\);\s*navigate\(f\.to\);/);
 });
 
+test("PLA-I123: another place opens it, in a mode when it names one; the words stay and the old mode comes back", () => {
+  const g = globalThis as { window?: unknown };
+  const had = g.window;
+  const target = new EventTarget();
+  const seen: unknown[] = [];
+  target.addEventListener("plania:paleta-abrir", (e) => seen.push((e as CustomEvent).detail));
+  g.window = target;
+  try {
+    comp.abrirPaleta();
+    comp.abrirPaleta("pregunta");
+  } finally {
+    if (had === undefined) delete g.window;
+    else g.window = had;
+  }
+  assert.deepEqual(seen, [null, "pregunta"]);
+  assert.match(leer("components/pantalla/te-toca-abajo.tsx"), /onClick=\{\(\) => abrirPaleta\("pregunta"\)\}/);
+  assert.match(leer("components/corriente/todo.tsx"), /onClick=\{\(\) => abrirPaleta\(\)\}/);
+  const src = leer("components/paleta/paleta.tsx");
+  const abre = src.slice(src.indexOf("const modoAntes"), src.indexOf("const borrador"));
+  assert.match(abre, /modoAntes\.current = modo;\s*setModo\(pedido\);/);
+  assert.doesNotMatch(abre, /setTexto|setFotos/, "a waiting draft keeps its words");
+});
+
 test("one Pedir: the bar at the foot and the project's own button are gone; the palette does what they did", () => {
   assert.throws(() => leer("components/corriente/pedir-bar.tsx"));
   assert.doesNotMatch(leer("components/corriente/pedir-flota.tsx"), /className=\{?[`"]cor-flota[ `"$]/);

@@ -1251,6 +1251,8 @@ export type ScreenRead = {
   watch: import("./pantalla").WatchFacts;
   projects: { slug: string; title: string }[];
   cards: import("./pantalla").CardFacts[];
+  /** What waits on him: the cards and the ideas from Plania Light with no project. Every count of Te toca is this. */
+  waiting: number;
   elsewhere: number;
 };
 export type ScreenQuestionCard = Extract<import("./pantalla").CardFacts, { kind: "pregunta" }>;

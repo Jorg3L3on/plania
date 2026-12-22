@@ -97,7 +97,7 @@ test("the card: the two rows with their counts; at zero a row is dimmed with no 
 test("the counts are the top bar's own reads", () => {
   const page = read("pages/home.tsx");
   assert.match(page, /queryKey: SCREEN_QUERY, queryFn: screenApi\.read/);
-  assert.match(page, /screen\.data \? screen\.data\.cards\.length : null/);
+  assert.match(page, /screen\.data \? screen\.data\.waiting : null/);
   assert.match(page, /useBriefToca\(\)/);
   assert.doesNotMatch(page, /headerClock|Ciudad|data-clock/, "no clock and no city on Inicio");
 });

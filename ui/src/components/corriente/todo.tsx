@@ -260,7 +260,7 @@ const Vacio = ({ plan }: { plan?: ReactNode }) => {
         <p>{w.planNudge}</p>
         <div className="td-vacio-acts">
           {plan}
-          <button type="button" className="td-b quiet" onClick={abrirPaleta} data-control="vacio-pedir">
+          <button type="button" className="td-b quiet" onClick={() => abrirPaleta()} data-control="vacio-pedir">
             <MessageSquarePlus size={16} aria-hidden />
             {w.askSomething}
           </button>

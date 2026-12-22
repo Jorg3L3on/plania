@@ -197,7 +197,7 @@ export function AppShell() {
   const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path);
   // Te toca's count in the nav: the same read its page shows.
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
-  const waiting = screenRead.data?.cards.length ?? 0;
+  const waiting = screenRead.data?.waiting ?? 0;
   // PLA-I123-1: Brief's count, the one Proyectos' own header shows.
   const brief = useBriefToca();
   // The Bandeja badge and Máquina's quiet Limpieza count; live changes refresh them.

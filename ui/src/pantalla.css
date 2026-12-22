@@ -177,6 +177,7 @@
 .pan[data-pantalla="te-toca"] .pan-col { overflow-y: auto; scrollbar-width: thin; }
 .pan[data-pantalla="te-toca"] .pan-tetoca { min-height: min(420px, 60vh); }
 .pan-abajo { flex: none; display: flex; flex-direction: column; gap: 20px; padding: 18px 130px 0 0; border-top: 1px solid var(--pan-line-2); }
+.pan-head + .pan-abajo { padding-top: 0; border-top: 0; }
 .pan-abajo > section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pan-abajo-cabeza { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .pan-abajo h2:not(.cor-pend-title) { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--pan-soft); }
