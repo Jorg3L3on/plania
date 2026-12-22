@@ -10,7 +10,9 @@
 // parent), takes the first link on them that fits the route, and photographs that, in rounds, so /[ceremonia]/boleta
 // uses the ceremony found the round before. Only a route no page led to stays in needExample. An address typed for
 // one screen (`path`) is kept for agents.
+import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
+import { join } from "node:path";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import { captureStills, projects, tasks } from "../../db/schema.js";
@@ -21,6 +23,7 @@ import { defineWords, say } from "../../words.js";
 import { runCapture, type CaptureInput, type CaptureSummary, type ViewPage } from "../../captures/run.js";
 import { encender, liveCopyOf, pruebaOf } from "../../captures/prueba.js";
 import { isSignIn, routePattern } from "./photos.js";
+import { onlyRedirects } from "./read/redirect-only.js";
 import { mapRead } from "./store.js";
 import type { MapaFotos } from "../../../ui/src/lib/mapa.js";
 
@@ -30,6 +33,9 @@ export function fixedPath(route: string): string | null {
   if (parts.some((s) => /^\[.*\]$/.test(s) || s.startsWith(":") || s === "*")) return null;
   return `/${parts.join("/")}`;
 }
+
+/** PLA-385: an address with a made-up value, for a page that sends people elsewhere whatever the value is. */
+export const madeUpPath = (route: string): string => `/${route.split("/").filter((s) => s && !/^\(.*\)$/.test(s)).map((s) => (/^\[.*\]$/.test(s) || s.startsWith(":") || s === "*" ? "1" : s)).join("/")}`;
 
 const pathOf = (p: string | null): string | null => {
   if (!p) return null;
@@ -274,7 +280,7 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   passes.set(slug, pass);
   if (pass.state === "done" && needExample.length) pass.datosPedidos = await askTestData(db, slug, needExample).catch(() => false);
   if (pass.state === "taking") {
-    const work = shoot(db, slug, { shots, searching, paths, all, links, capture }, pass).catch((e) => {
+    const work = shoot(db, slug, { shots, searching, paths, all, links, capture, files: new Map(m.read.screens.map((s) => [s.route, s.file])) }, pass).catch((e) => {
       pass.state = "failed";
       pass.error = e instanceof Error ? e.message.split("\n")[0]!.slice(0, 300) : String(e);
       pass.endedAt = new Date(now()).toISOString();
@@ -286,7 +292,7 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
 
 const ACTOR = { agent: "plania", session_id: "mapa-fotos", machine: hostname() };
 
-type Plan = { shots: Shot[]; searching: string[]; paths: Map<string, string | null>; all: string[]; links: { from: string; to: string }[]; capture: CaptureSettings | null | undefined };
+type Plan = { shots: Shot[]; searching: string[]; paths: Map<string, string | null>; all: string[]; links: { from: string; to: string }[]; capture: CaptureSettings | null | undefined; files: Map<string, string> };
 
 async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise<void> {
   const now = deps.now ?? Date.now;
@@ -310,6 +316,20 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
   const { paths, all, links, capture } = plan;
   const fixed = new Set(all.map(fixedPath).filter((x): x is string => x !== null));
   const pending = new Set(plan.searching);
+  // PLA-385: a page with a value in its address that only redirects has no link to it and nothing to photograph. It is
+  // opened once with a made-up value, so its still says where it leads (mapShots), and is no longer asked for.
+  const leadsAway: Shot[] = [];
+  for (const r of [...pending, ...pass.needExample]) {
+    const file = plan.files.get(r);
+    const text = file ? await readFile(join(copy.checkout, file), "utf8").catch(() => null) : null;
+    if (text === null || !onlyRedirects(file!, text)) continue;
+    leadsAway.push({ route: r, view: viewOf(r, madeUpPath(r), capture), counts: true });
+    pending.delete(r);
+  }
+  const away = new Set(leadsAway.map((x) => x.route));
+  pass.needExample = pass.needExample.filter((r) => !away.has(r));
+  pass.searching = [...pending];
+  pass.total += leadsAway.length;
   const opened = new Set<string>(); // routes photographed in this pass
   const found: string[] = []; // links seen on this pass's good photos
   // Pages to open only for their links: the sources of what is still pending, at a known address, not opened yet.
@@ -322,7 +342,7 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
       }
     return [...out.values()];
   };
-  let round: Shot[] = [...plan.shots];
+  let round: Shot[] = [...plan.shots, ...leadsAway];
   const taking = new Set(round.map((x) => x.route));
   round.push(...sourceShots().filter((x) => !taking.has(x.route)));
   let failedRoutes: string[] = [];
