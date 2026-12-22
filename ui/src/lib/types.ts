@@ -252,7 +252,7 @@ export type DelegatedReview = {
 };
 
 // count and by_project: decisiones + pasos; chores: limpieza (2.10).
-export type Inbox = { items: InboxItem[]; count: number; by_project: Record<string, number>; groups: Record<InboxGroup, number>; chores: number; delegated: DelegatedReview[] };
+export type Inbox = { items: InboxItem[]; count: number; by_project: Record<string, number>; groups: Record<InboxGroup, number>; chores: number; delegated: DelegatedReview[]; /** PLA-356: Claude has no session on the machine (absent on an older server). */ signed_out?: { since: string } | null };
 
 // Agent tokens (GET /api/tokens). The secret is only ever in the create response.
 export type AgentToken = {

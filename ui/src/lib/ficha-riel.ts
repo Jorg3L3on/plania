@@ -250,7 +250,7 @@ const STOP_SEAT: Record<PedidoStop, string> = { buzon: "product-owner", entendid
 export const stopSeat = (s: PedidoStop) => STOP_SEAT[s];
 
 /** PLA-I102-1: the chip in an idea's head: where it stands and whether it waits for the owner. */
-export function ideaHeadOf(d: Pick<IdeaDetail, "stop" | "state" | "status" | "guardada" | "question" | "promoted_to">): HeadState {
+export function ideaHeadOf(d: Pick<IdeaDetail, "stop" | "state" | "status" | "guardada" | "question" | "promoted_to" | "fallo">): HeadState {
   const h = w().ideaHead;
   const stop = w().stops[d.stop];
   if (d.status !== "Open" && !d.promoted_to) return { tone: "bad", text: h.closed };
@@ -260,6 +260,7 @@ export function ideaHeadOf(d: Pick<IdeaDetail, "stop" | "state" | "status" | "gu
   if (d.stop === "lista" && (d.state === "quieta" || d.state === "espera")) return { tone: "you", text: h.build };
   if (d.state === "espera") return { tone: "you", text: h.you(stop) };
   if (d.state === "trabajando") return { tone: "live", text: h.live(seatName(stopSeat(d.stop)), stop) };
+  if (d.fallo) return { tone: "bad", text: h.failed(stop) };
   if (d.state === "cola") return { tone: "calm", text: h.queued(stop) };
   return { tone: "calm", text: h.quiet(stop) };
 }

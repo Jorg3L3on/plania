@@ -232,6 +232,12 @@ function runParts(summary: string, language: Language): { text: string } | { rea
   return { reason: reasonWord(reason, language), tail };
 }
 
+/** PLA-356: only why a failed run failed («sin sesión de Claude en esta máquina»), for a sentence that says the rest. */
+export function reasonOf(summary: string, language: Language = getLanguage()): string {
+  const p = runParts(summary, language);
+  return "text" in p ? p.text : p.reason;
+}
+
 export function runWords(summary: string | null, language: Language = getLanguage()): string | null {
   if (!summary) return null;
   const p = runParts(summary, language);

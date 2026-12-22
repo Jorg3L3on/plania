@@ -44,6 +44,8 @@ import { DECISION, DELIVERY_EVENTS, cambioOfStep, decisionStates, deliveredFor, 
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { predictAsks, previsionOf, type Prevision } from "../asking/at-end.js";
 import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js";
+import { signedOutNow } from "../runner/signed-out-now.js";
+import { fallosOf, type IdeaFallo } from "./idea-fallo.js";
 import { listTaskImages } from "../pedidos/images.js";
 import { FRAMES_ASKED, FRAMES_ONLY, FRAMES_SINCE, framesOnlyReason, listAllFrames, listFrames, type FrameView } from "../pedidos/frames.js";
 import { projectPo } from "./company-actions.js";
@@ -111,6 +113,8 @@ export const COMPANY_IDEA_WORDS = defineWords({
     alreadyPicked: "Ya habías elegido esa.",
     changedReason: (stage: string) => `${Owner()} cambió una decisión del PO: llévala a tu etapa (${stage}) según su nota`,
     otherReason: () => `${Owner()} decidió otra cosa en una de tus preguntas: rehaz la etapa con su nota y entrégala con deliver_stage`,
+    // PLA-356
+    signedOut: "No la desperté: Claude no tiene la sesión iniciada en la Mac y volvería a fallar. Abre la Terminal, escribe claude y entra con tu cuenta.",
     wokeReason: (stage: string) => `${Owner()} la despertó desde Compañía: sigue la etapa ${stage}`,
   },
   en: {
@@ -165,6 +169,7 @@ export const COMPANY_IDEA_WORDS = defineWords({
     alreadyPicked: "You had already chosen that one.",
     changedReason: (stage: string) => `${OwnerEn()} changed one of the PO's decisions: carry it into your stage (${stage}) per their note`,
     otherReason: () => `${OwnerEn()} decided otherwise on one of your questions: redo the stage with their note and deliver it with deliver_stage`,
+    signedOut: "Not woken: Claude is not signed in on the Mac and it would fail again. Open the Terminal, type claude and sign in with your account.",
     wokeReason: (stage: string) => `${OwnerEn()} woke it from Compañía: continue the ${stage} stage`,
   },
 });
@@ -271,6 +276,8 @@ export type IdeaDetail = Pedido & IdeaExtras & {
   unseen: number;
   // Nobody runs on it, nobody is queued for it and nothing waits on him: since when (its last event).
   quiet_since: string | null;
+  // PLA-356: its newest run, when it failed and the idea is still open here.
+  fallo: IdeaFallo | null;
   // A wake waiting in the queue for it: the role that will take it.
   queued: string | null;
   trail: TrailItem[];
@@ -587,6 +594,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
     frames_asked: framesAsked,
     unseen: stops.filter((s) => s.delivered && !s.seen && s.stop !== "buzon").length,
     quiet_since: base.state === "quieta" && !inLine && t.status === "Open" && !t.promotedTo ? (lastEv?.at.toISOString() ?? null) : null,
+    fallo: t.status === "Open" && !t.promotedTo ? ((await fallosOf(db, project.id, [t.key])).get(t.key) ?? null) : null,
     queued: inLine?.role ?? null,
     trail: await trailOf(db, t),
     pictures: t.origin === "owner" ? (await listTaskImages(db, slug, t.key)).map((i) => ({ id: i.id, url: i.url, at: i.created_at })) : [],
@@ -644,6 +652,7 @@ async function initiativeAlone(db: Db, slug: string, t: Task, withBuilt: boolean
     rounds: [],
     unseen: 0,
     quiet_since: null,
+    fallo: null,
     queued: null,
     trail: [],
     pictures: [],
@@ -907,12 +916,15 @@ ideaDecisionRoutes.post("/projects/:slug/ideas/:key/decision", async (c) => {
   return c.json(out);
 });
 
-export async function ideaDespertar(db: Db, slug: string, key: string): Promise<{ key: string; wake: "queued" | "busy" | "off" } | Refusal> {
+// PLA-356: while Claude is signed out the wake is refused with what to do, since its run would fail the same way.
+// signedIn is the owner saying he signed in again: the next run is what proves it, so it must be able to start.
+export async function ideaDespertar(db: Db, slug: string, key: string, opts: { signedIn?: boolean } = {}): Promise<{ key: string; wake: "queued" | "busy" | "off" } | Refusal> {
   const found = await anyIdea(db, slug, key);
   if ("error" in found) return found;
   const { t } = found;
   const no = writable(t);
   if (no) return no;
+  if (!opts.signedIn && (await signedOutNow(db))) return { error: "CLAUDE_SIGNED_OUT", status: 409, hint: iw().signedOut };
   const p = await findProject(db, slug);
   // PLA-I88-2: an idea the owner ordered built and not promoted yet wakes its PO with the order, whatever the stage:
   // waking the stage's owner would only finish the stage again.

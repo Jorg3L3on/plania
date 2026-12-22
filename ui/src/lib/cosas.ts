@@ -14,6 +14,7 @@ import { ideaName } from "./nombre";
 import { seatName } from "./corriente";
 import { LOCALE } from "./locale";
 import { arranqueLine } from "./arranque";
+import { falloAviso, type Fallo } from "./fallo";
 import { prodWaits, publicarWords, publishLine } from "./publicar";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
@@ -532,7 +533,7 @@ function ticketThing(
 }
 
 /** An idea not promoted yet: a pedido (origin owner) or the team's idea. */
-function ideaThing(i: { key: string; title: string; origin: string | null; stop: PedidoStop; state: PedidoState | null; question: { id: string; text: string } | null; waits: string | null; at: string | null; ordered_at?: string | null }, ctx: { p: OrgProject; paused: boolean; mine: Decision[]; w: W }): Cosa {
+function ideaThing(i: { key: string; title: string; origin: string | null; stop: PedidoStop; state: PedidoState | null; question: { id: string; text: string } | null; waits: string | null; at: string | null; ordered_at?: string | null; fallo?: Fallo | null }, ctx: { p: OrgProject; paused: boolean; mine: Decision[]; w: W; language: Language }): Cosa {
   const { p, paused, w } = ctx;
   const tipo: Tipo = i.origin === "owner" ? "pedido" : "idea";
   const worker = workerOn(i.key, p);
@@ -554,13 +555,16 @@ function ideaThing(i: { key: string; title: string; origin: string | null; stop:
   const d = decisions[0];
   if (d) return { ...base, grupo: "toca", hilo: hilo("toca", "cerrada"), espera: d.title, cap: stopName.toUpperCase(), palanca: decisionLever(d, p, w), since: d.at };
   if (valve && live) return { ...base, grupo: "mueve", hilo: hilo("hecho", "pasando"), espera: w.putsOnBoard(seatName(worker!.role)), cap: w.movingToBoard, palanca: worker?.now?.run_id ? { kind: "detener", run: worker.now.run_id } : null, since: worker?.now?.since ?? i.at };
+  // PLA-356: nobody works it because its last run failed: it says that instead of «nadie la trabaja».
+  const fallo = i.state === "trabajando" || live ? null : falloAviso(i.fallo, ctx.language);
   // PLA-62: the valve's clock is the «Constrúyelo» itself, not the idea's last edit.
-  if (valve) return { ...base, grupo: "toca", hilo: hilo("hecho", "atorada"), espera: w.stuckValve, cap: w.stuck, palanca: { kind: "despertar", key: i.key }, since: i.ordered_at ?? i.at };
+  if (valve) return { ...base, grupo: "toca", hilo: hilo("hecho", "atorada"), espera: fallo ? `${fallo.por} ${fallo.sigue}` : w.stuckValve, cap: w.stuck, palanca: { kind: "despertar", key: i.key }, since: i.ordered_at ?? i.at };
   if (i.stop === "lista" && tipo === "pedido") return { ...base, grupo: "toca", hilo: hilo("hecho", "toca"), espera: w.planReady, cap: w.readyToBuild, palanca: { kind: "construir", key: i.key }, since: i.at };
   if (live || i.state === "trabajando") {
     const who = worker ? seatName(worker.role) : w.theTeam;
     return { ...base, grupo: "mueve", hilo: hilo("vivo", "cerrada"), espera: w.worksIt(who, stopName), cap: stopName.toUpperCase(), palanca: worker?.now?.run_id ? { kind: "detener", run: worker.now.run_id } : null, since: worker?.now?.since ?? i.at };
   }
+  if (fallo) return { ...base, grupo: "quieto", hilo: hilo("quieto", "cerrada"), espera: `${fallo.por} ${fallo.sigue}`, cap: `${fallo.cap} · ${stopName}`.toUpperCase(), palanca: paused ? null : { kind: "despertar", key: i.key }, since: i.fallo?.at ?? i.at };
   if (i.state === "cola") return { ...base, grupo: "fila", hilo: hilo("fila", "cerrada"), espera: paused ? w.inboxPaused : w.inbox, cap: stopName.toUpperCase(), palanca: null, since: i.at };
   // Quieta: nobody works it; it says what its stop still needs.
   const espera = i.stop === "lista" ? w.readyIdea : w.nobodyWorksIt(waits && waits !== "Puede avanzar" ? waits : w.atStop(stopName));
@@ -615,8 +619,9 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
           waits: i.waits,
           at: i.updated_at,
           ordered_at: i.ordered_at ?? null,
+          fallo: i.fallo ?? null,
         },
-        { p, paused, mine, w },
+        { p, paused, mine, w, language },
       ),
     );
   }
@@ -627,7 +632,7 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
       guardadasList.push({ key: pd.key, title: ideaName(pd.title) || pd.title });
       continue;
     }
-    out.push(ideaThing({ key: pd.key, title: pd.title, origin: "owner", stop: pd.stop, state: pd.state, question: pd.question, waits: null, at: pd.at }, { p, paused, mine, w }));
+    out.push(ideaThing({ key: pd.key, title: pd.title, origin: "owner", stop: pd.stop, state: pd.state, question: pd.question, waits: null, at: pd.at }, { p, paused, mine, w, language }));
   }
 
   // Open initiatives and loose steps from the board.
