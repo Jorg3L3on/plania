@@ -38,7 +38,7 @@ export type MapShots = { photos: Record<string, MapaPhoto>; redirects: Record<st
  * By route, the newest outcome among the good desktop stills whose path (or landing URL) matches it and the failed
  * stills of the Mapa's own passes (page key mapa-…). A good one is the photo. PLA-I114-7: a failed one that landed on
  * another page (not a sign-in screen) is a screen that only leads there; any other failure keeps its reason, and an
- * older photo is no longer shown (Filmia's /admin kept its «no encontrada» photo).
+ * older photo is no longer shown (an app's /admin kept its «no encontrada» photo).
  */
 export async function mapShots(db: Db, projectId: string, slug: string, routes: string[]): Promise<MapShots> {
   const out: MapShots = { photos: {}, redirects: {}, fallos: {} };

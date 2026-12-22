@@ -145,7 +145,7 @@
 .fh .fh-turn .cor-ficha-answer { align-self: stretch !important; margin-left: 0; }
 .fh .fh-turn .cor-btn { min-height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, 0.07); color: var(--fh-read); font-size: var(--fi-t-read); }
 .fh .fh-turn .cor-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
-/* Buttons (Jorge: no loud violet). The one primary on a page is a pale pill with navy text, lit from above; the others
+/* Buttons (the owner: no loud violet). The one primary on a page is a pale pill with navy text, lit from above; the others
    are quiet glass pills; links are the page's blue. */
 :is(.fh, .fh-pop) .cor-btn.primary, :is(.fh, .fh-pop) .fb-btn.primary, :is(.fh, .fh-pop) .fi-btn.primary {
   border-radius: 999px; border: 0 !important; color: #0b1222 !important; font-weight: 600;
@@ -309,7 +309,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .fh .fb-pip::after, .fh-fuentes-t::after { transition: none; } }
 
-/* PLA-I117 (Jorge: «update EVERYTHING an idea opens»): what the page opens outside itself. */
+/* PLA-I117 (the owner: «update EVERYTHING an idea opens»): what the page opens outside itself. */
 .fh-pop :focus-visible { outline: 2px solid var(--fh-accent); outline-offset: 2px; }
 .fh .cor-mando-dots[data-state="open"] { border-color: rgba(143, 208, 255, 0.45); background: rgba(143, 208, 255, 0.12); color: #fff; }
 

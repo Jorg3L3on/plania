@@ -23,7 +23,7 @@ export function notFoundOf(t: PageHeads | null | undefined, opts: { heading?: bo
   if (!t) return null;
   const line = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
   if (t.next404) return "404";
-  // PLA-I114-5: a map photo (heading: true) also reads the page's first heading, when short. Filmia's /admin, opened
+  // PLA-I114-5: a map photo (heading: true) also reads the page's first heading, when short. An app's /admin, opened
   // by an account without the role, answered «Página no encontrada» under its usual title and became the photo.
   if (opts.heading) {
     const first = (t.heads ?? "").split("\n").map((x) => x.trim()).find(Boolean) ?? "";
