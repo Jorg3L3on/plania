@@ -3051,10 +3051,11 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 
 /* ---- ADR 0025: Metas (/ceo?v=metas), components/corriente/metas.tsx */
 .cor-metas { flex: 1; min-height: 0; overflow: auto; padding: 22px 32px 40px; display: flex; flex-direction: column; gap: 22px; }
-.cor-metas > * { flex: none; width: 100%; max-width: 980px; }
+/* The page scrolls at full width; its parts keep a column. Named, not "> *": the form's veil is a child here too. */
+.cor-metas > :is(.cor-metas-head, .cor-metas-vacio, .cor-metas-lista, .cor-metas-sueltas) { flex: none; width: 100%; max-width: 980px; }
 .cor-metas-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
 .cor-metas-head h1 { margin: 0 0 6px; font-size: 34px; line-height: 1.1; font-weight: 500; letter-spacing: -0.03em; color: var(--cor-text); }
-.cor-metas-vacio { max-width: 52ch; }
+.cor-metas > .cor-metas-vacio { max-width: 52ch; }
 .cor-metas-lista, .cor-metas-hijas, .cor-metas-grupo > ol { list-style: none; margin: 0; padding: 0; }
 .cor-metas-lista { display: flex; flex-direction: column; gap: 14px; }
 .cor-metas-grupo { border: 1px solid var(--cor-line); border-radius: 14px; background: var(--cor-surface); overflow: hidden; }
