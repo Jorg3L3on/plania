@@ -110,7 +110,7 @@ test("I114-3: the request names the screen in a closing line and stays within th
 });
 
 test("I114-3: Pedir shows the screen's card with its photo, part and address, an empty box and «Quitar»", () => {
-  const out = html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "", pedidosTo: () => "/t", onResume: async () => {}, panel: true, aqui: inicio, onQuitar: () => {} }));
+  const out = html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, pedidosTo: () => "/t", onResume: async () => {}, panel: true, aqui: inicio, onQuitar: () => {} }));
   assert.match(out, /data-pedir-aqui="\/"/);
   assert.match(out, /<img alt="" src="\/api\/projects\/filmia\/captures\/1\.png"\/>/);
   assert.match(out, /<b>Inicio<\/b><span>Parte Inicio · La pantalla de inicio<\/span><code>\/<\/code>/);
@@ -119,9 +119,9 @@ test("I114-3: Pedir shows the screen's card with its photo, part and address, an
   assert.match(out, /placeholder="¿Qué quieres cambiar en Inicio\?"/);
   assert.match(out, /<textarea id="pedir-texto"[^>]*><\/textarea>/, "the box starts empty");
   // No photo yet: said, and nothing to attach.
-  assert.match(html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "", pedidosTo: () => "/t", onResume: async () => {}, panel: true, aqui: { ...inicio, photo: null } })), /Esta pantalla aún no tiene foto\./);
+  assert.match(html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, pedidosTo: () => "/t", onResume: async () => {}, panel: true, aqui: { ...inicio, photo: null } })), /Esta pantalla aún no tiene foto\./);
   // Without a screen, no card.
-  assert.ok(!html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "", pedidosTo: () => "/t", onResume: async () => {}, panel: true })).includes("data-pedir-aqui"));
+  assert.ok(!html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, pedidosTo: () => "/t", onResume: async () => {}, panel: true })).includes("data-pedir-aqui"));
 });
 
 test("I114-3: the Mapa opens the project's floating Pedir on the left instead of the Pedir page", () => {

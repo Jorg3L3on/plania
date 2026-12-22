@@ -281,10 +281,7 @@ test("PLA-108: a PR that conflicts with sandbox is not merged; the delivery goes
   assert.equal(run.length, 1, "one run for Taller");
   assert.match(run[0].reason, /Merge origin\/sandbox into the branch/);
   // The screen's words for it.
-  // PLA-I2-10: Compañía's thread words moved to lib/compania-words.ts.
-  for (const f of ["../ui/src/lib/acts-words.ts", "../ui/src/lib/compania-words.ts"]) {
-    assert.match(await readFile(new URL(f, import.meta.url), "utf8"), /MERGE_CONFLICT: "Choca con lo último que aceptaste/);
-  }
+  assert.match(await readFile(new URL("../ui/src/lib/acts-words.ts", import.meta.url), "utf8"), /MERGE_CONFLICT: "Choca con lo último que aceptaste/);
 });
 
 test("PLA-108: mergeable UNKNOWN, then gh merge says «not mergeable»: the same conflict, back to Taller", async () => {

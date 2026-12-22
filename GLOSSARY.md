@@ -16,7 +16,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Taller | The builder: the agent that writes the code for a ticket and hands it over as a delivery. |
 | QA | The agent that reviews a delivery in a session that did not see it being built. |
 | Seguridad, Copy, Marketing, Data | Specialist agents a project can add to its team. |
-| Asistente | The company's chief of staff: it answers the owner in the company thread and routes work across projects. |
+| Asistente | The company's chief of staff: it routes the owner's requests across projects. It has no page: a request without a project goes to it from Pedir, its questions wait in Te toca, and its notices are in the Brief. |
 | Function (planner, worker, verifier, tender) | The four seats a project can work with instead of the ten roles («Cuatro funciones»): the planner shapes and splits the work, the worker builds it, the verifier reviews without having seen the build, the tender does the scheduled upkeep. |
 | Borrador (sketch) | One of up to three throwaway versions of an idea the owner asks for at once («Tres borradores»), built on a cheaper model in a sealed copy that reaches no key, no real data and nothing that lands; he keeps one with pins and the others are thrown away. Risky work and work with no screen get «Qué va a pasar» instead: what changes, the worst case and how to undo it. See docs/sketches.md. |
 

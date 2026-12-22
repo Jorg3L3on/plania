@@ -473,12 +473,14 @@ async function projectFacts(db: Q, p: Project, s: BriefSettings, w: FactsWindow,
   };
 }
 
-async function previousBrief(db: Q, w: FactsWindow): Promise<Facts["previous_brief"]> {
+async function previousBrief(db: Q, w: FactsWindow, left: ReadonlySet<string>): Promise<Facts["previous_brief"]> {
   const [prev] = await db.select().from(morningBriefs).where(lt(morningBriefs.generatedAt, w.to)).orderBy(desc(morningBriefs.generatedAt)).limit(1);
   if (!prev) return null;
   const data = prev.data as { items?: unknown; ideas?: unknown };
-  const items = Array.isArray(data.items) ? (data.items as Record<string, unknown>[]) : [];
-  const ideas = Array.isArray(data.ideas) ? (data.ideas as Record<string, unknown>[]) : [];
+  // PLA-379: nothing of a project this brief leaves out (paused, or switched off).
+  const kept = (rows: unknown) => (Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []).filter((r) => !(typeof r.app === "string" && left.has(r.app)));
+  const items = kept(data.items);
+  const ideas = kept(data.ideas);
   const ids = items.map((i) => String(i.id ?? "")).filter(Boolean);
   const checked = new Set(ids.length ? (await db.select({ id: briefChecks.itemId }).from(briefChecks).where(inArray(briefChecks.itemId, ids))).map((r) => r.id) : []);
   return {
@@ -534,7 +536,9 @@ export async function buildFacts(db: Q, window: FactsWindow, opts: BuildFactsOpt
   const env = opts.env ?? process.env;
   const stored = opts.settings ?? (await loadBriefSettings(db));
   const s = resolveBriefSettings(stored, env);
-  const order = (await loadBriefProjects(db, stored)).filter((bp) => bp.include);
+  const every = await loadBriefProjects(db, stored);
+  const order = every.filter((bp) => bp.include);
+  const left = new Set(every.filter((bp) => !bp.include).map((bp) => bp.slug));
   const rows = order.length ? await db.select().from(projects).where(or(...order.map((bp) => eq(projects.slug, bp.slug)))) : [];
   const errors: FactsSourceError[] = [];
   const list: FactsProject[] = [];
@@ -553,7 +557,7 @@ export async function buildFacts(db: Q, window: FactsWindow, opts: BuildFactsOpt
     github_mode: s.github_mode,
     projects: list,
     company_thread: await threadFacts(db, ct?.id ?? null, ct?.readAt ?? null, window),
-    previous_brief: await previousBrief(db, window),
+    previous_brief: await previousBrief(db, window, left),
     source_errors: errors,
   };
   return redactFacts(facts, env);

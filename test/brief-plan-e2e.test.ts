@@ -273,11 +273,11 @@ test("acceptance 9 (D3): W1 + W2, Z3, X1 → three PO runs one after another; ea
   readyFor = new Set();
 });
 
-test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief asks to turn runs on; runs on → posted and woken once; item gone", async () => {
-  await raw.query(`update projects set runs_paused = true where slug = 'zigzag'`);
+test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief says nothing of it (PLA-379); runs on → posted and woken once", async () => {
   const brief = await newBrief();
   const Z1 = brief.codes.get("Route history")!;
   assert.equal(Z1, "Z1");
+  await raw.query(`update projects set runs_paused = true where slug = 'zigzag'`); // paused after the brief went out
   const zigMsgs = await serverMessages("zigzag");
   const zigRuns = await runsOf("po-zigzag");
 
@@ -289,21 +289,10 @@ test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief asks to t
   const waiting = await getJson(`/plan/${sent.request_id}`);
   assert.deepEqual([waiting.ideas[0].state, waiting.ideas[0].note], ["waiting_paused", "Zigzag runs are paused"]);
 
-  // The next brief has "Turn on runs for Zigzag to plan Z1"; checking it keeps it hidden on later briefs.
-  const turnOn = async () => {
-    const latest = await getJson("/latest");
-    const item = latest.brief.data.items.find((i: any) => /^Turn on runs for Zigzag to plan /.test(i.title));
-    return { item, checks: latest.checks as string[] };
-  };
+  // PLA-379: the next brief covers active projects only, so it says nothing of zigzag.
   await newBrief();
-  const first = await turnOn();
-  assert.equal(first.item?.title, "Turn on runs for Zigzag to plan Z1");
-  assert.equal(first.item.status, "needs_you");
-  assert.equal((await post(`/checks/${encodeURIComponent(first.item.id)}`, {}, "PUT")).status, 200);
-  await newBrief();
-  const second = await turnOn();
-  assert.equal(second.item.id, first.item.id, "same stable id");
-  assert.ok(second.checks.includes(first.item.id), "checked, so hidden in Not checked");
+  const next = (await getJson("/latest")).brief.data;
+  assert.ok(![...next.items, ...next.ideas].some((r: any) => r.app === "zigzag" || /zigzag/i.test(r.title)));
 
   // Runs on (Compañía's switch): the next asistente tick posts and wakes po-zigzag, once.
   await raw.query(`update projects set runs_paused = false where slug = 'zigzag'`);
@@ -316,11 +305,9 @@ test("acceptance 16 (D7): with zigzag paused, Z1 waits; the next brief asks to t
   assert.equal(await serverMessages("zigzag"), zigMsgs + 1, "no second message on later ticks");
   assert.equal(await runsOf("po-zigzag"), zigRuns + 1, "no second wake on later ticks");
 
-  // The run plans it; the item is gone from the next brief.
+  // The run plans it.
   assert.equal(await drainAll(), 1);
   assert.equal((await getJson(`/plan/${sent.request_id}`)).status, "done");
-  await newBrief();
-  assert.equal((await turnOn()).item, undefined);
 });
 
 test("PLA-I88-15: a real run (fake spawn) answering one standalone ticket and one not now is planned, not failed", async () => {

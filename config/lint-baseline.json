@@ -1024,8 +1024,7 @@
   },
   "test/brief-plan-e2e.test.ts": {
     "typescript(no-misused-promises)": 1,
-    "typescript(restrict-template-expressions)": 1,
-    "unicorn(prefer-string-starts-ends-with)": 1
+    "typescript(restrict-template-expressions)": 1
   },
   "test/brief-prompts.test.ts": {
     "typescript(no-misused-spread)": 1
@@ -1668,8 +1667,7 @@
     "knip(exports)": 7
   },
   "ui/src/lib/org.ts": {
-    "knip(exports)": 5,
-    "typescript(no-base-to-string)": 1
+    "knip(exports)": 5
   },
   "ui/src/lib/owner-text.ts": {
     "unicorn(prefer-string-starts-ends-with)": 2
@@ -1714,7 +1712,7 @@
   },
   "ui/src/lib/v2.ts": {
     "eslint(no-unused-vars)": 1,
-    "knip(exports)": 30
+    "knip(exports)": 29
   },
   "ui/src/lib/ventana.ts": {
     "knip(exports)": 2

@@ -30,6 +30,7 @@ import { isFunctionSeat, loadSettings, roleOf } from "../runner/limits.js";
 import { MAX_BODY, companyThread, homeSlug, insertMessage, postMessage, projectThread } from "../runner/threads.js";
 import { poPlanIdeasPrompt, poReshapeIdeaPrompt, type PlanIdea, type ReshapeShape } from "./prompts.js";
 import { Idea } from "./types.js";
+import { defineWords, say } from "../words.js";
 
 /** Ideas per PO run (spec §6.4). */
 export const BATCH = 3;
@@ -254,7 +255,7 @@ export async function advanceRequest(db: Db, requestId: string, opts: { now?: Da
   const counts = opts.counts ?? { posted: 0, failed: 0, finished: 0, guarded: 0, summaries: 0 };
   const [first] = await db.select().from(briefPlanRequests).where(eq(briefPlanRequests.id, requestId)).limit(1);
   if (!first) throw new PlanError("PLAN_NOT_FOUND", 404);
-  const [brief] = await db.select({ localDate: morningBriefs.localDate }).from(morningBriefs).where(eq(morningBriefs.id, first.briefId)).limit(1);
+  const [brief] = await db.select({ localDate: morningBriefs.localDate, language: sql<string | null>`${morningBriefs.data}->>'language'` }).from(morningBriefs).where(eq(morningBriefs.id, first.briefId)).limit(1);
 
   for (let i = 0; i < first.targets.length; i += 1) {
     const slug = first.targets[i]!.slug;
@@ -340,7 +341,7 @@ export async function advanceRequest(db: Db, requestId: string, opts: { now?: Da
     });
   }
   const [after] = await db.select().from(briefPlanRequests).where(eq(briefPlanRequests.id, requestId)).limit(1);
-  if (after && after.status !== "open" && (await postSummary(db, after, brief?.localDate ?? null))) counts.summaries += 1;
+  if (after && after.status !== "open" && (await postSummary(db, after, brief?.localDate ?? null, brief?.language === "en" ? "en" : "es"))) counts.summaries += 1;
   return after!;
 }
 
@@ -693,15 +694,42 @@ const outcome = (r: Result, project: string): string => {
   return `${r.code} failed: ${r.note}.`;
 };
 
+// PLA-379: the owner reads this summary in the Brief's notices, so it follows the brief's language: in Spanish by the
+// idea's title, with no key and no English note (the note stays on the idea, in the Brief).
+const SUMMARY_WORDS = defineWords({
+  es: {
+    head: (_date: string | null) => "Lo que mandaste a Plania desde el Brief:",
+    outcome: (r: Result, project: string, idea: string): string => {
+      const n = r.ticket_keys?.length ?? 0;
+      const pasos = `${n} ${n === 1 ? "paso" : "pasos"}`;
+      const what = `«${idea}»`;
+      if (r.status === "created" && r.shape === "ticket") return `${what} quedó como un solo paso en ${project}, sin empezar.`;
+      if (r.status === "created" && r.shape === "extend") return `${what} se sumó a una iniciativa de ${project} con ${pasos}, sin empezar.`;
+      if (r.status === "created" && r.shape === "research_first") return `${what} va primero a investigación en ${project}.`;
+      if (r.status === "created" && r.shape === "sketch_first") return `${what} va primero a un boceto en ${project}.`;
+      if (r.status === "created") return `${what} quedó planeada en ${project} con ${pasos}, sin empezar.`;
+      if (r.status === "duplicate") return `${what} ya existía en ${project}.`;
+      if (r.status === "not_now") return `${what}: ahora no${r.why ? `, ${r.why}` : ""}.`;
+      if (r.status === "proposed") return `${what}: quedó como propuesta en Te toca.`;
+      if (r.status === "undone") return `${what}: la deshiciste.`;
+      if (r.status === "replaced") return `${what}: se volvió a planear de otra forma.`;
+      return `${what} no se pudo planear en ${project}. El motivo está en la idea, en el Brief.`;
+    },
+  },
+  en: { head: (date: string | null) => `Send to Plania${date ? ` (Morning brief ${date})` : ""}:`, outcome: (r: Result, project: string, _idea: string) => outcome(r, project) },
+});
+
 /** The lines of the summary: one per chosen idea, in the order chosen. */
-export function summaryLines(req: Pick<BriefPlanRequest, "codes" | "targets">, titles: Map<string, string>): string[] {
+export function summaryLines(req: Pick<BriefPlanRequest, "codes" | "targets"> & Partial<Pick<BriefPlanRequest, "ideas">>, titles: Map<string, string>, language: "es" | "en" = "en"): string[] {
+  const w = say(SUMMARY_WORDS, language);
   const lines: string[] = [];
   for (const code of req.codes) {
     const t = req.targets.findLast((x) => x.codes.includes(code));
     if (!t) continue;
     const project = titles.get(t.slug) ?? t.slug;
     const r = t.results.find((x) => x.code === code) ?? { code, status: "failed" as const, note: t.note ?? "not planned" };
-    lines.push(outcome(r, project));
+    const title = req.ideas?.find((i) => i.code === code)?.title;
+    lines.push(w.outcome(r, project, typeof title === "string" ? title : code));
   }
   return lines;
 }
@@ -710,13 +738,13 @@ export function summaryLines(req: Pick<BriefPlanRequest, "codes" | "targets">, t
  * Once every target of a request is done or failed: one summary in the company thread. The request id is a hash
  * of the outcome, so it is posted once per outcome (a resend that changes it gets a new summary, a tick never).
  */
-export async function postSummary(db: Db, req: BriefPlanRequest, briefDate: string | null): Promise<boolean> {
+export async function postSummary(db: Db, req: BriefPlanRequest, briefDate: string | null, language: "es" | "en" = "en"): Promise<boolean> {
   const slugs = [...new Set(req.targets.map((t) => t.slug))];
   const titles = new Map((slugs.length ? await db.select({ slug: projects.slug, title: projects.title }).from(projects).where(inArray(projects.slug, slugs)) : []).map((p) => [p.slug, p.title]));
-  const lines = summaryLines(req, titles);
+  const lines = summaryLines(req, titles, language);
   if (!lines.length) return false;
   const hash = createHash("sha1").update(JSON.stringify(req.targets.map((t) => [t.codes, t.state, t.results]))).digest("hex").slice(0, 12);
-  const body = [`Send to Plania${briefDate ? ` (Morning brief ${briefDate})` : ""}:`, ...lines.map((l) => `- ${l}`)].join("\n").slice(0, MAX_BODY);
+  const body = [say(SUMMARY_WORDS, language).head(briefDate), ...lines.map((l) => `- ${l}`)].join("\n").slice(0, MAX_BODY);
   const before = await db.select({ n: sql<number>`count(*)::int` }).from(threadMessages);
   await postMessage(
     db,

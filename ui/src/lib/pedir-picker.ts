@@ -47,6 +47,14 @@ export function pedirPicker<T extends Pickable>(projects: readonly T[]): { proje
  * («pregunta») is read-only and leaves the project paused. */
 export const resumesOnSend = (paused: boolean, mode: string): boolean => paused && mode !== "pregunta";
 
+/** PLA-379: the picker's last choice, a request with no project (it goes to Asistente). Never a project's slug. */
+export const UNSURE = "_";
+/** What Pedir opens on: ?p=, and the retired Asistente page's address opens on «No sé de qué proyecto». */
+export const pedirInitial = (search: string): string | null => {
+  const q = new URLSearchParams(search);
+  return q.get("v") === "asistente" ? UNSURE : q.get("p");
+};
+
 /** The project chosen first: the one asked for when it is listed, else the first running one, else the first. */
 export function firstPick<T extends Pickable>(entries: { project: T; paused: boolean }[], initial: string | null | undefined): string {
   if (initial && entries.some((x) => x.project.slug === initial)) return initial;

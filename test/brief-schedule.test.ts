@@ -61,6 +61,7 @@ async function until(cond: () => boolean | Promise<boolean>, what: string) {
 
 before(async () => {
   raw = await resetTestDb();
+  await raw.query(`update projects set runs_paused = false`); // PLA-379: the brief covers active projects only
   ({ db } = makeDb());
   await seedOrg(db);
   await raw.query(`delete from plan_readings`);
@@ -109,8 +110,8 @@ test("check 1: 06:59 nothing, 07:00 one run, later the same day nothing, next da
   assert.deepEqual((await briefsOn("2026-11-22")).map((b) => b.mode), ["full"]);
   assert.deepEqual(
     spawned.map((s) => s.at),
-    [at("2026-11-20", "07:00"), at("2026-11-20", "07:00"), at("2026-11-21", "07:00"), at("2026-11-21", "07:00"), at("2026-11-22", "09:12"), at("2026-11-22", "09:12")].map((d) => d.toISOString()),
-    "pass A and pass B once a day",
+    [at("2026-11-20", "07:00"), at("2026-11-20", "07:00"), at("2026-11-21", "07:00"), at("2026-11-22", "09:12")].map((d) => d.toISOString()),
+    "pass A once a day; pass B only the first day, since nothing moved after it (PLA-379)",
   );
 });
 
@@ -153,8 +154,8 @@ test("check 2: a build live 06:50-08:40: the brief waits with the slot reserved,
   live = [];
   const res = await schedule.waitForScheduledBrief();
   assert.equal(res?.status, "ok");
-  assert.deepEqual(spawned.map((s) => s.at), [clock.toISOString(), clock.toISOString()], "brief and ideas at 08:40");
-  assert.equal(runner.slotReservation(), null, "the slot is released after pass B");
+  assert.deepEqual(spawned.map((s) => s.at), [clock.toISOString()], "the brief at 08:40; nothing moved, so the ideas stay (PLA-379)");
+  assert.equal(runner.slotReservation(), null, "the slot is released after the brief");
   assert.deepEqual((await briefsOn("2026-11-25")).map((b) => b.mode), ["full"]);
   await raw.query(`delete from agent_runs where id = $1`, [queued]);
 });

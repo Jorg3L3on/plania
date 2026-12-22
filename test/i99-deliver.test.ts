@@ -192,26 +192,19 @@ test("PLA-I99-11 #4: the board rule and the screen's words for an accepted step"
   assert.equal(old.reason, null);
   const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
   const v2 = await load("lib/v2.ts");
-  const org = await load("lib/org.ts");
   const state = { action: "aceptar", at: "x", result: { accepted: true, merged: false, lands_with: "Una rama de prueba" } };
   assert.equal(v2.stateText(state, "es"), "Aprobado · llega con «Una rama de prueba»");
   assert.equal(v2.stateText(state, "en"), "Approved · lands with “Una rama de prueba”");
-  assert.equal(org.actionStateText(state, "es"), "Aprobado · llega con «Una rama de prueba»");
   assert.equal(v2.stateText({ action: "aceptar", at: "x", result: { status: "Done" } }, "es"), "Aprobado · cerrado");
-  assert.equal(org.actionStateText({ action: "aceptar", at: "x", result: { merged: true } }, "es"), "Aprobado · en la copia de prueba");
 });
 
 test("PLA-I99-11: the line under «Aprobar» on a step that lands with its initiative says so, not «pasa a Hecho»", async () => {
   const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
   const ev = await load("lib/evidencia.ts");
-  const org = await load("lib/org.ts");
   const pr = { kind: "pr", ref: PR_URL, title: "PR" };
   const w = ev.acceptWords({ kind: "pr", links: [pr], preview_url: "x", title: "Paso 2", lands_with: "Una rama de prueba" }, {}, "es");
   assert.deepEqual([w.label, w.hint, w.aria], ["Aprobar", "Queda aprobado; llega a la copia de prueba con «Una rama de prueba», cuando se integre la iniciativa completa.", "Aprobar «Paso 2»: llega con su iniciativa"]);
   assert.equal(ev.acceptWords({ kind: "pr", links: [pr], preview_url: "x", title: "Paso 2" }, {}, "es").label, "Aprobar y pasar a prueba");
-  const m = { id: "m", at: "x", author: { agent: "taller", role: "taller" }, body: "", links: [{ kind: "ticket", ref: "K-1", title: "Paso 2" }], actions: ["aceptar", "cambios"], action_state: null, question_id: null };
-  assert.equal(org.messageEffect({ ...m, lands_with: "Una rama de prueba" }, "es"), "Queda aprobado; llega a la copia de prueba con «Una rama de prueba», cuando se integre la iniciativa completa.");
-  assert.equal(org.messageEffect(m, "es"), "La entrega pasa a Hecho y arranca el siguiente paso.");
 
   // The server says it on the thread message and on the floor's card.
   const ref = await resolveThread(db, "micasa");

@@ -16,7 +16,7 @@ import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
 import { FICHA_DUDA_WORDS } from "@/lib/ficha-duda-words";
-import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
+import { UNSURE, firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
 import { pedirAquiFileName, pedirAquiText, pedirAquiWords, type PedirAqui } from "@/lib/pedir-aqui";
 import { Images } from "./images";
 import { Btn, Label, Logo } from "./parts";
@@ -174,7 +174,7 @@ export const Pedir = ({
   disabled,
   onAsk,
   onPictures,
-  asistenteTo,
+  onUnsure,
   pedidosTo,
   dudaTo,
   onResume,
@@ -193,7 +193,8 @@ export const Pedir = ({
   disabled?: boolean;
   onAsk: (slug: string, input: AskInput) => Promise<AskResult>;
   onPictures: () => void;
-  asistenteTo: string;
+  /** PLA-379: sends a request with no project to Asistente; without it the picker does not offer «No sé de qué proyecto». */
+  onUnsure?: (text: string) => Promise<unknown>;
   pedidosTo: (slug: string) => string;
   /** PLA-I106-5: where a question opens as a ficha. */
   dudaTo?: (slug: string, id: string) => string;
@@ -213,7 +214,8 @@ export const Pedir = ({
   const pw = pedirPickerWords();
   // PLA-I92-9: paused projects stay in the picker, marked; one chosen makes Pedir «Reanudar y pedir».
   const entries = pedirPicker(projects);
-  const [slug, setSlug] = useState(() => firstPick(entries, initial));
+  const [slug, setSlug] = useState(() => (onUnsure && initial === UNSURE ? UNSURE : firstPick(entries, initial)));
+  const unsure = slug === UNSURE;
   const pick = entries.find((x) => x.project.slug === slug) ?? null;
   const p = pick?.project ?? null;
   const held = !!pick?.paused;
@@ -227,12 +229,17 @@ export const Pedir = ({
   const [openQ, setOpenQ] = useState<string | null>(initialQuestion ?? null);
   const area = useRef<HTMLTextAreaElement>(null);
   const [tab, setTab] = useState<"nuevo" | "pasado">("nuevo");
+  // PLA-379: «No sé de qué proyecto» is the picker's last choice; opened on it, a phone scrolls the row to show it.
+  const unsureOpt = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (unsure) unsureOpt.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [unsure]);
   const hasDraft = !!text.trim() || files.length > 0;
   useEffect(() => onDraft?.(hasDraft), [hasDraft, onDraft]);
   const consultas = useQuery({
     queryKey: ["consultas", slug],
     queryFn: () => api.consultas(slug),
-    enabled: !!slug,
+    enabled: !!slug && !unsure,
     refetchInterval: (q) => (q.state.data?.consultas.some(pendingQ) ? 3000 : false),
   });
   const list = consultas.data?.consultas ?? [];
@@ -302,13 +309,33 @@ export const Pedir = ({
       setSending(false);
     }
   };
-  const can = !!p && !!text.trim() && !sending && !disabled;
+  // PLA-379: no project: the words go to Asistente (the company thread), with no mode and no pictures.
+  const submitUnsure = async () => {
+    const body = text.trim().slice(0, ASK_MAX);
+    if (!body || sending || !onUnsure) return;
+    setSending(true);
+    setError(null);
+    setSent({ text: w.unsureOnItsWay, key: null, pending: true });
+    setText("");
+    try {
+      await onUnsure(body);
+      setSent({ text: w.unsureSent, key: null });
+    } catch {
+      setSent(null);
+      setText((now) => restoreText(body, now));
+      setError(w.restored);
+    } finally {
+      setSending(false);
+    }
+  };
+  const send = () => void (unsure ? submitUnsure() : submit({ text: text.trim().slice(0, ASK_MAX), mode }));
+  const can = (!!p || unsure) && !!text.trim() && !sending && !disabled;
   const formEl = (
       <form
         className="cor-pedir-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit({ text: text.trim().slice(0, ASK_MAX), mode });
+          send();
         }}
       >
         {!panel && (
@@ -330,6 +357,11 @@ export const Pedir = ({
                 {off && <span className="cor-cap">{pw.pausedMark}</span>}
               </button>
             ))}
+            {onUnsure && (
+              <button ref={unsureOpt} type="button" role="radio" aria-checked={unsure} className="cor-opt" onClick={() => setSlug(UNSURE)} data-project={UNSURE}>
+                {w.unsure}
+              </button>
+            )}
           </div>
           {held && p && (
             <p className="cor-cap" data-pedir-paused={p.slug}>
@@ -354,27 +386,28 @@ export const Pedir = ({
             className="cor-pedir-area"
             value={text}
             maxLength={ASK_MAX}
-            placeholder={panel && aqui ? pedirAquiWords().placeholder(aqui.name) : p ? w.placeholderFor(p.title) : w.placeholder}
+            placeholder={panel && aqui ? pedirAquiWords().placeholder(aqui.name) : p ? w.placeholderFor(p.title) : unsure ? w.unsurePlaceholder : w.placeholder}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();
-                if (can) void submit({ text: text.trim().slice(0, ASK_MAX), mode });
+                if (can) send();
               }
             }}
             disabled={disabled}
             data-pedir-area
           />
-          {mode !== "pregunta" ? (
+          {mode !== "pregunta" && !unsure ? (
             <Images files={files} onChange={setFiles} textarea={area} count={`${text.length} / ${ASK_MAX}`} disabled={disabled || sending} />
           ) : (
             <div className="cor-images">
-              <span className="cor-images-hint">{w.noPictures}</span>
+              <span className="cor-images-hint">{unsure ? w.unsureNoPictures : w.noPictures}</span>
               <span className="cor-cap">{`${text.length} / ${ASK_MAX}`}</span>
             </div>
           )}
         </div>
         {fromAnswer && mode !== "pregunta" && <p className="cor-cap">{w.carriesAnswer}</p>}
+        {!unsure && (
         <div className="cor-pedir-how">
           <Label as="p" id="pedir-como">
             {w.how}
@@ -397,6 +430,7 @@ export const Pedir = ({
             </p>
           )}
         </div>
+        )}
         {panel && (
           <section className="cor-pedir-next" aria-label={w.whatNext}>
             <Label as="h2">{w.whatNext}</Label>
@@ -414,7 +448,7 @@ export const Pedir = ({
         )}
         <div className="cor-acts">
           <Btn kind="primary" type="submit" disabled={!can} data-pedir-send>
-            {sending ? w.sending : resumesOnSend(held, mode) ? pw.resumeAndAsk : mode === "pregunta" ? w.ask : w.pedir}
+            {sending ? w.sending : resumesOnSend(held, mode) ? pw.resumeAndAsk : mode === "pregunta" && !unsure ? w.ask : w.pedir}
           </Btn>
           <span className="cor-cap">⌘ ↵</span>
           <span className="cor-text" role="status" aria-live="polite" data-pedir-said={error ? "error" : sent ? (sent.pending ? "pending" : "ok") : undefined}>
@@ -432,6 +466,8 @@ export const Pedir = ({
               </>
             ) : p ? (
               w.receivedBy(p.title)
+            ) : unsure ? (
+              w.unsureTo
             ) : (
               w.noProjects
             )}
@@ -561,9 +597,9 @@ export const Pedir = ({
         ) : (
           <>
             <section aria-label={w.whatNext}>
-              <Label as="h2">{w.whatNextOf(MODES.find((m) => m.id === mode)!.name)}</Label>
+              <Label as="h2">{unsure ? w.whatNext : w.whatNextOf(MODES.find((m) => m.id === mode)!.name)}</Label>
               <ol className="cor-next">
-                {w.next[mode].map(([b, t], i) => (
+                {(unsure ? w.unsureNext : w.next[mode]).map(([b, t], i) => (
                   <li key={i}>
                     <span className="cor-key">{i + 1}</span>
                     <span>
@@ -573,6 +609,7 @@ export const Pedir = ({
                 ))}
               </ol>
             </section>
+            {!unsure && (
             <section aria-label={w.past} data-anteriores={list.length}>
               <Label as="h2">{w.pastOf(p?.title ?? "")}</Label>
               {list.length ? (
@@ -598,12 +635,7 @@ export const Pedir = ({
                 </p>
               )}
             </section>
-            <section className="cn-pedir-asis">
-              <p className="cor-text">{w.whichProject}</p>
-              <Link className="cor-btn link" to={asistenteTo}>
-                {w.tellAsistente}
-              </Link>
-            </section>
+            )}
           </>
         )}
       </aside>
