@@ -1,4 +1,4 @@
-// PLA-I63: the Morning brief as a Compañía place (/ceo?v=brief). Server-rendered with react-dom/server and the pure
+// PLA-I63: the Morning brief (PLA-I123-3: on its own page, /brief). Server-rendered with react-dom/server and the pure
 // model called directly. Clicks, measures, axe and motion run in the real-browser pass on the demo server.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -13,19 +13,25 @@ const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import
 const lib = await load("lib/corriente.ts");
 const delta = await load("lib/brief-delta.ts");
 const page = await load("components/corriente/brief.tsx");
-const header = await load("components/corriente/header.tsx");
 const h = React.createElement;
-const html = (el: React.ReactElement, at = "/ceo?v=brief") => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: [at] }, el)));
+const html = (el: React.ReactElement, at = "/brief") => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: [at] }, el)));
 const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
 
-test("I63-1: /ceo?v=brief is the brief view and the address round-trips", () => {
-  assert.equal(lib.atOf("?v=brief").view, "brief");
-  assert.deepEqual(lib.atOf("?v=brief"), { view: "brief", slug: null, tab: lib.atOf("").tab, ver: null });
-  assert.equal(lib.hrefOf({ view: "brief" }), "/ceo?v=brief");
-  assert.equal(lib.atOf(lib.searchOf({ view: "brief" })).view, "brief");
-  assert.equal(lib.isBuilt({ view: "brief" }), true);
-  assert.equal(page.diaOf("?v=brief&dia=2026-11-16"), "2026-11-16");
-  assert.equal(page.diaOf("?v=brief&dia=ayer"), null);
+test("PLA-I123-3: the brief is /brief and Te toca /te-toca; the old addresses of Proyectos' tabs land there", () => {
+  assert.equal(lib.hrefOf({ view: "brief" }), "/brief");
+  assert.equal(lib.hrefOf({ view: "tetoca" }), "/te-toca");
+  assert.equal(lib.linkTo({ view: "tetoca" }), "/te-toca");
+  assert.equal(lib.legacyHref({ view: "brief" }), "/brief");
+  assert.equal(lib.movedPage("?v=brief"), "/brief");
+  assert.equal(lib.movedPage("?v=brief&dia=2026-11-16"), "/brief?dia=2026-11-16", "a link to an earlier day still opens it");
+  assert.equal(lib.movedPage("?v=tetoca"), "/te-toca");
+  assert.equal(lib.movedPage("?v=tetoca&decision=abc"), "/te-toca?decision=abc");
+  for (const stays of ["", "?v=pedir&p=filmia", "?proyecto=filmia", "?proyecto=filmia&v=brief", "?v=piezas"]) assert.equal(lib.movedPage(stays), null, stays);
+  // The page itself sends them on, before anything of Proyectos is drawn.
+  const ceo = readFileSync(new URL("../ui/src/pages/ceo.tsx", import.meta.url), "utf8");
+  assert.match(ceo, /const own = movedPage\(location\.search\);\n  if \(own\) return <Navigate to=\{own\} replace \/>;\n  if \(ownAddress/);
+  assert.equal(page.diaOf("?dia=2026-11-16"), "2026-11-16");
+  assert.equal(page.diaOf("?dia=ayer"), null);
 });
 
 test("I63-1: the date line and the headline in their forms", () => {
@@ -57,21 +63,35 @@ test("I63-1: the tools: Generar ahora with three passes, Días anteriores, Ajust
   const past = html(h(page.BriefTools, { ...base, date: "2026-11-16" }));
   assert.match(past, /data-brief="back-today"/);
   assert.match(past, /data-brief="generate"[^>]*disabled|disabled[^>]*data-brief="generate"/);
-  assert.match(html(h(page.BriefTools, { ...base, genPrimary: true })), /cor-btn primary small[^"]*" [^>]*data-brief="generate"|class="cor-btn primary small"/);
+  assert.match(html(h(page.BriefTools, { ...base, genPrimary: true })), /class="cor-btn primary cor-bf-tool"[^>]*data-brief="generate"/);
   assert.match(html(h(page.BriefTools, base)), /data-brief="settings"/);
 });
 
-test("I63-1/5: the states without a brief, and the Brief tab before Plomería (the canvas order) with its amber count", () => {
+test("PLA-I123-3: the four tools are icon buttons, 44 px, each with its name for a screen reader and as a tooltip", () => {
+  const base = { language: "es", genLabel: "Generar ahora", canGenerate: true, genPrimary: false, onGenerate: () => {}, history: [], todayDate: null, date: null, onDate: () => {}, onSettings: () => {}, avisos: { unread: 3, body: null } };
+  const out = html(h(page.BriefTools, base));
+  const tools = [...out.matchAll(/<button[^>]*class="[^"]*cor-bf-tool"[^>]*>[^]*?<\/button>/g)].map((m) => m[0]);
+  assert.deepEqual(tools.map((t) => t.match(/data-brief="([^"]+)"/)![1]), ["generate", "days", "avisos", "settings"]);
+  assert.deepEqual(tools.map((t) => t.match(/aria-label="([^"]+)"/)![1]), ["Generar ahora", "Días anteriores", "Avisos · 3", "Ajustes"]);
+  for (const t of tools) {
+    assert.equal(t.match(/data-tip="([^"]+)"/)![1], t.match(/aria-label="([^"]+)"/)![1], "the tooltip says the name");
+    assert.match(t, /<svg class="cn-i"[^>]*aria-hidden="true"/);
+  }
+  assert.match(tools[2]!, /<b class="cor-bf-tool-n" aria-hidden="true">3<\/b>/);
+  assert.match(html(h(page.BriefTools, { ...base, canGenerate: false, genLabel: "Generando… 3 min" })), /aria-label="Generando… 3 min"/);
+  const night = readFileSync(new URL("../ui/src/compania-night.css", import.meta.url), "utf8");
+  assert.match(night, /\.cor-bf-tools \.cor-btn \{ height: 44px;/);
+  assert.match(night, /\.cor-bf-tool \{[^}]*width: 44px; min-width: 44px;/);
+  assert.match(night, /\.cor-bf-tool::after \{ content: attr\(data-tip\);/);
+});
+
+test("I63-1: the states without a brief", () => {
   for (const [state, text] of [["empty", "lo primero que te toca"], ["off", "brief apagado"], ["failed", "Reintentar"]] as const) {
     const out = html(h(page.BriefView, { kick: "Brief · mar 17 nov", live: false, headline: delta.noBriefHeadline(state), tools: null, state, onRetry: () => {} }));
     assert.match(out, new RegExp(`data-brief-state="${state}"`));
     assert.match(out, new RegExp(text));
   }
   assert.match(html(h(page.BriefView, { kick: "k", live: false, headline: delta.noBriefHeadline("loading"), tools: null, state: "loading" })), /aria-busy="true".*role="status"/s);
-  const head = (view: string | null, briefToca = 0) => html(h(header.Head, { view, waiting: 0, now: Date.parse("2026-11-17T15:00:00Z"), briefToca }));
-  assert.match(head("corriente"), /<a class="cor-tab cn-pill" href="\/ceo\?v=brief"[^>]*>Brief<\/a><a class="cor-tab cn-pill" href="\/machine"[^>]*>Plomería<\/a>/);
-  assert.match(head("brief"), /aria-current="page"[^>]*>Brief/);
-  assert.match(head("corriente", 5), />Brief<span class="cor-count amber">5<\/span>/);
   assert.match(css, /\.cor-bf-h1 \{ font-size: 40px/);
 });
 
@@ -290,17 +310,14 @@ test("I63-4: the phone: no curves, one list per project, the card under the chos
 });
 
 // ---- I63-5: the switch
-test("I63-5: /brief, the Te toca link and a plan notice open /ceo?v=brief; Brief left the app bar", () => {
+test("I63-5, PLA-I123-3: /brief draws the brief; the links the server already sent (/ceo?v=brief) still open it", () => {
   const app = readFileSync(new URL("../ui/src/App.tsx", import.meta.url), "utf8");
-  assert.match(app, /<Route path="\/brief" element={<Navigate to="\/ceo\?v=brief" replace \/>} \/>/);
-  assert.doesNotMatch(app, /pages\/brief/);
+  assert.match(app, /<Route path=\{BRIEF_PATH\} element=\{<BriefPage \/>\} \/>/);
+  assert.equal(lib.BRIEF_PATH, "/brief");
   const org = readFileSync(new URL("../src/api/company-org.ts", import.meta.url), "utf8");
   assert.match(org, /link: "\/ceo\?v=brief" \} : null/);
   assert.match(readFileSync(new URL("../src/brief/pipeline.ts", import.meta.url), "utf8"), /link: "\/ceo\?v=brief"/);
-  const shell = readFileSync(new URL("../ui/src/components/app-shell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /\["\/ceo", "\/machine"\]/);
-  for (const gone of ["../ui/src/pages/brief.tsx", "../ui/src/components/brief/city.tsx"]) assert.equal(existsSync(new URL(gone, import.meta.url)), false, gone);
-  assert.equal(lib.legacyHref({ view: "brief" }), "/ceo?v=brief");
+  assert.equal(existsSync(new URL("../ui/src/components/brief/city.tsx", import.meta.url)), false);
 });
 
 test("I63-5: the pure brief model the delta reads: keys, missing parts, open ideas", () => {

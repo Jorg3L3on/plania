@@ -1,4 +1,4 @@
-// PLA-I2-10: the words of Te toca (components/corriente/tetoca.tsx), in both languages (lib/i18n.ts).
+// PLA-I2-10: the words of what waits on the owner, in both languages (lib/i18n.ts).
 // No "@/" imports: a test reads this file with node directly.
 import { defineWords } from "./i18n.js";
 

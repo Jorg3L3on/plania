@@ -20,8 +20,8 @@ Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned 
 
 ## Todos (PLA-I120)
 
-`/ceo` with no project is Todos: every project on one page. The header says each thing once: the places, the live light
-and the clock. It has no page name, no «N te esperan» and no Pedir (the bar at the foot is the one).
+`/ceo` with no project is Todos: every project on one page. The header holds only its two places, Todos
+and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the bar at the foot is the one).
 
 - **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
   on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
@@ -29,8 +29,8 @@ and the clock. It has no page name, no «N te esperan» and no Pedir (the bar at
   busy row says «Ver N más», and never hides what waits on the owner or is being worked on.
 - **The path**: a check per stage it went through, a ring per one it skipped: left out by its route, or passed with no
   stage doc (`stagesSkipped`, `src/api/stream-read.ts`). Work that came from no idea starts at Lista.
-- **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline,
-  the header's «Te toca» and that page (`/ceo?v=tetoca`) read it. The app bar's Te toca (`/te-toca`, below) has its own.
+- **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline
+  reads it. The app bar's Te toca (`/te-toca`, below; the old `/ceo?v=tetoca` lands there) has its own.
 - **Hecho hoy**: the server sends what landed in the last 26 h and the screen keeps the owner's own day.
 - **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
   makes. Deliveries still open where they are reviewed.

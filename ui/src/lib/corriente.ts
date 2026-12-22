@@ -1,11 +1,13 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import { LOCALE } from "./locale.js";
+import { SCREEN_PATHS } from "./pantalla.js";
 // PLA-I62: La corriente's address. Pure, so the tests call it directly.
 // PLA-I2-10: the words are in CORRIENTE_LIB_WORDS, in both languages. TAB_NAME and MODES keep their Spanish for their
 // readers; the screen reads tabName() and modesOf().
 //   (nothing)                 the stream, every project by stage
-//   ?v=tetoca|pedir|brief|piezas   the global pages (piezas is the internal kit page; brief is PLA-I63). PLA-379: the
-//                             Asistente page is gone; ?v=asistente opens Pedir
+//   ?v=pedir|piezas           the global pages (piezas is the internal kit page). PLA-379: the Asistente page is gone;
+//                             ?v=asistente opens Pedir. PLA-I123-3: ?v=brief and ?v=tetoca are old addresses: each has
+//                             a page of its own (/brief, /te-toca) and lands there (movedPage)
 //   ?proyecto=<slug>[&t=<door>] a project: its Panel (PLA-I81, the entry), its list (t=todo, PLA-I64), or a door
 //                             (hecho, equipo, motores, maquinas, ajustes)
 //   &ver=<kind>:<ref>         what a tab has open (a paso, a pedido, an idea, a PR, a doc, an entrega, a teammate…)
@@ -277,7 +279,25 @@ export const pasoAt = (slug: string, k: string | null): Partial<At> => (k ? { sl
 
 /** Where La corriente lives: Compañía (PLA-I62-9; it was built at /corriente, which now redirects here). */
 export const HOME = "/ceo";
-export const hrefOf = (at: Partial<At> & { extra?: Record<string, string> }) => `${HOME}${searchOf(at)}`;
+/** PLA-I123-3: the brief's own page. */
+export const BRIEF_PATH = "/brief";
+/** The places that left Proyectos for a page of their own. */
+const OWN_PAGE: Partial<Record<View, string>> = { brief: BRIEF_PATH, tetoca: SCREEN_PATHS.teToca };
+export const hrefOf = (at: Partial<At> & { extra?: Record<string, string> }): string => {
+  const own = at.slug || !at.view ? undefined : OWN_PAGE[at.view];
+  return own ? `${own}${searchOf({ extra: at.extra })}` : `${HOME}${searchOf(at)}`;
+};
+
+/** PLA-I123-3: where an old address of Proyectos' Brief or Te toca tab lands (null: not one of them). The rest of the
+ *  address goes along, so a link to an earlier day's brief (dia) still opens that day. */
+export function movedPage(search: string): string | null {
+  const q = new URLSearchParams(search);
+  const own = q.get("proyecto") ? undefined : OWN_PAGE[q.get("v") as View];
+  if (!own) return null;
+  q.delete("v");
+  const rest = q.toString();
+  return rest ? `${own}?${rest}` : own;
+}
 
 /** PLA-113 (guided test PLA-86, F-2): every link to /p/<slug> (Inicio, Bandeja, Máquina, the brief, a thread) opens
  * the project in La corriente, and ?task=KEY opens that step, idea or initiative there. The old project page it once
@@ -295,8 +315,7 @@ export function oldProjectHref(slug: string, search: string): string {
 export function legacyHref(at: Partial<At>): string {
   const slug = at.slug ?? null;
   if (!slug) {
-    if (at.view === "tetoca") return "/ceo?edificio";
-    if (at.view === "brief") return "/ceo?v=brief";
+    if (at.view === "tetoca" || at.view === "brief") return hrefOf({ view: at.view });
     return "/ceo";
   }
   const piso = `piso=${encodeURIComponent(slug)}`;
@@ -367,32 +386,6 @@ export function countWords(n: number, one: string, many: string, fem = false, la
 }
 
 export const thousands = (n: number) => n.toLocaleString("en-US");
-
-/** PLA-I92-10 (F-4): the browser's own time zone (where the owner sits), never the server's. */
-export const browserTimeZone = (): string | undefined => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-/** PLA-I92-10 (F-4): the header clock, always in the browser's local time. It took the company's week time zone (the
- * server's, UTC under a service) once that read arrived and local time before it, so it changed between loads. */
-// PLA-I120-2: in sentence case, «lun 21 dic, 15:02».
-export const headerClock = (now: number): string => clockLine(now, browserTimeZone()).toLocaleLowerCase(LOCALE).replace(" · ", ", ");
-
-/** «MAR 17 NOV · 15:06» in the given time zone (the browser's when none). */
-export function clockLine(now: number, timeZone?: string): string {
-  const d = new Date(now);
-  const day = new Intl.DateTimeFormat(LOCALE, { weekday: "short", day: "numeric", month: "short", timeZone })
-    .formatToParts(d)
-    .filter((p) => p.type !== "literal")
-    .map((p) => p.value.replace(".", ""))
-    .join(" ");
-  const time = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(d);
-  return `${day} · ${time}`.toUpperCase();
-}
 
 // ---- which parts La corriente draws already (each phase of PLA-I62 adds its own); the rest link to the building.
 export const BUILT: { views: View[]; tabs: Tab[]; vers: Ver["kind"][] } = {

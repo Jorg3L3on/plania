@@ -190,8 +190,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-head-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; min-width: 0; }
 .cor-head-name { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .cor-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.cor-clock { display: flex; align-items: center; gap: 8px; margin-right: 8px; font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.06em; color: var(--cor-muted); text-transform: uppercase; white-space: nowrap; }
-.cor-clock b { font-weight: 500; letter-spacing: 0.12em; color: var(--cor-violet-3); }
 
 /* Notices (the company stopped, a section not built yet). */
 .cor-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 10px 32px; border-bottom: 1px solid var(--cor-line); background: rgba(255, 255, 255, 0.02); font-size: 14px; color: var(--cor-body); }
@@ -390,9 +388,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-file { display: flex; flex-direction: column; gap: 8px; }
 .cor-file .cor-input, .cor-file .cor-textarea { width: 100%; font-family: var(--cor-mono); font-size: 12px; }
 .cor-prow-n { flex: none; }
-.cor-pend-row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--cor-line); background: var(--cor-surface); }
-.cor-pend-row .cor-pend-text { flex: 1 1 auto; gap: 2px; }
-.cor-pend-row .cor-pend-title { font-size: 15px; }
 
 .cor-tetoca { display: flex; gap: 44px; padding: 22px 32px 24px; flex: 1; min-height: 0; overflow: auto; }
 .cor-tetoca-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 14px; }

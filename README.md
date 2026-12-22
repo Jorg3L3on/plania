@@ -437,7 +437,7 @@ replacing the database it uses. `--url` names another server.
 ## Morning brief
 
 A daily brief of every active project, made by a headless `claude -p` on this machine with the owner's own Claude subscription
-(no API key, nothing paid) and shown in Compañía (`/ceo?v=brief`). It runs once a day at `run_at` (default 07:00, local time) and on
+(no API key, nothing paid) and shown on its own page (`/brief`). It runs once a day at `run_at` (default 07:00, local time) and on
 "Generate now". Passes A (brief) and B (ideas) are read-only: they read Plania with a read token and each repo with
 `git`, and write nothing.
 
@@ -474,7 +474,7 @@ To turn it on:
    pnpm build && launchctl kickstart -k gui/$(id -u)/com.plania.server
    ```
 
-Then open Compañía → Brief (`/ceo?v=brief`) and press "Generar ahora" (or `pnpm brief:run`). The first brief takes a few minutes.
+Then open Brief (`/brief`) and press "Generar ahora" (or `pnpm brief:run`). The first brief takes a few minutes.
 
 What the doctor checks: claude found and its version; claude logged in (the dry run also confirms the result carries
 `structured_output`); read token set; runner token set (`PLANIA_RUNNER_TOKEN`, needed for Send to Plania); GitHub
@@ -492,19 +492,19 @@ A project's repo is `settings.local.repo_path`, else `PLANIA_PROJECTS_ROOT/<slug
 `create_company_project`, or `scripts/seed-org.ts` above); cross ideas go to `PLANIA_HOME_PROJECT` (default `plania`;
 set it to one of your projects if you have no `plania` project). The doctor checks both.
 
-### The page: Brief in Compañía, la desembocadura (PLA-I63)
+### The page: Brief, la desembocadura (PLA-I63)
 
-The brief is a tab of Compañía, after Plomería: `/ceo?v=brief` (the old `/brief` address redirects there, so saved
-links and notices still work; Brief is no longer in the app bar). Its count is what still waits on you in today's brief
+The brief is a page of its own, `/brief` (PLA-I123-3; it was a tab of Proyectos, and `/ceo?v=brief` still lands there, so
+saved links and notices work). Its count is what still waits on you in today's brief
 (open blockers and «te toca»). It is drawn in La corriente's look as a delta: one stream per project of the brief, in
 brief order, then "Entre apps". On a stream, new ideas spark near the source, what follows is a violet light with its
 key, what waits on you is an amber rhombus with its verb, and a blocker is an amber dam that cuts the stream (dotted
 after it). A stream is as wide as what it carries; it holds at most three ideas and five rows, the rest behind «+N».
 Every stream meets at «Tú» (amber while something waits on you, violet when nothing does); what you settle leaves by
 the green river of Resuelto, which grows through the day. The headline is one sentence that rewrites itself as you
-settle things («Dieciséis cosas esta mañana. Una bloquea y cuatro te esperan.»). The tools are Generar ahora (a menu:
+settle things («Dieciséis cosas esta mañana. Una bloquea y cuatro te esperan.»). The tools are icons: Generar ahora (a menu:
 Pendientes e ideas, Solo pendientes, Solo ideas, each with its time; it sends `passes` to `POST /api/brief/run`), Días
-anteriores (`?dia=YYYY-MM-DD`, read-only, Volver a hoy) and Ajustes (the settings sheet).
+anteriores (`?dia=YYYY-MM-DD`, read-only, Volver a hoy), Avisos (what Asistente tells you) and Ajustes (the settings sheet).
 
 The card in hand, at the right, shows what Plania says now about the picked light and every action its row offers, in
 Compañía's words (Aceptar, Pedir ajuste, Publicar, Paso, Entrega): one white button (Enter), the rest secondary, the

@@ -20,7 +20,7 @@ import {
   type Plumbed,
   type Tone,
 } from "@/lib/compania";
-import { getLanguage, words, type Language } from "@/lib/i18n";
+import { words } from "@/lib/i18n";
 import { COMPANIA_PARTS } from "@/lib/compania-words";
 
 export const panel = "rounded-[22px] bg-card ring-1 ring-foreground/10";
@@ -218,12 +218,3 @@ export const KillSwitch = ({ company, onStop, onResume }: { company: Plumbed; on
     </section>
   );
 };
-
-// ---- Brief header line (Asistente signs it). The brief itself is ceo-v2's Brief.
-
-// PLA-I42-5: "Brief de hoy" when the Morning brief's lines are from today in the screen's zone, else "Último brief".
-const dayIn = (ms: number, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
-export const briefTitle = (generatedAt: string, now: number, timeZone: string, language: Language = getLanguage()): string =>
-  dayIn(Date.parse(generatedAt), timeZone) === dayIn(now, timeZone) ? words(COMPANIA_PARTS, language).briefToday : words(COMPANIA_PARTS, language).lastBrief;
-// PLA-I2-10: a constant other files read; the language is fixed for the page load.
-export const BRIEF_LINK_LABEL = words(COMPANIA_PARTS).briefLink;

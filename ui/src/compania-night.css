@@ -70,7 +70,7 @@
 .cor.cn :is(.cor-input, .cor-textarea):focus { border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); outline: none; }
 .cor.cn .cor-key { font-family: var(--cor-mono); font-size: 12px; letter-spacing: 0; color: var(--cn-mute); }
 
-/* ---- the head: 76 px, the places as flat pills, the live dot and the clock (PLA-I120-2) */
+/* ---- the head: 76 px, the places as flat pills */
 .cor.cn > .cn-head { flex: none; flex-wrap: nowrap; justify-content: flex-start; gap: 22px; height: 76px; padding: 0 40px; border-bottom: 0; }
 .cor.cn .cn-nav { flex-wrap: nowrap; gap: 2px; }
 .cor.cn .cn-pill { gap: 8px; min-height: 0; height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--cn-mute); font-size: 13.5px; font-weight: 500; }
@@ -79,11 +79,7 @@
 .cor.cn .cn-pill .cor-count { font-family: var(--cn-sans); font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--cn-ink); }
 .cor.cn .cn-pill .cor-count.amber { color: var(--cn-amber); }
 .cor.cn .cn-right { flex: none; flex-wrap: nowrap; gap: 22px; margin-left: auto; }
-.cor.cn .cn-clock { gap: 8px; margin-right: 0; font-family: var(--cn-sans); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--cn-read); }
-.cor.cn .cn-clock b { font-weight: 500; letter-spacing: 0; color: var(--cn-read); }
-.cor.cn .cn-clock .cn-time { font-variant-numeric: tabular-nums; color: var(--cn-mute); }
 .cn-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--cn-green); }
-.cn-clock.stopped .cn-dot { background: var(--cn-amber); }
 
 /* ---- notices: the company stopped (a pill across the page) */
 .cor.cn > .cor-notice { flex: none; gap: 12px; min-height: 48px; margin: 4px 40px 0; padding: 8px 10px 8px 16px; border: 1px solid rgba(255, 196, 107, 0.38); border-radius: 16px; background: rgba(255, 196, 107, 0.09); color: #ffe2b5; font-size: 13.5px; flex-wrap: nowrap; }
@@ -282,14 +278,6 @@
 
 /* the rows waiting after: 64 px glass, radius 16 */
 .cor.cn .cor-tetoca .cor-sec > .cor-label { font-size: 10.5px; }
-.cor.cn .cor-pend-row { gap: 12px; height: 64px; min-height: 64px; padding: 0 14px 0 16px; border-radius: 16px; border: 1px solid var(--cn-line); background: var(--cn-card); }
-.cor.cn .cor-pend-row .cor-you { width: 8px; height: 8px; }
-.cor.cn .cor-pend-row .cor-logo { width: 24px; height: 24px; }
-.cor.cn .cor-pend-row .cor-pend-text { gap: 0; }
-.cor.cn .cor-pend-row .cor-pend-title { font-size: 14.5px; font-weight: 500; letter-spacing: 0; }
-.cor.cn .cor-pend-row .cor-cap { font-family: var(--cn-sans); font-size: 12.5px; color: var(--cn-cap); }
-.cor.cn .cor-pend-row .cor-hold { align-self: center; }
-.cor.cn .cor-pend-row > .cor-btn { height: 32px; padding: 0 12px; }
 
 /* the side: the brief's lines and the answers to his questions, each a glass card */
 .cor.cn .cor-tetoca-side { flex: 0 0 380px; gap: 16px; }
@@ -427,16 +415,17 @@
 .cor.cn .cor-bf-h1 .a { color: var(--cn-amber); }
 .cor.cn .cor-bf-h1 .q { color: var(--cn-mute); }
 .cor.cn .cor-bf-rt { right: 40px; top: 24px; bottom: 16px; width: 400px; gap: 16px; }
-.cor.cn .cor-bf-tools { flex-wrap: wrap; gap: 8px; min-height: 32px; }
-.cor.cn .cor-bf-tools .cor-btn { height: 32px; gap: 6px; }
-.cor.cn .cor-bf-tools [data-brief="generate"]::before,
-.cor.cn .cor-bf-tools [data-brief="days"]::before,
-.cor.cn .cor-bf-tools [data-brief="settings"]::before,
-.cor.cn .cor-bf-tools [data-brief="back-today"]::before { content: ""; flex: none; width: 15px; height: 15px; background: currentColor; -webkit-mask: var(--cn-bf-i) center / contain no-repeat; mask: var(--cn-bf-i) center / contain no-repeat; }
-.cor.cn .cor-bf-tools [data-brief="generate"] { --cn-bf-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E"); }
-.cor.cn .cor-bf-tools [data-brief="days"] { --cn-bf-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E"); }
-.cor.cn .cor-bf-tools [data-brief="settings"] { --cn-bf-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8'/%3E%3C/svg%3E"); }
-.cor.cn .cor-bf-tools [data-brief="back-today"] { --cn-bf-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 5.5 8 12l6.5 6.5'/%3E%3C/svg%3E"); }
+/* PLA-I123-3: the four tools are icons, 44 px each; the name shows under the button on hover and on keyboard focus */
+.cor.cn .cor-bf-tools { position: relative; flex-wrap: wrap; gap: 8px; min-height: 44px; }
+.cor.cn .cor-bf-tools .cor-btn { height: 44px; gap: 6px; }
+.cor.cn .cor-bf-tools .cor-bf-tool { position: relative; flex: none; width: 44px; min-width: 44px; padding: 0; border-radius: 50%; }
+.cor-bf-tool-n { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 4px; border-radius: 999px; background: var(--cn-amber); color: #0b1222; font-family: var(--cn-sans); font-size: 11px; line-height: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cor-bf-tool::after { content: attr(data-tip); position: absolute; z-index: 61; top: calc(100% + 8px); left: 50%; padding: 5px 10px; border-radius: 9px; border: 1px solid var(--cn-line-3); background: #161c2e; color: var(--cn-ink); font-family: var(--cn-sans); font-size: 12px; line-height: 1.4; font-weight: 500; letter-spacing: 0; white-space: nowrap; transform: translate(-50%, -4px); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.16s ease, transform 0.16s ease; }
+.cor-bf-tool:is(:hover, :focus-visible):not([aria-expanded="true"])::after { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+/* The last one sits at the page's edge: its name grows inward. */
+.cor-bf-tool[data-brief="settings"]::after { left: auto; right: 0; transform: translate(0, -4px); }
+.cor-bf-tool[data-brief="settings"]:is(:hover, :focus-visible)::after { transform: none; }
+@media (prefers-reduced-motion: reduce) { .cor-bf-tool::after { transition: none; } }
 /* the menus under the tools: a floating sheet, rows 48 px with a second line */
 .cor.cn .cor-bf-menu { min-width: 380px; padding: 8px; border-radius: 18px; border: 1px solid var(--cn-line-3); background: var(--cn-float); box-shadow: var(--cn-float-shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
 .cor.cn .cor-bf-menu-h { padding: 6px 10px; font-size: 10.5px; letter-spacing: 0.08em; color: var(--cn-cap); }
@@ -566,13 +555,11 @@
 
 /* ==== The phone (under 640 px): MovilProyectos, MovilComo, MovilTeToca, MovilPedir, MovilAsistente, MovilBrief ==== */
 @media (max-width: 639px) {
-  /* the head: the places on one 60 px row that scrolls sideways; «Te toca» is in the tab bar and the clock leaves,
-     unless the company is stopped */
+  /* the head: the places on one 60 px row */
   .cor.cn > .cn-head { height: auto; min-height: 60px; gap: 8px; padding: 0 14px; }
   .cor.cn .cn-nav { flex: 1 1 0; min-width: 0; margin: 0 -4px; padding: 0 4px; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .cor.cn .cn-nav::-webkit-scrollbar { display: none; }
   .cor.cn .cn-pill { flex: none; height: 44px; padding: 0 11px; font-size: 13px; }
-  .cor.cn .cn-pill[data-place="tetoca"], .cor.cn .cn-time, .cor.cn .cn-clock:not(.stopped) { display: none; }
   .cor.cn > .cor-notice { margin: 4px 14px 0; }
 
 
@@ -692,7 +679,6 @@
   .cor.cn .cor-bf-foot { padding: 8px 14px calc(76px + 12px + env(safe-area-inset-bottom)); }
   .cor.cn .cn-bf-place, .cor.cn .cn-bf-skel { position: static; margin: 0 14px; }
   .cor.cn .cn-bf-place { height: 200px; }
-  .cor.cn .cor-bf-tools .cor-btn { height: 44px; }
   .cor.cn .cor-bf-step button { width: 44px; height: 44px; }
 }
 
@@ -877,19 +863,13 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 .cor.cn .cor-bf-notice.bad[data-brief="last-run"] .cor-bf-fix li::before { content: counter(fix) ". "; color: var(--cn-mute); }
 /* BriefVacio / BriefApagado / BriefNoLeyo: the empty cauce's line wraps narrow in its middle, as the canvas does. */
 .cor.cn .cn-bf-place { padding-inline: max(24px, calc(50% - 140px)); }
-/* BriefGenerar / BriefDias: the menus open over the hand's card, from the button's left edge; each item reads its
+/* BriefGenerar / BriefDias: the menus open over the hand's card; each item reads its
    name with its cost under it. */
-.cor.cn .cor-menu:has(> .cor-bf-menu) { position: relative; z-index: 60; }
 .cor.cn .cor-bf-menu { z-index: 60; }
-.cor.cn .cor-bf-menu[data-brief="generate-menu"] { left: 0; right: auto; }
-/* PLA-379: with Avisos in the row, Ajustes is its gear alone, so the tools stay on one line */
-@media (min-width: 640px) {
-  .cor.cn .cor-bf-tools .cor-btn[data-brief="settings"] { width: 32px; min-width: 32px; padding: 0; gap: 0; font-size: 0; }
-}
+/* PLA-I123-3: every menu hangs from the row's right edge, not from its own icon, so none runs off the page */
+.cor.cn .cor-bf-tools .cor-menu:has(> .cor-bf-menu) { position: static; }
 /* On a phone every tools menu takes the row's width, so none runs off the screen */
 @media (max-width: 639px) {
-  .cor.cn .cor-bf-tools { position: relative; }
-  .cor.cn .cor-bf-tools .cor-menu:has(> .cor-bf-menu) { position: static; }
   .cor.cn .cor-bf-tools .cor-bf-menu.cor-menu-list { left: 0; right: 0; width: auto; min-width: 0; }
 }
 .cor.cn .cor-bf-mi { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; text-align: left; }
