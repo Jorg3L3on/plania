@@ -1,5 +1,5 @@
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { runInGroup, type GroupRun } from "./gh-process.js";
 import { oneLine, readTokenFile } from "./gh-token.js";
@@ -22,7 +22,7 @@ import { refreshAfterMerge } from "../captures/prueba.js";
 import { mapAfterMerge } from "../screen/map/project.js";
 import { startBranchOf } from "../runner/start-branch.js";
 import { defineWords, say } from "../words.js";
-import { ST } from "../state/status.js";
+import { CLOSED as CLOSED_STATUSES, ST } from "../state/status.js";
 import { feedbackStepOf } from "../runner/one-branch.js";
 
 // The GitHub poller (R-21, R-12, R-09, R-17). Outbound only: the server is not reachable, so it
@@ -513,12 +513,16 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
       delete cursor.branches_etag;
       const { heads: remote, complete } = await remoteBranches(deps, token, cfg.repo);
       if (remote.size > 0 || complete) {
+        // PLA-376: a record never seen on GitHub (no head, no PR) used to stay forever once its branch was gone.
+        // It is marked deleted too, unless live work may still push it: a release branch, the branch or
+        // workspace of an open ticket, or an open initiative's own branch (claims register theirs before the push).
+        const unseenInUse = complete && known.some((b) => !b.headSha && !b.prNumber && !b.deletedAt) ? await branchesInUse(db, p.id, wanted) : null;
         for (const b of known) {
           const sha = remote.get(b.name);
           if (sha && sha !== b.headSha) {
             await touchBranch(db, p.id, b.name, { headSha: sha, headAt: deps.now ?? new Date(), deletedAt: null });
             summary.branches!++;
-          } else if (!sha && complete && !b.deletedAt && (b.headSha || b.prNumber)) {
+          } else if (!sha && complete && !b.deletedAt && (b.headSha || b.prNumber || (unseenInUse && !unseenInUse.has(b.name)))) {
             await touchBranch(db, p.id, b.name, { deletedAt: deps.now ?? new Date() });
             await writeTx(db, p, systemCtx(`gh:${cfg.repo}:branch_deleted:${b.name}`, "jobs.github"), async (_tx, emit) => {
               await emit("branch.deleted", null, { branch: b.name });
@@ -1062,3 +1066,21 @@ export const githubJob: Job = {
   intervalMs: 60 * 1000,
   runOnce: (db, now) => pollGithub(db, { fetch: (url, init) => fetch(url, init), now }),
 };
+
+// PLA-376: branch names live work may still push: the release branches, every open task's branch and workspace
+// branch, and the branches open initiatives own.
+async function branchesInUse(db: Db, projectId: string, release: string[]): Promise<Set<string>> {
+  const open = await db
+    .select({ id: tasks.id, branch: tasks.branch, workspace: tasks.workspace })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, projectId), notInArray(tasks.status, [...CLOSED_STATUSES])));
+  const names = new Set<string>(release);
+  for (const t of open) {
+    if (t.branch) names.add(t.branch);
+    if (t.workspace?.branch) names.add(t.workspace.branch);
+  }
+  const openIds = new Set(open.map((t) => t.id));
+  const owned = await db.select({ name: branches.name, owner: branches.ownerTaskId }).from(branches).where(eq(branches.projectId, projectId));
+  for (const b of owned) if (b.owner && openIds.has(b.owner)) names.add(b.name);
+  return names;
+}
