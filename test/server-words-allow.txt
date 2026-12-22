@@ -31,3 +31,4 @@ src/mcp/ask-guard.ts | detector data: TECHNICAL and the PLA-337 pattern match wo
 src/mcp/protocol.ts | PLA-I108-6: the protocol is agent-only English naming the screen's «Al final» level
 src/screen/map/sample.ts | PLA-I110-1: a sample app's part and piece names («Administración», «Tarjeta de producto») are fixture data, shown only on demo projects
 src/mcp/route.ts | PLA-I111-2: detector data: SCREEN_WORDS and BEHAVIOUR_WORDS match an idea's words in both languages; «…» only quotes the matched word or an example inside agent-only English hints
+src/captures/loading.ts | PLA-383: detector data: JavaScript run inside the browser that matches an app's own loading words in both languages («cargando», «loading»); no sentence the owner or an agent reads
