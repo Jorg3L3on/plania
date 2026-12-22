@@ -28,6 +28,7 @@ export const FICHA_RIEL_WORDS = defineWords({
       live: (who: string, stop: string) => `${who} trabaja · ${stop}`,
       queued: (stop: string) => `En cola · ${stop}`,
       quiet: (stop: string) => `Quieta · ${stop}`,
+      failed: (stop: string) => `Falló · ${stop}`, // PLA-356
     },
     resumen: "Resumen",
     tocaCount: (n: number) => (n === 1 ? "1 cosa te espera" : `${n} cosas te esperan`),
@@ -131,6 +132,7 @@ export const FICHA_RIEL_WORDS = defineWords({
       live: (who: string, stop: string) => `${who} works · ${stop}`,
       queued: (stop: string) => `Queued · ${stop}`,
       quiet: (stop: string) => `Quiet · ${stop}`,
+      failed: (stop: string) => `Failed · ${stop}`,
     },
     resumen: "Summary",
     tocaCount: (n: number) => (n === 1 ? "1 thing waits for you" : `${n} things wait for you`),

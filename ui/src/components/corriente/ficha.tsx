@@ -48,6 +48,7 @@ import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
 import { EnHoja, EnMesa } from "./ficha-mesa-contexto";
 import { optionLetter } from "@/lib/ficha-mesa";
 import { HallazgosDe } from "./ficha-mesa-llegando";
+import { falloAviso } from "@/lib/fallo";
 import { usualLine } from "@/lib/ficha-llegando";
 import { cuadraLine } from "@/lib/ficha-cuadra";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
@@ -62,6 +63,12 @@ import { ParadaPage } from "./ficha-paradas";
 import { RutaBoton } from "./ficha-paradas-salto";
 import { DocsPage, PasoPage } from "./ficha-paso";
 import { HistorialPage } from "./ficha-historial";
+
+/** PLA-356: why the idea's last run failed and what to do, or nothing. */
+const falloLine = (d: Pick<IdeaDetail, "fallo">): string => {
+  const f = falloAviso(d.fallo);
+  return f ? `${f.por} ${f.sigue}` : "";
+};
 
 export type Sel = PedidoStop | "construccion" | "publicado";
 const SEL_IDS: Sel[] = [...STOP_IDS, "construccion", "publicado"];
@@ -395,7 +402,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
     return <Empty title={w.inProgress(selName(s.stop))} line={w.workingNow(d.stage)} />;
   if (!s.delivered)
     return (
-      <Empty title={w.notStarted(selName(s.stop))} line={s.state === "here" && d.quiet_since ? w.quietSince(dayHm(d.quiet_since, now, timeZone), d.stage) : (w.waits[s.stop] ?? w.afterPrevious)}>
+      <Empty title={w.notStarted(selName(s.stop))} line={s.state === "here" && d.fallo && !d.queued ? falloLine(d) : s.state === "here" && d.quiet_since ? w.quietSince(dayHm(d.quiet_since, now, timeZone), d.stage) : (w.waits[s.stop] ?? w.afterPrevious)}>
         {s.state === "here" && d.quiet_since && isOpen(d) && (
           <Btn kind="secondary" disabled={acts.busy === `pedido-${d.key}:despertar`} onClick={() => acts.despertar(slug, d.key)} data-control="ficha-despertar">
             {w.wake}
@@ -718,7 +725,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
       const at = orderedAt(d);
       return (
         <Bar tone="you" label={w.stuck} side={<Btn kind="primary" disabled={busy("despertar")} onClick={() => acts.despertar(p.slug, k)} data-control="ficha-despertar-valvula">{busy("despertar") ? w.waking : w.wakePo}</Btn>}>
-          {at ? w.orderedAt(hm(at)) : w.ordered} <span>{w.stuckLine}</span>
+          {at ? w.orderedAt(hm(at)) : w.ordered} <span>{falloLine(d) || w.stuckLine}</span>
         </Bar>
       );
     }
@@ -948,6 +955,14 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
   // PLA-I102-5: the bar says how long that stage usually takes.
   if (d.state === "trabajando") return <Bar tone="live" label={w.someoneWorks(whoName(d.who))}>{w.onSel(selName(d.stop))} <span>{[usualLine(d), w.tellsYou].filter(Boolean).join(" · ")}</span></Bar>;
   if (d.queued) return <Bar tone="live" label={w.inQueue(whoName(d.queued))}>{w.takesNextTurn} <span>{w.nothingWaits}</span></Bar>;
+  // PLA-356: its last run failed: the bar says why instead of «Quieta» or «En la fila del PO».
+  const fallo = isOpen(d) ? falloAviso(d.fallo) : null;
+  if (fallo)
+    return (
+      <Bar tone="calm" label={fallo.cap} side={<Btn kind="secondary" disabled={busy("despertar")} onClick={() => acts.despertar(p.slug, k)} data-control="ficha-despertar-ahora">{w.wake}</Btn>}>
+        {fallo.por} <span>{fallo.sigue}</span>
+      </Bar>
+    );
   if (d.state === "cola")
     return (
       <Bar tone="calm" label={w.poQueue} side={isOpen(d) && <Btn kind="secondary" disabled={busy("despertar")} onClick={() => acts.despertar(p.slug, k)} data-control="ficha-despertar-ahora">{w.wakePo}</Btn>}>

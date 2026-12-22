@@ -8,7 +8,7 @@ import { behaviourOf, cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, MU
 import { notFoundInHtml } from "../captures/not-found.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { MISSING_CWD_TEXT, ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
-import type { Exec } from "../captures/run.js";
+import { shellExec, type Exec } from "../captures/run.js";
 import { getContext } from "./context.js";
 import { addResultInTx, type AddResultInput } from "./evidence.js";
 import { planStepFor } from "./plan-step.js";
@@ -196,7 +196,10 @@ async function verifyCheck(
   } catch {
     // no app folder on this machine
   }
-  const env = workspaceEnvExtra(plan.cwd, app);
+  // PLA-363: on the initiative's own test database.
+  const { prepareTestDbs } = await import("../runner/test-db.js");
+  const tests = await prepareTestDbs(db, await projectOf(db, p.slug), t.key, app, workspaceEnvExtra(plan.cwd, app), plan.items.map((v) => v.command));
+  const env = tests.env;
   const head = await headOf(plan.cwd, deps.git ?? defaultGit);
   // PLA-I92-12 (review): the checks run on the worktree, not on HEAD: uncommitted edits could pass what the commit does
   // not. Clean only when git status says nothing changed (an unreadable status is not clean).
@@ -240,7 +243,7 @@ async function verifyCheck(
   let ran: Awaited<ReturnType<typeof runVerifyList>>;
   try {
     // PLA-I108-2: what the build rewrites in the builder's folder (AGENTS.md on Next.js) is put back when the list ends.
-    ran = await appWindow(deps.git ?? defaultGit, plan.cwd, () => runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists }));
+    ran = await appWindow(deps.git ?? defaultGit, plan.cwd, () => runVerifyList(plan.cwd, plan.items, tests.exec(deps.exec ?? shellExec), { env, ciGreen, load: deps.load, exists: deps.exists }));
   } finally {
     if (beat) clearInterval(beat);
     credited();

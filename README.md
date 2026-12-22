@@ -302,7 +302,8 @@ the same commands. A failing check sends the step back to the builder with its o
 has not passed. On an initiative built on one branch each step runs the quick part of the list (a check's
 `step_command`, given the files the step changed) and the whole list and the build run once, on the final commit, at
 the close; an install is skipped while the lockfile has not changed. `settings.qa.verify_on_finish: true` keeps the
-list inside `finish`, as before. Applies migration `0103_verifications.sql`.
+list inside `finish`, as before. Each initiative's builds and checks use their own copy of the project's test database
+(`settings.qa.own_test_db: false` turns that off). Applies migration `0103_verifications.sql`.
 [docs/loop.md](docs/loop.md#the-verification-lane-pla-i108-8), [docs/agents-kit.md](docs/agents-kit.md).
 
 ## Plania 2: El mundo (removed)

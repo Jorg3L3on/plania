@@ -77,6 +77,7 @@ import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
 import { verifyListOf } from "./build-step.js";
+import { prepareTestDbs } from "./test-db.js";
 import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, sameFailures, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
@@ -841,8 +842,6 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   } catch {
     // no app folder on this machine
   }
-  const extra = workspaceEnvExtra(cwd, app);
-  const known = Object.values(extra);
   // PLA-I87-27: QA's list runs in the heavy lane like the builder's finish verify (never two verify lists at once in this
   // server), and a failed step gets the same one more try when the machine was overloaded or the commit's CI is green.
   // In a real run QA failed a delivery on one unrelated test that timed out under load, with CI green on that commit.
@@ -851,6 +850,10 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   // initiative runs its step entries; the close runs the rest.
   // PLA-I108-9: a step of an initiative on one branch runs the quick part (src/runner/delivery-list.ts).
   const list = (await deliveryListOf(db, p, t, cwd, { git })).items;
+  // PLA-363: on the initiative's own test database.
+  const own = await prepareTestDbs(db, p, t.key, app, workspaceEnvExtra(cwd, app), list.map((v) => v.command));
+  const extra = own.env;
+  const known = [...new Set([...app.values(), ...Object.values(extra)])];
   // PLA-I92-12: finish already ran this whole list on this commit and it passed: the checks are not run a third time.
   const reuse = await finishVerifyAt(db, t.id, head, list);
   if (reuse) {
@@ -863,7 +866,7 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
       // Plania's problem (the machine, the network, the cache): the lane ends saying so, and the steps after it are not
       // counted as the delivery's failures.
       const install = isInstallStep(v);
-      const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
+      const run = () => own.exec(exec)(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
       if (install) {
         // PLA-I108-9: the lockfile did not change since this folder's last install: nothing to install.
         if (installFresh(cwd, v.command)) {
