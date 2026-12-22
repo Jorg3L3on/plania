@@ -13,6 +13,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const lib = await load("lib/corriente.ts");
 const flota = await load("components/corriente/pedir-flota.tsx");
+// Every module loads before the first test: a load between two tests may outlive them, and the run ends without the rest.
+const { SAMPLE_MAP } = await import("../src/screen/map/sample.js");
+const D = await import("../ui/src/lib/mapa-door.js");
+const A = await load("lib/pedir-aqui.ts");
+const pedir = await load("components/corriente/pedir.tsx");
 const h = React.createElement;
 const html = (el: React.ReactElement) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: ["/ceo?proyecto=filmia"] }, el)));
 const pageSrc = readFileSync(new URL("../ui/src/pages/corriente.tsx", import.meta.url), "utf8");
@@ -43,8 +48,6 @@ test("I114-1: the floating Pedir button shows on Panel and Todo only", () => {
 });
 
 // ---- 2: a screen's photo, big
-const { SAMPLE_MAP } = await import("../src/screen/map/sample.js");
-const D = await import("../ui/src/lib/mapa-door.js");
 const NOW = Date.parse("2026-01-03T03:04:05.000Z");
 const shot = (n: number) => ({ url: `/api/projects/tienda/captures/${n}.png`, takenAt: "2026-01-01T03:04:05.000Z" });
 const mapOf = (photos: Record<string, { url: string; takenAt: string }>): any => ({
@@ -93,8 +96,6 @@ test("I114-2: the big view's words, and the screen panel's photo is a button tha
 });
 
 // ---- 3: «Pedir un cambio aquí» opens Pedir with the screen's card
-const A = await load("lib/pedir-aqui.ts");
-const pedir = await load("components/corriente/pedir.tsx");
 const inicio = { route: "/", name: "Inicio", part: "Inicio", where: "La pantalla de inicio", photo: "/api/projects/filmia/captures/1.png" };
 
 test("I114-3: the request names the screen in a closing line and stays within the limit", () => {

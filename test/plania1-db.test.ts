@@ -43,7 +43,7 @@ const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_n
 // PLA-I100-1: 0101 adds agent_runs.env_failures. PLA-I109: 0104 adds capture_stills.part, 0105 drops the old
 // before-and-after stills and their diff column. PLA-I110: 0106 the app map, 0108 its parts' names. Plania Light: 0109
 // the Light address and secret saved on the screen. PLA-I119-1: 0110 Artist's frames by round.
-const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql", "0097_drop_world.sql", "0098_run_cost.sql", "0099_review_checks.sql", "0101_run_env_failures.sql", "0102_look_stills.sql", "0103_verifications.sql", "0104_fotos_del_cambio.sql", "0105_fotos_viejas.sql", "0106_app_map.sql", "0107_idea_route.sql", "0108_app_map_names.sql", "0109_light_settings.sql", "0110_idea_frame_rounds.sql"];
+const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql", "0097_drop_world.sql", "0098_run_cost.sql", "0099_review_checks.sql", "0101_run_env_failures.sql", "0102_look_stills.sql", "0103_verifications.sql", "0104_fotos_del_cambio.sql", "0105_fotos_viejas.sql", "0106_app_map.sql", "0107_idea_route.sql", "0108_app_map_names.sql", "0109_light_settings.sql", "0110_idea_frame_rounds.sql", "0111_same_commit_mark.sql"];
 const PENDING = [...MUNDO, ...RESTO, ...LATER].sort();
 // PLA-I86-9: El resto's tables (Plania 2 D), empty on main's data until its parts write.
 const RESTO_TABLES = ["sketch_rounds", "sketches", "what_happens", "deliberations", "deliberation_runs"];

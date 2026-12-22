@@ -4,6 +4,6 @@ import { createContext } from "react";
 
 export const EnMesa = createContext(false);
 
-/** PLA-I117 (Jorge: «update EVERYTHING an idea opens»): true inside an idea's page (the canvas design). What it opens
+/** PLA-I117 (the owner: «update EVERYTHING an idea opens»): true inside an idea's page (the canvas design). What it opens
  *  outside the page, in a portal (Acciones, the frame viewers), reads it to wear the same design (.fh-pop). */
 export const EnHoja = createContext(false);
