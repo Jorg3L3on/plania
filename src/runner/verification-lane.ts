@@ -38,6 +38,7 @@ import { kickQueue } from "./queue.js";
 import { askedCommands, requestVerification, sameSha, setVerification, type VerificationQueue, type VerificationRead } from "./verification.js";
 import { VERIFICATION_WORDS } from "./verification-hold.js";
 import { cwdGone, retryStep, tailOf, workspaceEnvExtra, type LoadFn } from "./verify.js";
+import { prepareTestDbs } from "./test-db.js";
 import { defaultGit, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 
 // The events the lane writes on the step. A pass is verify.local (the same event finish wrote when it ran the list
@@ -359,8 +360,10 @@ async function runVerification(db: Db, v: Verification, p: Project, cancel: { gi
   } catch {
     // no app folder on this machine
   }
-  const extra = workspaceEnvExtra(cwd, app);
-  const known = Object.values(extra);
+  // PLA-363: on the initiative's own test database.
+  const tests = await prepareTestDbs(db, p, v.taskKey, app, workspaceEnvExtra(cwd, app), v.items.map((i) => i.command));
+  const extra = tests.env;
+  const known = [...new Set([...app.values(), ...Object.values(extra)])];
   const runEnv = checkoutEnv(extra);
 
   // PLA-I108-9: the install, once per lockfile. The list's own install step when it has one, else the lockfile's default
@@ -377,7 +380,7 @@ async function runVerification(db: Db, v: Verification, p: Project, cancel: { gi
     // One heavy slot per command, released between commands.
     const step = await inHeavySlot(
       () =>
-        retryStep(() => exec(item.command, { cwd, timeoutMs: (item.timeout_minutes ?? 15) * 60_000, env: runEnv }), {
+        retryStep(() => tests.exec(exec)(item.command, { cwd, timeoutMs: (item.timeout_minutes ?? 15) * 60_000, env: runEnv }), {
           load: deps.load,
           ciGreen: ci === "success",
           tail: (o, ok) => (ok ? "" : tailOf(o, known)),

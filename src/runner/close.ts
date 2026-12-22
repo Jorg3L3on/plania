@@ -46,6 +46,7 @@ import { freePort, LANE_RETRY_MS, parseCounts, resultTextOf, startApp, tailOf, t
 import { existsSync, readFileSync } from "node:fs";
 import { startBranchOf } from "./start-branch.js";
 import { cwdGone, inHeavyLane, retryStep, workspaceEnvExtra } from "./verify.js";
+import { prepareTestDbs } from "./test-db.js";
 import { installFresh, markInstalled } from "./install-skip.js";
 import { askedCommands, recordVerification, verificationOf } from "./verification.js";
 import { defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
@@ -251,8 +252,8 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   // The folder: the initiative's own when it builds on one branch. A step's branch is already checked out in that
   // step's folder, and git refuses a second copy of a checked-out branch (every close failed at «worktree add»): the
   // close works in the step's folder, as the QA lane does. Every step is delivered, so no builder is writing there.
-  const own = i.branch?.trim() === branch;
-  const folder = own ? i.key : (steps.find((s) => s.branch?.trim() === branch)?.key ?? i.key);
+  const onOne = i.branch?.trim() === branch;
+  const folder = onOne ? i.key : (steps.find((s) => s.branch?.trim() === branch)?.key ?? i.key);
   const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: folder, branch, base: start }, git);
   if (!made.ok) return machineFail(db, p, i, tries, w.noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree", null);
   const cwd = made.path;
@@ -270,20 +271,22 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   } catch {
     // no app folder on this machine
   }
-  const extra = workspaceEnvExtra(cwd, app);
-  const known = Object.values(extra);
   // PLA-I108-9: an initiative on one branch ran only the quick part of the list at each step: its close runs the whole
   // list and the build once, on this final commit. That result is kept for the commit (scope full), and a whole pass
   // the commit already has (an earlier close of the same commit) is reused instead of run again.
   const whole = await isOneBranch(db, i.id);
   const { list, photos } = closeWork(p, cwd, whole);
+  // PLA-363: on the initiative's own test database, so another initiative's schema cannot fail this review.
+  const own = await prepareTestDbs(db, p, i.key, app, workspaceEnvExtra(cwd, app), list.map((v) => v.command));
+  const extra = own.env;
+  const known = [...new Set([...app.values(), ...Object.values(extra)])];
   const kept = whole && askedCommands(list).length ? await verificationOf(db, p.id, head, { scope: "full", commands: askedCommands(list) }) : null;
   const reused = kept?.state === "pass";
   const checks: CloseCheck[] = reused ? kept.checks.map((c) => ({ name: c.name, command: c.command, ok: true, exit_code: c.exit_code, pass: null, fail: null, duration_s: 0, tail: "" })) : [];
   let outputs = "";
   const body = async (): Promise<string | null> => {
     for (const v of list) {
-      const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
+      const run = () => own.exec(exec)(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
       if (isInstallStep(v)) {
         // PLA-I108-9: the lockfile did not change since this folder's last install: nothing to install.
         if (installFresh(cwd, v.command)) continue;
