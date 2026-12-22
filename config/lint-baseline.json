@@ -1436,17 +1436,11 @@
   "ui/src/components/goals/goals-board.tsx": {
     "knip(exports)": 1
   },
-  "ui/src/components/home/ciudad.tsx": {
-    "knip(exports)": 1
-  },
   "ui/src/components/paleta/paleta.tsx": {
     "typescript(no-floating-promises)": 1
   },
   "ui/src/components/pantalla/te-toca.tsx": {
     "eslint(no-unused-vars)": 1
-  },
-  "ui/src/components/plan/visuals.tsx": {
-    "knip(exports)": 3
   },
   "ui/src/components/plania-mark.tsx": {
     "eslint(no-unused-vars)": 1,
@@ -1549,9 +1543,6 @@
   "ui/src/lib/camino.ts": {
     "knip(exports)": 1
   },
-  "ui/src/lib/city.ts": {
-    "knip(exports)": 2
-  },
   "ui/src/lib/compania.ts": {
     "knip(exports)": 4
   },
@@ -1616,9 +1607,6 @@
   },
   "ui/src/lib/lado.ts": {
     "knip(exports)": 12
-  },
-  "ui/src/lib/lanes.ts": {
-    "knip(exports)": 3
   },
   "ui/src/lib/limites-corrida.ts": {
     "knip(exports)": 3

@@ -38,7 +38,6 @@ const ALLOW: { path: string; why: string }[] = [
   { path: "docs/company-mockups/", why: "design mockups drawn with the first install's data, history" },
   { path: "docs/progress-mockups/", why: "design mockups drawn with the first install's data, history" },
   { path: "src/owner.ts", why: "PLA-I2-14: the old spellings, read on input until protocol 2.25" },
-  { path: "ui/src/lib/city.ts", why: "PLA-I2-14: a next step written with the old name still counts until protocol 2.25" },
 ];
 const TEXT = /\.(ts|tsx|js|mjs|md|css|html|json|sql|py|sh|toml|txt|ya?ml)$/;
 // The product's own home: releases are published from this GitHub repository, so its address may appear (the
