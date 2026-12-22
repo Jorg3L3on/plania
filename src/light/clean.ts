@@ -42,6 +42,20 @@ export function cleanText(text: string, max: number, known: string[] = []): stri
   return cut(t, max);
 }
 
+/**
+ * PLA-I122: a longer text, safe to send with its paragraphs kept. Secrets are cut in the whole text first (a private
+ * key spans lines), then each line goes through cleanText; blank lines collapse to one. When the lines read as one still
+ * hold something (a card number broken over two), the text goes as that one clean line.
+ */
+export function cleanBlock(text: string, max: number, known: string[] = []): string {
+  const whole = scrubText(String(text ?? ""), known);
+  const lines = whole.split(/\r?\n/).map((l) => cleanText(l, Math.max(max, 1), known));
+  const flat = lines.filter(Boolean).join(" ");
+  const clean = cleanText(flat, Math.max(flat.length, 1), known);
+  if (clean !== flat) return cut(clean, max);
+  return cut(lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), max);
+}
+
 /** At most `max` UTF-16 units (what the contract's max counts), a cut line ending in «…», never half an emoji. */
 export function cut(text: string, max: number): string {
   if (text.length <= max) return text;

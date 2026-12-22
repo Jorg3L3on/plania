@@ -32,7 +32,7 @@ function fakeLight(status = 200) {
   const sent: { url: string; body: string }[] = [];
   const fetch = async (url: string, init: { body: string }) => {
     sent.push({ url, body: init.body });
-    return { status, text: async () => JSON.stringify(status === 200 ? { ok: true, schema_version: SCHEMA_VERSION, pending_ideas: [] } : { error: "nope" }) };
+    return { status, text: async () => JSON.stringify(status === 200 ? { ok: true, schema_version: SCHEMA_VERSION, pending_ideas: [], pending_answers: [], wanted_photos: [] } : { error: "nope" }) };
   };
   return { fetch, sent };
 }

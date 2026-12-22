@@ -12,6 +12,7 @@ export const AVANZADO_FIELDS = [
   "branch_pattern",
   "claim_from",
   "auto_done",
+  "light_photos",
   "team",
   "identity",
   "resources",
@@ -29,6 +30,7 @@ export const AVANZADO: Record<AvanzadoField, { key: SettingKey; editor: Avanzado
   branch_pattern: { key: "branch_pattern", editor: "text" },
   claim_from: { key: "claim_from", editor: "select", options: ["backlog", "ready"] },
   auto_done: { key: "auto_done", editor: "switch" },
+  light_photos: { key: "light_photos", editor: "switch" }, // PLA-I122
   team: { key: "team", editor: "number" },
   identity: { key: "identity", editor: "number" }, // PLA-I2-3: the place in lists
   resources: { key: "resources", editor: "json" },

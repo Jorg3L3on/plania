@@ -22,6 +22,7 @@ await loadInstallState(db);
 const known = plainKnownSecrets();
 const ideas = await readIdeas(db);
 const snapshot = await buildLightSnapshot(db, { known, fromLight: lightKeys(ideas), ideaUpdates: ideaUpdatesOf(ideas) });
+const cards = snapshot.projects.flatMap((p) => p.data.te_toca.items).map((i) => i.card);
 const body = JSON.stringify(snapshot, null, 2);
 if (!values.summary) console.log(body);
 
@@ -30,7 +31,7 @@ const found = finalCheck(snapshot, known);
 const config = lightConfig();
 const out = (s: string) => console.error(s);
 out("");
-out(`projects ${snapshot.projects.length} · activity ${snapshot.activity.length} · idea updates ${snapshot.idea_updates.length} · ${Buffer.byteLength(JSON.stringify(snapshot))} bytes`);
+out(`projects ${snapshot.projects.length} · activity ${snapshot.activity.length} · cards ${cards.filter(Boolean).length} of ${cards.length} (${cards.reduce((n, c) => n + (c?.photos.length ?? 0), 0)} photos) · idea updates ${snapshot.idea_updates.length} · ${Buffer.byteLength(JSON.stringify(snapshot))} bytes`);
 out(parsed.success ? "✓ contract (schema_version " + snapshot.schema_version + ")" : `✗ contract: ${parsed.error.issues.slice(0, 10).map((i) => `${i.path.join(".")} ${i.code}`).join("; ")}`);
 out(found.length ? `✗ secret check, nothing would be sent: ${found.map((f) => `${f.field} (${f.rule})`).join(", ")}` : "✓ secret check");
 out(config === null ? "· light-sync is off (no PLANIA_LIGHT_URL and PLANIA_LIGHT_SECRET, nothing saved on the Plania Light page)" : "error" in config ? `· light-sync is off: ${config.error}` : `· light-sync is on: ${config.url}/api/sync`);

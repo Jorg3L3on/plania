@@ -22,6 +22,7 @@ import { isActivity } from "../state/activity.js";
 import { ST } from "../state/status.js";
 import { SCHEMA_VERSION, type LightSnapshot, type ProjectData, RAIL_COLUMNS } from "../lib/light-contract.js";
 import type { Language } from "../../ui/src/lib/i18n.js";
+import { buildCards, type PhotoSource } from "./cards.js";
 import { cleanText, githubUrlOrNull } from "./clean.js";
 import { LIGHT_IDEA_PREFIX } from "./ideas.js";
 
@@ -59,6 +60,7 @@ const LEVER_KIND: Record<string, TeTocaKind> = { responder: "question", construi
 const kindOf = (y: Lane["you"][number]): TeTocaKind => (y.decision ? TE_TOCA_KIND[y.decision.kind] : y.lever ? LEVER_KIND[y.lever] : undefined) ?? "step";
 
 export type IdeaUpdate = LightSnapshot["idea_updates"][number];
+export type AnswerUpdate = LightSnapshot["answer_updates"][number];
 
 export type SnapshotDeps = {
   now?: Date;
@@ -70,6 +72,10 @@ export type SnapshotDeps = {
   /** Keys of Plania ideas that came from Light. */
   fromLight?: Set<string>;
   ideaUpdates?: IdeaUpdate[];
+  /** PLA-I122: what became of the answers Light handed over. */
+  answerUpdates?: AnswerUpdate[];
+  /** PLA-I122: filled with where each photo the cards name is on this machine. */
+  photos?: Map<string, PhotoSource>;
   /** markAlone asks git about deliveries that may accept themselves; tests pass a no-op. */
   markAlone?: (db: Db, decisions: Decision[], opts: { companyPaused: boolean }) => Promise<void>;
   version?: string;
@@ -142,6 +148,9 @@ export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promi
       ),
     );
   }
+  // PLA-I122: the card behind each thing on the lanes.
+  const waitingCards = await buildCards(db, [...new Set([...lanes.values()].flatMap((l) => l.you.map((y) => y.decision)).filter((d): d is Decision => !!d))], known);
+  for (const built of waitingCards.values()) for (const [id, at] of built.photos) deps.photos?.set(id, at);
   const home = headlineOf([...lanes.values()], decisions, settings.companyPaused, language);
   // v3: the title of the ticket or step each Te toca thing belongs to, by project and key.
   const youKeys = [...new Set([...lanes.values()].flatMap((l) => l.you.map((y) => y.key)).filter((k): k is string => !!k && PLANIA_KEY.test(k)))];
@@ -210,7 +219,7 @@ export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promi
           const said = title(y.title) || "…";
           const key = y.key && PLANIA_KEY.test(y.key) ? y.key : null;
           const about = key ? title(workTitles.get(`${p.id}\u0000${key}`)) : "";
-          return { kind: kindOf(y), title: said, column: RAIL_OF[y.col], key, since: isoOrNull(y.since), about: about && about !== said ? about : null };
+          return { kind: kindOf(y), title: said, column: RAIL_OF[y.col], key, since: isoOrNull(y.since), about: about && about !== said ? about : null, card: (y.decision && waitingCards.get(y.decision.id)?.card) || null };
         }),
       },
       rail: { columns, next_key: lane?.next && PLANIA_KEY.test(lane.next) ? lane.next : null, paused },
@@ -237,6 +246,7 @@ export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promi
     projects: out,
     activity: await activityOf(db, all, line),
     idea_updates: deps.ideaUpdates ?? [],
+    answer_updates: deps.answerUpdates ?? [],
   };
 }
 

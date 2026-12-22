@@ -833,6 +833,8 @@ export type ProjectSettings = {
   // PLA-I56-1: a released code, bug or debt ticket with every check closed and no open question moves to Done by
   // the rule. On unless false.
   auto_done?: boolean;
+  // PLA-I122: the photos of what waits on the owner travel to Plania Light with its card. On unless false.
+  light_photos?: boolean;
   velocidad?: VelocidadSettings;
   branch_pattern?: string; // regex every branch name must match
   claim_from?: "backlog" | "ready"; // what get_next offers (default backlog)
