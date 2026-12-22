@@ -13,6 +13,7 @@ import { ToolError } from "../mcp/errors.js";
 import { launchChrome, type BrowserPage, type LaunchBrowser, type SavedCookie } from "./chrome.js";
 import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
+import { LOADING_SCRIPT, untilLoaded } from "./loading.js";
 import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";
 import { runEnv } from "../runner/run-env.js";
@@ -28,6 +29,8 @@ export const RUN_WORDS = defineWords({
     // PLA-I92-3: probador.ts notFound() reads this back.
     notFound: (path: string, what: string) => `${path} muestra la página de «no encontrada» (${what}): esa ruta no existe en la copia`,
     answered: (path: string, status: number) => `${path} respondió ${status}`,
+    // PLA-383
+    stillLoading: (path: string) => `${path} seguía cargando cuando tocaba tomar la foto`,
     loginAgain: (path: string) => `${path} pidió entrar otra vez`,
     noMatch: (path: string, follow: string) => `En ${path} no hay nada que coincida con ${follow}`,
     leaves: (follow: string) => `${follow} lleva fuera de la copia de prueba`,
@@ -61,6 +64,7 @@ export const RUN_WORDS = defineWords({
     noLogin: (user: string, page: string) => `Could not sign in as ${user} (still on ${page})`,
     notFound: (path: string, what: string) => `${path} shows the «not found» page (${what}): that path does not exist in the copy`,
     answered: (path: string, status: number) => `${path} answered ${status}`,
+    stillLoading: (path: string) => `${path} was still loading when it was time for the photo`,
     loginAgain: (path: string) => `${path} asked to sign in again`,
     noMatch: (path: string, follow: string) => `On ${path} nothing matches ${follow}`,
     leaves: (follow: string) => `${follow} leads outside the test copy`,
@@ -143,6 +147,8 @@ export type CaptureDeps = {
   password?: () => string;
   fetch?: typeof fetch;
   loginWaitMs?: number;
+  /** PLA-383: how long a page that says it is loading is waited for. */
+  loadWaitMs?: number;
   formWaitMs?: number; // PLA-I74-7
   // PLA-I108-10: browsers a caller keeps between captures of the same copy (a builder's looks). One per slot: «anon»
   // for the pages without a session, «as:<role>» for each test account («as:» is the session's own user). A browser
@@ -185,7 +191,8 @@ export type CaptureInput = {
 // PLA-I92-3 (review): empty_ok: the view shows a state on purpose (a muestra view with estado, an empty-state still),
 // so a 200 page is never read as the not-found page; a 404 status still is.
 // PLA-I114-5: not_found_heading: a short first heading that says not-found also fails the photo (the Mapa's photos).
-export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean };
+// PLA-383: must_load: a page still loading after the wait is a failed photo, not a picture of its loading screen.
+export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean; must_load?: boolean };
 // PLA-327: a step of the delivery's own photo script (follow, acciones, scroll) found nothing to act on. That is the
 // muestra's mistake, not the machine's: probador.ts sends it back to the builder even when «antes» failed the same way.
 class ScriptStep extends Error {}
@@ -346,7 +353,7 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
 }
 
 // Opens one page (and its follow), checks it is the page and not an error or the login, and takes the still.
-export async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings): Promise<{ png: Buffer; url: string; part?: Part | null; links?: string[] }> {
+export async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings, loadWaitMs?: number): Promise<{ png: Buffer; url: string; part?: Part | null; links?: string[] }> {
   // PLA-I82-4 (guided test 4): a #anchor in the path is not navigated to (a view with one timed out): the page opens
   // without it and the element is scrolled to before the photo. A hash route («#/x», «#!/x») is kept.
   const [bare, anchor] = splitAnchor(pg.path);
@@ -366,7 +373,14 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     if (!nf) return;
     throw new NotFound(say(RUN_WORDS).notFound(pg.path, nf));
   };
+  // PLA-383: Chrome's load event plus a fixed settle caught an app's list screen on its loading screen while the machine
+  // was busy. A page that says it is loading is waited for before it is read, followed or photographed.
+  const loaded = async () => {
+    const done = await untilLoaded(() => page.evaluate<boolean>(LOADING_SCRIPT), loadWaitMs);
+    if (!done && pg.must_load) throw new Error(say(RUN_WORDS).stillLoading(pg.path));
+  };
   check();
+  await loaded();
   await lost();
   if (pg.follow) {
     // PLA-73: a follow that is a path («/panel/novias/») means the first link whose href starts with it; anything else
@@ -377,6 +391,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     if (new URL(href).origin !== new URL(base).origin) throw new ScriptStep(say(RUN_WORDS).leaves(pg.follow));
     nav = await page.goto(href);
     check();
+    await loaded();
     await lost();
   }
   for (const a of pg.acciones ?? []) {
@@ -433,7 +448,10 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   const crash = pageError(await page.evaluate<PageText>(PAGE_TEXT_SCRIPT).catch(() => null));
   if (crash) throw new Error(say(RUN_WORDS).crash(pg.path, crash));
   // PLA-I92-3: an action may have led to the not-found page.
-  if (pg.acciones?.length) await lost();
+  if (pg.acciones?.length) {
+    await loaded();
+    await lost();
+  }
   // PLA-I74-10: the page the browser is on now (after the follow and the actions) must be the declared one; a photo of
   // another page is wrong, never shown as the delivery.
   const at = await page.evaluate<string>("location.href").catch(() => nav.url);
@@ -670,7 +688,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
             continue;
           }
           try {
-            await save(pg, vp, await shoot(browser.page, base, pg, settings));
+            await save(pg, vp, await shoot(browser.page, base, pg, settings, deps.loadWaitMs));
           } catch (e) {
             if (held && e instanceof LoginAgain) {
               held.push({ pg, vp });

@@ -5,8 +5,10 @@
 // never read: a page may well say «no encontramos citas» about its own data. PLA-I92-3 (review): only the 404 status,
 // Next's marker and the title decide; a view that shows a state on purpose (estado, an empty-state still) is never
 // read this way (ViewPage.empty_ok).
+// PLA-383: Next's marker is also <meta name="next-error" content="not-found">, which it adds when notFound() ran. An
+// app's /admin answered 200, kept its own title and showed a 404 with no heading: only the marker told.
 
-/** What the browser reads off a page for this (title, the first h1/h2 texts, Next's 404 heading). */
+/** What the browser reads off a page for this (title, the first h1/h2 texts, Next's 404 heading or marker). */
 export type PageHeads = { title?: string | null; heads?: string | null; next404?: boolean | null };
 
 const NOT_FOUND = [
@@ -60,5 +62,6 @@ export function notFoundInHtml(html: string): string | null {
 export const PAGE_HEADS_SCRIPT = `(() => { /* __planiaHeads */
   const heads = [...document.querySelectorAll('h1, h2')].slice(0, 4).map((e) => (e.innerText || e.textContent || '').trim()).join('\\n');
   const n = document.querySelector('.next-error-h1');
-  return { title: document.title || '', heads, next404: !!n && /404/.test(n.textContent || '') };
+  const m = document.querySelector('meta[name="next-error"][content="not-found"]');
+  return { title: document.title || '', heads, next404: !!m || (!!n && /404/.test(n.textContent || '')) };
 })()`;

@@ -31,7 +31,7 @@ test("I114-4: a fixed route is its own address; a route with a value takes a see
   assert.equal(got.get("/producto/nuevo"), "/producto/nuevo");
   assert.equal(got.get("/producto/[id]/opiniones"), "/producto/42/opiniones");
   assert.equal(F.resolvePaths(["/listas/[id]"], []).get("/listas/[id]"), null);
-  assert.deepEqual(F.viewOf("/producto/[id]", "/producto/42"), { key: "mapa-producto-id", label: "/producto/[id]", path: "/producto/42", not_found_heading: true });
+  assert.deepEqual(F.viewOf("/producto/[id]", "/producto/42"), { key: "mapa-producto-id", label: "/producto/[id]", path: "/producto/42", not_found_heading: true, must_load: true });
   assert.equal(F.viewOf("/", "/").key, "mapa-inicio");
 });
 
@@ -130,7 +130,7 @@ describe("I114-4: a photo pass", () => {
     const r = await F.takeMapPhotos(handle.db, "tienda", { route: "/producto/[id]/opiniones", path: "http://localhost:3000/producto/9/opiniones?x=1" });
     assert.ok(r.ok);
     await F.fotosSettled("tienda");
-    assert.deepEqual(asked[0]!.views, [{ key: "mapa-producto-id-opiniones", label: "/producto/[id]/opiniones", path: "/producto/9/opiniones", not_found_heading: true }]);
+    assert.deepEqual(asked[0]!.views, [{ key: "mapa-producto-id-opiniones", label: "/producto/[id]/opiniones", path: "/producto/9/opiniones", not_found_heading: true, must_load: true }]);
     assert.equal(F.fotosOf("tienda")!.state, "done");
   });
 
