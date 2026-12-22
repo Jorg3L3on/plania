@@ -9,8 +9,9 @@
  */
 import { z } from "zod";
 
-// PLA-366: v2 adds next_beat_by. v3 adds key, since and about to each Te toca item.
-export const SCHEMA_VERSION = 3;
+// PLA-366: v2 adds next_beat_by. v3 adds key, since and about to each Te toca item. PLA-I122: v4 adds the card behind
+// each Te toca item, what became of the owner's answers, and (in the answer) those answers and the photos Light lacks.
+export const SCHEMA_VERSION = 4;
 
 const TITLE_MAX = 200;
 const LINE_MAX = 200;
@@ -20,7 +21,7 @@ const isoDate = z.iso.datetime({ offset: true });
  * Plania keys (src/mcp/keys.ts): FIL-57 (a ticket), FIL-I3 (an initiative), FIL-I3-2 (its step), FIL-IDEA4 (an
  * idea). Light never stores Plania's internal UUIDs.
  */
-const planiaKey = z.string().regex(/^[A-Z][A-Z0-9]{1,9}-(?:IDEA\d{1,6}|I\d{1,6}(?:-\d{1,6})?|\d{1,6})$/);
+export const planiaKey = z.string().regex(/^[A-Z][A-Z0-9]{1,9}-(?:IDEA\d{1,6}|I\d{1,6}(?:-\d{1,6})?|\d{1,6})$/);
 const title = z.string().min(1).max(TITLE_MAX);
 
 export const RAIL_COLUMNS = [
@@ -72,6 +73,74 @@ export const runningSchema = z
   })
   .strict();
 
+export const CARD_BODY_MAX = 4000;
+export const CARD_TEXT_MAX = 400;
+/** What the owner writes in an answer or a comment. */
+export const ANSWER_TEXT_MAX = 2000;
+export const CARD_PHOTOS_MAX = 24;
+
+/**
+ * What may be answered from Light. approve («Se ve bien», accept, start a plan), choose (one option) and reply (words
+ * for a question) decide something, so Light asks for a passkey; changes («Quiero cambios») approves nothing.
+ */
+export const CARD_ACTIONS = ["approve", "changes", "choose", "reply"] as const;
+/** Checked on Light, where the passkey is. @public */
+export const PASSKEY_ACTIONS: readonly (typeof CARD_ACTIONS)[number][] = ["approve", "choose", "reply"];
+
+/** A photo of the change. Its bytes travel apart (POST /api/photos), only while its card waits. */
+export const cardPhotoSchema = z
+  .object({
+    id: z.uuid(),
+    label: z.string().min(1).max(80),
+    viewport: z.enum(["phone", "desktop"]),
+    w: z.number().int().positive(),
+    h: z.number().int().positive(),
+    /** The part the change is in, as fractions of the picture, so a thumbnail can frame it. */
+    part: z
+      .object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0).max(1), h: z.number().min(0).max(1) })
+      .strict()
+      .nullable(),
+    /** Taken before the owner last asked for changes. */
+    old: z.boolean(),
+  })
+  .strict();
+
+/**
+ * v4: everything the owner reads before answering. `id` names the waiting thing and `rev` what it said: both are made
+ * from Plania's own ids and words, never those ids themselves. An answer carries the two, and Plania applies it only
+ * when `rev` is still what the card says.
+ */
+export const cardSchema = z
+  .object({
+    id: z.uuid(),
+    rev: z.uuid(),
+    body: z.string().max(CARD_BODY_MAX),
+    options: z
+      .array(
+        z
+          .object({ n: z.number().int().positive(), label: z.string().min(1).max(TITLE_MAX), recommended: z.boolean(), effect: z.string().max(CARD_TEXT_MAX).nullable(), cost: z.string().max(CARD_TEXT_MAX).nullable() })
+          .strict(),
+      )
+      .max(12),
+    actions: z.array(z.enum(CARD_ACTIONS)),
+    /** What approve does: goes into the test copy, is just accepted, or starts the work. Never publishes. */
+    effect: z.enum(["test_copy", "accept", "start"]).nullable(),
+    /** Why approve is not offered yet (the tests still run), in Plania's words. */
+    hold: z.string().max(CARD_TEXT_MAX).nullable(),
+    changed: z.array(z.object({ title, line: z.string().max(CARD_TEXT_MAX).nullable() }).strict()).max(30),
+    assumed: z.array(z.string().min(1).max(CARD_TEXT_MAX)).max(20),
+    findings: z.array(z.string().min(1).max(CARD_TEXT_MAX)).max(20),
+    /** The owner's earlier answers on the same thing, newest first. */
+    rounds: z.array(z.object({ n: z.number().int().positive(), at: isoDate, said: z.string().min(1).max(CARD_TEXT_MAX) }).strict()).max(5),
+    /** This round's number; null when the thing has no rounds. */
+    round: z.number().int().positive().nullable(),
+    photos: z.array(cardPhotoSchema).max(CARD_PHOTOS_MAX),
+  })
+  .strict();
+
+export type Card = z.infer<typeof cardSchema>;
+export type CardAction = (typeof CARD_ACTIONS)[number];
+
 export const teTocaSchema = z
   .object({
     count: z.number().int().nonnegative(),
@@ -89,6 +158,8 @@ export const teTocaSchema = z
           // v3: that ticket's or step's own title, when it says something the item's title does not (a step's title
           // is the instruction an agent wrote; this is what the work is called).
           about: title.nullable(),
+          // v4: the whole card; null for a thing Plania has no card for.
+          card: cardSchema.nullable(),
         })
         .strict(),
     ),
@@ -159,6 +230,20 @@ export const ideaUpdateSchema = z
     z.object({ id: z.uuid(), status: z.literal("discarded") }).strict(),
   ]);
 
+/**
+ * v4: why Plania did not apply an answer. gone: nothing waits there any more. late: it was already answered. changed:
+ * a newer version arrived after the one the owner saw. held: approving has to wait (its tests). not_allowed: that is
+ * not something Light may answer. failed: Plania tried and could not.
+ */
+export const ANSWER_REFUSALS = ["gone", "late", "changed", "held", "not_allowed", "failed"] as const;
+
+/** What Plania did with answers and comments it picked up; like ideas, handed back until acknowledged. */
+export const answerUpdateSchema = z.discriminatedUnion("status", [
+  z.object({ id: z.uuid(), status: z.literal("received") }).strict(),
+  z.object({ id: z.uuid(), status: z.literal("applied") }).strict(),
+  z.object({ id: z.uuid(), status: z.literal("refused"), reason: z.enum(ANSWER_REFUSALS) }).strict(),
+]);
+
 export const lightSnapshotSchema = z
   .object({
     schema_version: z.literal(SCHEMA_VERSION),
@@ -185,6 +270,7 @@ export const lightSnapshotSchema = z
     projects: z.array(projectSchema),
     activity: z.array(activitySchema).max(300),
     idea_updates: z.array(ideaUpdateSchema),
+    answer_updates: z.array(answerUpdateSchema),
   })
   .strict();
 
@@ -202,12 +288,39 @@ export const pendingIdeaSchema = z
   })
   .strict();
 
+const answerText = z.string().min(1).max(ANSWER_TEXT_MAX);
+const answerBase = { id: z.uuid(), project_slug: projectSchema.shape.slug, created_at: isoDate };
+const toCard = { ...answerBase, card: z.uuid(), rev: z.uuid() };
+
+/** v4: the owner's answers and comments, handed back in the /api/sync response until Plania acknowledges them. */
+export const pendingAnswerSchema = z.discriminatedUnion("action", [
+  z.object({ ...toCard, action: z.literal("approve") }).strict(),
+  z.object({ ...toCard, action: z.literal("changes"), text: answerText }).strict(),
+  z.object({ ...toCard, action: z.literal("choose"), option: z.number().int().positive() }).strict(),
+  z.object({ ...toCard, action: z.literal("reply"), text: answerText }).strict(),
+  z.object({ ...answerBase, action: z.literal("comment"), key: planiaKey, text: answerText }).strict(),
+]);
+export type PendingAnswer = z.infer<typeof pendingAnswerSchema>;
+
 export const syncResponseSchema = z
   .object({
     ok: z.literal(true),
     schema_version: z.literal(SCHEMA_VERSION),
     pending_ideas: z.array(pendingIdeaSchema),
+    pending_answers: z.array(pendingAnswerSchema),
+    /** Photos of the cards just sent that Light does not hold yet: Plania uploads each to /api/photos. */
+    wanted_photos: z.array(z.uuid()),
   })
   .strict();
+
+export const PHOTO_BYTES_MAX = 700_000;
+/** v4: POST /api/photos, signed like a sync. One photo at a time, as base64 JPEG. @public */
+export const photoUploadSchema = z
+  .object({ schema_version: z.literal(SCHEMA_VERSION), id: z.uuid(), jpeg: z.base64().max(Math.ceil(PHOTO_BYTES_MAX / 3) * 4) })
+  .strict();
+
+/** v4: POST /api/pending, signed like a sync: whether something waits for Plania. Asked often, so it carries nothing else. @public */
+export const pendingAskSchema = z.object({ schema_version: z.literal(SCHEMA_VERSION), ask: z.literal("pending") }).strict();
+export const pendingStateSchema = z.object({ ok: z.literal(true), pending: z.boolean() }).strict();
 
 export type SyncResponse = z.infer<typeof syncResponseSchema>;

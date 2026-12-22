@@ -253,8 +253,9 @@ export async function setAdvanced(db: Db, slug: string, input: { version: number
       patch = { [field]: value };
       break;
     case "auto_done":
+    case "light_photos": // PLA-I122
       if (value !== null && typeof value !== "boolean") return bad;
-      patch = { auto_done: value };
+      patch = { [field]: value };
       break;
     case "team":
       if (value !== null && !Number.isInteger(value)) return bad;
