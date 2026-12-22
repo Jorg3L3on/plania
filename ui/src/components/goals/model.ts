@@ -2,7 +2,7 @@
 
 export type GoalStatus = "active" | "done" | "dropped";
 
-// ADR 0022: the owner's level, and the level the order uses (raised by an active company goal, named in priority_from).
+// ADR 0025: the owner's level, and the level the order uses (raised by an active company goal, named in priority_from).
 export type GoalPriority = "urgent" | "important" | "normal";
 
 export type GoalInitiative = { key: string; title: string; status: string };

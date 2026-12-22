@@ -14,6 +14,8 @@ import { commandOf } from "../brief/claude.js";
 import { findChrome } from "../captures/chrome.js";
 import { pgDumpFor } from "../jobs/backup.js";
 import { pgToolFor } from "../lib/pg-bin.js";
+import { isolationOf } from "../runner/isolation.js";
+import { runTools } from "../runner/run-path.js";
 import { readPg, userOf, type PgReading } from "../lib/pg-connect.js";
 import { installLanguage, type Language } from "../language.js";
 import {
@@ -46,6 +48,8 @@ export type MachineCheckDeps = {
   freeDisk?: (dir: string) => Promise<number | null>;
   totalMemory?: () => number;
   findChrome?: () => string | null;
+  /** PLA-I100-3: the programs a run's shell needs that this machine lacks (src/runner/run-path.ts by default). */
+  missingRunTools?: (env: NodeJS.ProcessEnv, pg: { major: number; serverBinDir: string | null }) => string[];
   /** PLA-I2-10: the words' language; the install's (src/language.ts) by default. */
   language?: Language;
 };
@@ -146,6 +150,11 @@ export async function machineCheck(deps: MachineCheckDeps = {}): Promise<Machine
   if (!dump) put(machineItem("pg_dump", "absent"));
   else put(machineItem("pg_dump", serverMajor && majorOf(dump) < serverMajor ? "mismatch" : "ok", { version: dump, server: serverVersion }));
 
+  // PLA-I100-3: what a run's shell needs besides: npm and npx beside Node, psql and createdb beside pg_dump. Looked
+  // for where the runner looks when it starts a run, and each missing one named.
+  const lacking = (deps.missingRunTools ?? ((e, pg) => runTools(e, { major: pg.major, serverBinDir: pg.serverBinDir }).missing))(env, { major: serverMajor, serverBinDir });
+  put(machineItem("run_tools", lacking.length ? "absent" : "ok", lacking.length ? { tools: lacking } : {}));
+
   // git, gh
   const git = await programVersion(exec, "git", env);
   put(machineItem("git", git ? "ok" : "absent", { version: git }));
@@ -163,6 +172,9 @@ export async function machineCheck(deps: MachineCheckDeps = {}): Promise<Machine
     // No result, or a run that could not start, is what a signed-out Claude looks like from here.
     else put(machineItem("claude_session", "signed_out"));
   }
+
+  // PLA-I95-2: whether runs load the account's own Claude setup. Unset or off is a caution with how to turn it on.
+  put(machineItem("isolation", isolationOf(env) === "project" ? "ok" : "off"));
 
   // Disk and memory
   const free = await (deps.freeDisk ?? defaultFreeDisk)(env.HOME ?? process.cwd());

@@ -102,6 +102,8 @@ export function stateText(s: DecisionState, language: Language = getLanguage()):
     case "aplazar":
       return w.postponed;
     case "aceptar":
+      // PLA-I99-11: a step of an initiative built on one branch merges nothing: it lands with its initiative.
+      if (!r.merged && str(r.lands_with)) return w.approvedLandsWith(str(r.lands_with));
       return r.already ? w.alreadyApproved : r.merged ? w.approvedCopy : w.approvedClosed;
     case "fusionar":
       return w.approvedCopy;
@@ -290,11 +292,6 @@ const dayKey = (iso: string, timeZone?: string) => new Intl.DateTimeFormat("en-C
 export function todayMessages(messages: ThreadMessage[], now: number, timeZone?: string): ThreadMessage[] {
   const today = dayKey(new Date(now).toISOString(), timeZone);
   return messages.filter((m) => dayKey(m.at, timeZone) === today);
-}
-// Asistente's latest message (the answer or the 07:00 brief), not the owner's.
-export function latestFromAsistente(messages: ThreadMessage[]): ThreadMessage | null {
-  const mine = (m: ThreadMessage) => m.author.agent === "owner" || m.author.role === "ceo" || m.author.role === "owner";
-  return [...messages].sort((a, b) => b.at.localeCompare(a.at)).find((m) => !mine(m)) ?? null;
 }
 export const foldLine = (n: number, language: Language = getLanguage()) => W(language).foldLine(n);
 export const SUGGESTIONS = (projects: OrgProject[], language: Language = getLanguage()) => {

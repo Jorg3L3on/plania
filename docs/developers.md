@@ -17,7 +17,15 @@ pnpm build   # typecheck server and UI, then build the SPA into dist/ui
 pnpm start   # serve API, MCP and the built SPA on http://localhost:3737
 pnpm test    # MCP, API, live-event, hooks, seed and backup tests; rebuilds this checkout's local plania_test_<hash> database each run
 pnpm test:critical  # only the files in test/critical.txt, what CI requires on a pull request
+pnpm test:exits     # each test file on its own without --test-force-exit; names any file that never exits
 ```
+
+Running test files by hand, pass the package's flags: `node --import tsx --test --test-concurrency=1
+--test-force-exit --test-timeout=300000 <files>`. Without `--test-force-exit`, a file that leaves a socket, pool or
+timer open keeps its process alive after its last test, and the whole run waits on it for good (PLA-332:
+`test/i52-vivo.test.ts` held a run for 72 minutes). `pnpm test:exits [files…]` finds such a file and names what is
+still open; run it after adding a test that opens a server, a pool or a timer, and close what it names where it was
+opened rather than leaning on force-exit.
 
 ### What CI runs, and what runs only here
 
@@ -63,6 +71,19 @@ pnpm scan:diff --json <repo-path> --base main --head HEAD
 ```
 
 It prints `file:line` and a rule id. It does not print the matched value. Exit 0 when there are no findings, 1 when there is at least one, 2 when the scan does not finish (usage, git, or gitleaks). The allowlist is `~/.config/plania/scan-allowlist` or `PLANIA_SCAN_ALLOWLIST`: a literal value, `/regex/`, or `path:` entry per line.
+
+## Lint, dead code and the seeded tests (PLA-I98)
+
+- `pnpm lint` runs oxlint type-aware (`.oxlintrc.json`) and knip in production mode (`knip.json`) and compares what
+  they find, per file and rule, with `config/lint-baseline.json`. More than the baseline fails, here and in the
+  pull-request job; fewer passes, and `pnpm lint --update` locks the smaller counts in (it refuses a count that grew).
+  A deliberate case says why: `// oxlint-disable-next-line <rule> -- <why>`.
+- Plania's own rules are a JS plugin, `config/oxlint-plania.mjs`: writes through `writeTx`, only `ToolError` in tools,
+  the server's clock in tools, no ticket keys, branch names or "sandbox" in words files.
+- Import layers and `import/no-cycle` are lint rules too; `node scripts/import-loop.mjs` measures the loop, and
+  [import-layers.md](import-layers.md) is the plan for pulling mcp and the runner apart.
+- Generated-case tests print their seed and replay it: `PLANIA_FC_SEED` (loop properties, the lease model),
+  `PLANIA_SIM_SEED` / `PLANIA_SIM_SEEDS` (the loop simulation), `PLANIA_LOAD_SEED` (the runner load test).
 
 ## Plania 2 on the MacBook: worktrees, a dev instance of its own, numbers
 
@@ -126,7 +147,6 @@ every Plania 2 ticket follows these rules (PLA-I83-1).
 into its `--settings` file (`src/runner/sealed.ts`, `macWall`). The how-to, the exact block, the gaps and the owner's
 password rule for the `plania` database are in [sealed-runs.md](sealed-runs.md); the decision is ADR 0010.
 
-- Tests point `PLANIA_SCENARIOS_DIR` at a temporary folder; never at `~/.plania/scenarios`.
 - With the setting off a run's settings file must stay byte for byte the same (`test/runner.test.ts`, "I83-7 check 7").
 - After a major Claude Code update, re-run PLA-I83-2's `r2` and `r4c` before trusting the wall.
 
@@ -222,29 +242,55 @@ on test databases: every table's fingerprint is unchanged after the script runs,
 `25006`, and a missing or bare database is refused and left as it was. It reads whole tables for the chosen projects,
 with no paging; for one owner's plan that is a few seconds at most.
 
-## El mundo (PLA-I84-1)
+## Measuring a kit change: replay and compare (PLA-I96-6, PLA-I96-7)
 
-`settings.world` serves a change at its old and new versions on the start and delivery copies, with a blank database
-of invented people, and holds In review until hidden scenarios prove each behaviour. Everything is in [world.md](world.md).
+A change to `kit/` (a role prompt, a skill, a context template) is measured before it ships: the same past tickets
+are built again with the kit at two commits, and the two results are compared. Nothing here touches the real plan.
 
-- Tests inject git and the machine with `setWorldDeps`, and the copies with `setPruebaDeps`; `resetWorld()` between
-  tests. `test/world-copies.test.ts` has one real-Postgres check that skips when no local Postgres answers.
-- A world project must have `sealed.runs: all`; a test fixture that turns the world on sets both.
-- PLA-I84-2: Plania runs the hidden checks itself through `srt` (`@anthropic-ai/sandbox-runtime`, pinned). Tests inject
-  the shell, the world and git with `setCheckDeps` and the wall with `setWallDeps` (`probe`, `srt`, `platform`); no test
-  runs the real srt. Background passes are off under `PLANIA_JOBS=0`, as in every test.
-- PLA-I84-3 (walks, world.md "Walks"): the owner's walk goes through a loopback proxy per walk and is replayed by
-  Plania's pass in headless Chrome. `test/walks.test.ts` runs the recorder's own script in `node:vm` with fake
-  elements, a fake preview on a loopback port, and `setCheckDeps({replay, lane})` with `replayWalk` on a fake page; no
-  browser. `setWalkRouteDeps({target})` points the walk routes at any app's port instead of the delivery's live copy,
-  which is how a real-browser check drives the card against a throwaway app.
-- PLA-I84-4 (Video de prueba, world.md "Video de prueba"): Plania's pass of the checks takes a proof clip's frames
-  itself. `setCheckDeps({clips: {shoot, replay, lane}})` injects the frame taker (a fake returning known PNG bytes per
-  version); `clips: false` takes none. Frames are PNG pairs with timings, stored like stills under
-  `PLANIA_CAPTURES_DIR/<slug>/clips/` (no video encoder). `test/world-clip.test.ts` sets `PLANIA_CAPTURES_DIR` and
-  `setClipEnv({PLANIA_WORKTREES_ROOT})` to scratch folders at the top and builds frames from bytes; no browser.
-  `test/video-prueba-ui.test.ts` renders the card's block with react-dom/server from a seeded `["world-clips", slug,
-  key]` read.
+**The cases.** Each case is one past delivery: the repo, the commit the work started on, the ticket's title, scope
+and checks, the role, and the commands that prove it (`verify`). Real cases come from real products, so they never go
+into this repo: keep them in a folder of their own (for example `~/.plania/replay/cases`) and pass it with
+`--cases-dir`. `scripts/replay-capture.ts` writes one from a delivered ticket. A case is good when every verify
+command passes on its own delivered commit and it holds no secret or customer data; check it with the diff scanner
+(`docs/scan-diff.md`) before using it.
+
+**One replay** (`pnpm replay`) starts each run as the runner does: the runner's own `claudeArgs`, its system prompt
+from `kit/roles/<role>.md`, the role's default skills as a plugin, the deny settings and isolation. Its Plania is a
+fake MCP server (`scripts/replay-plania.ts`) with the real server's tools and instructions: it answers from the case
+(`plania.answers` replaces an answer), records every call, and touches no database. Tokens are counted by the same
+helper as the runner (`src/lib/run-tokens.ts`): every kind, the run's own. The result is a JSON file in
+`replay/results/` (git-ignored).
+
+```bash
+pnpm replay --cases-dir ~/.plania/replay/cases --trials 3 --dry-run       # print the commands, start nothing
+pnpm replay --cases-dir ~/.plania/replay/cases --case <id> --trials 1     # one case end to end
+pnpm replay --cases-dir ~/.plania/replay/cases --kit-dir /path/to/kit      # another kit/ tree
+```
+
+**The compare** (`pnpm kit:compare`) runs the replay set once per commit, each against this repo's `kit/` as it was
+at that commit (written to a temp folder with `git archive`), three trials per case by default:
+
+```bash
+pnpm kit:compare <commit a> <commit b> --cases-dir ~/.plania/replay/cases
+pnpm kit:compare <commit a> <commit b> --cases-dir ~/.plania/replay/cases --case <id> --trials 3 --model sonnet
+pnpm kit:compare --from replay/results/<a>.json replay/results/<b>.json   # two results already on disk
+```
+
+The report puts both side by side: pass rate, pass^k (cases that passed every trial), turns, every token kind
+(input, output, cache read, cache write and their total), list-price cost and minutes, each as a mean per trial ±
+its standard deviation. The verdict:
+
+| Case | Verdict |
+|---|---|
+| The pass-rate gap is larger than the noise floor, 1/√(cases × trials) (about 12 points for 25 × 3) | The higher pass rate wins |
+| Same score (gap inside the floor), and one side used fewer tokens by more than twice the standard error | That side wins: the same score with fewer tokens |
+| Anything else | No difference seen |
+
+The report is markdown, written next to the results (or `--out`). Attach it to the ticket as a Plania doc
+(`attach_doc`): the numbers live in the plan, not on one machine. Every trial is a real `claude -p` run: 25 cases ×
+3 trials × 2 commits is 150 runs, a large share of a plan's week, so start with a few cases and say what you ran.
+`test/i96-kit-compare.test.ts` checks the verdict on made-up results, among them a shorter prompt with the same pass
+rate winning on tokens.
 
 ## Pensarlo mejor (PLA-I86-5)
 
@@ -258,31 +304,83 @@ before each. The result reaches the owner as one human-only question of at most 
 
 ## Cuándo me pregunta (PLA-I86-10)
 
-`settings.asking` is the owner's level per kind of work, and «Solo si falla» lands a delivery from the heartbeat tick
-(`sweepLevels`, right after the automatic accept). Everything is in [asking.md](asking.md).
+`settings.asking` is the owner's level per kind of work, «Siempre» or «Al final». Everything is in
+[asking.md](asking.md).
 
-- Tests inject git, the random source of the sample and the change's versions with `setAskingDeps`. The clips are
-  Plania's own (`scenario_clips`, PLA-I84-4); `setClipsSource` can stand in for them (null puts the real read back).
-- No MCP tool or agent route lands a change: `test/asking-no-agent-lands.test.ts` walks every one, and is slow.
+- Tests inject git with `setAskingDeps`.
 
-## El turno de noche (PLA-I86-4)
+## Mantenimiento (PLA-I86-8)
 
-`settings.night` gives a project a weekly share of the plan for night missions; `nightTick` runs from the heartbeat
-right after the switches. Everything is in [night-shift.md](night-shift.md).
+The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), and the
+prompt trial is `scripts/kit-trial.ts` (`pnpm kit-trial`, started by a person, with an injectable engine and git).
+Everything is in [maintenance.md](maintenance.md).
 
-- Tests inject Plania's check pass and the change's versions with `setMissionDeps`, and `pmset`, `sysctl` and
-  `caffeinate` with `setPowerDeps({exec, spawn, pid})`; no test runs them for real. `passesSettled()` waits for a
-  background check pass.
-- `nightTick` is serialized in one process; the scheduler starts one mission at a time company-wide.
+- `test/maintenance.test.ts` covers the tender and a tidy-up held like any change; `test/kit-trial.test.ts` covers the
+  replay set's prompt cases and the trial's verdict with fake engines only, with `PLANIA_MACHINE_CHECK=0`. A test never
+  starts a real `claude`.
 
-## Mantenimiento y usuarios simulados (PLA-I86-8)
+## Runner workers on other machines (PLA-I60-8)
 
-The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), simulated
-users are `src/world/simulated.ts` and `src/runner/night/people.ts`, and the prompt trial is `scripts/kit-trial.ts`
-(`pnpm kit-trial`, started by a person, with an injectable engine and git). Everything is in
-[maintenance.md](maintenance.md).
+The runner can start runs on a second machine. The worker there has no database connection: admission stays the
+server's one transaction (src/runner/runner.ts `admit` with `opts.remote`), so run locks, caps and the one-active-run
+index hold exactly as they do on one machine. Code: `src/runner/remote.ts` (server), `src/runner/remote-worker.ts`
+(worker), `src/runner/remote-hosting.ts` (which runs may go there), `src/api/runner-remote.ts` (the routes).
 
-- `test/maintenance.test.ts` covers the tender, a tidy-up held like any change, when a walk may start (the machine's
-  reading is injected: `peopleTick(db, now, {copyUrl, machine})`, `runnerDeps.machine` for admission) and the number on
-  the tile; `test/kit-trial.test.ts` covers the replay set's prompt cases and the trial's verdict with fake engines only,
-  with `PLANIA_MACHINE_CHECK=0`. A test never starts a real `claude`.
+1. Apply migration 0096 (runner_workers gets `remote`, `projects`, `token_hash`, `root`, `serving`) **before** the code
+   that reads it: every admission reads those columns, also with no remote worker, and fails without them.
+2. On the server, set `PLANIA_REMOTE_MCP_URL` to the LAN MCP address the other machine reaches (e.g. the LAN HTTPS
+   endpoint, `https://<host>:8443/mcp`). Without it the admit route answers 503 `REMOTE_MCP_URL_MISSING`; plain http
+   (except to localhost) answers 503 `REMOTE_MCP_URL_NOT_HTTPS`, because each launch carries the run's own token. The
+   worker refuses a `PLANIA_SERVER_URL` that is not https for the same reason.
+3. Issue the worker's token (shown once; the server keeps its sha256):
+   `pnpm worker:token mini:main --machine mini.local --project tienda [--project …] [--capacity 2]`.
+   `pnpm worker:token mini:main --revoke` takes it back.
+4. On the other machine, with this repo checked out and the hosted projects cloned:
+   `PLANIA_SERVER_URL=https://<host>:8443 PLANIA_WORKER_ID=mini:main PLANIA_WORKER_TOKEN=plw_… PLANIA_WORKER_REPOS=tienda=/path/to/tienda pnpm worker`.
+   Optional: `PLANIA_WORKER_MAX_RUNS` (default 2), `PLANIA_WORKTREES_ROOT` (default `~/plania-worktrees`), `CLAUDE_CODE_BIN`.
+
+The routes, each behind the worker's own token (`Authorization: Bearer plw_…`; no other token opens them):
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /api/runner/admit` | `worker, capacity, projects, free_mb, free_disk_gb, root, home` | `launches` (copy to make, run files, command, args, the run's own token) and `ended` |
+| `POST /api/runner/heartbeat` | `worker, live: [{run_id, pid, log_path}]` | `stop` (asked from the screen), `gone` (reaped here) |
+| `POST /api/runner/finish` | `worker, run_id, exit, log` or `worker, run_id, failed` | `finished`; a second call writes nothing |
+
+While the worker is fresh (seen in the last 2 minutes) the runs of its projects that can run there are its own, and this
+server's admission leaves them queued. Runs that need this machine stay here: QA, sketches, skill trials, sealed
+runs, delivery questions and logo marks. A remote run carries Plania's MCP only (no seat connections,
+whose keys stay here), and a build there uses that machine's own env files and database (no Taller copy database, no
+test variables, no heavy-work queue). A worker that stops calling loses its runs as `worker lost` after its leases run
+out, and its projects come back to this server.
+
+What the worker serves, and its limits:
+
+- It serves the projects it names in each admit (`PLANIA_WORKER_REPOS`) that its token allows (`serving`). A project the
+  token allows but the worker has no copy of stays this server's. The capacity is the one set with the token; the worker
+  can ask for fewer runs, never more.
+- Memory is read the way the server reads its own (`availableMemoryMb`). Leases are renewed on a 30-second timer, also
+  for an admitted run whose copy is still being made, and after `stop()` until every live run has finished. A finish the
+  server did not take (network error, 5xx) is sent again with backoff.
+- Run files travel inside the launch: text with two marks the worker fills (`{{PLANIA_RUN_TMP}}`, its temp folder, and
+  `{{PLANIA_ROOT}}`, its own Plania checkout, where the hook scripts live), anything else as base64. Files over 2 MB
+  are left out. Images attached to a ticket are not sent: a remote run reads them only if the same path exists there.
+- Hook scripts run with that machine's `node` and `gitleaks`: install them there as on the server.
+- Only an admit marks the worker as seen. A worker whose admits fail, or that was stopped and is only finishing its
+  last runs, goes stale after 2 minutes and its projects' runs come back to this server.
+- The company and project switches and deleting a project reach remote runs through `stop_requested`; the worker's
+  next heartbeat stops them, and a stop asked while a run's copy is made means it never starts. Deleting a project
+  waits for their end.
+- A worker restart does not reattach runs it had started: their processes keep going but nobody heartbeats them, and
+  they end as worker lost on the server, which also revokes their MCP token. A revoked worker token (401 on the
+  heartbeat) stops every run the worker has.
+- The worker's log path is never stored here: at finish the server keeps its own copy of the stream in its run log
+  folder, which the screen reads (the Preguntar trail).
+- A session is resumed only on the machine that has it: a remote run's session is recorded as `<worker>:<folder>`.
+- What a remote run does not get, by design: a Taller build uses that machine's own env files and database (no
+  `_taller` copy database, no test variables, no heavy-work queue), so point that machine's env files at a
+  development database. The finish checks that read the run's git copy (a kit pack left in the diff, a product
+  owner's uncommitted code handed to Taller) do not run, because the copy is not on this machine.
+
+Tests: `test/i60-remote.test.ts`; the load test (`PLANIA_LOAD=1 … test/runner-load.test.ts`) runs one remote-mode
+worker next to four local admitters.

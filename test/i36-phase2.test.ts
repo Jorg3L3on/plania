@@ -92,7 +92,9 @@ test("I36-5 #2, #3: forty initiatives and no dates never read as week 40: the ac
 
 test("I36-5 #1: a dated plan behind: today's mark ahead of the fill, weeks behind, and the forecast in Rumbo", async () => {
   // PLA-99: both ends on the UTC calendar day the plan reads (day() is UTC), so the test does not depend on the hour.
-  await raw.query(`update tasks set created_at = now() - interval '28 days' where key = 'MIC-I40'`);
+  // PLA-I87-8/9: and the 28 days are counted in UTC: in the session's time zone a daylight-saving change inside the window
+  // moved the start an hour, which near UTC midnight is the day before or after.
+  await raw.query(`update tasks set created_at = ((now() at time zone 'utc') - interval '28 days') at time zone 'utc' where key = 'MIC-I40'`);
   await raw.query(`insert into goals (project_id, title, target_on) select id, 'Pagos en línea', (now() at time zone 'utc')::date + 28 from projects where slug = 'micasa'`);
   const m = await card("micasa");
   assert.equal(m.plan.weeks, 8);
@@ -106,6 +108,13 @@ test("I36-5 #1: a dated plan behind: today's mark ahead of the fill, weeks behin
   assert.equal(late.plan.pace, "bad");
   assert.equal(late.rumbo.forecast_on, forecastOf(late.rumbo.target_on, 4));
   assert.equal(late.light, "paused", "new projects start paused; the light is not the point here");
+});
+
+test("PLA-I87-8/9: today's mark is the same at any hour of the UTC day (pure)", () => {
+  for (const at of ["00:00:30", "06:00:00", "12:00:00", "20:25:00", "23:30:00", "23:59:59"]) {
+    const c = calendarOf({ startOn: "2026-11-01", dueOn: "2026-12-27", today: new Date(`2026-11-29T${at}Z`), done: 2, total: 4 });
+    assert.deepEqual([c.today_pct, c.done_pct, c.weeks_behind], [50, 50, 0], at);
+  }
 });
 
 test("I36-5 #4: the forecast is delivery plus the weeks behind (pure)", () => {

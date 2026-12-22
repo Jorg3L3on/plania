@@ -50,9 +50,10 @@ export const CONSULTA_WORDS = defineWords({
 });
 import { ownerLanguage } from "../runner/owner-language.js";
 import path from "node:path";
-import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agentRuns, agents, consultas, projects, type Agent, type Consulta, type ConsultaAnswer } from "../db/schema.js";
+import { agentRuns, agents, consultas, events, projects, type Agent, type Consulta, type ConsultaAnswer } from "../db/schema.js";
+import type { Q } from "../mcp/tx.js";
 import { ToolError } from "../mcp/errors.js";
 import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { enqueueWake } from "../runner/events.js";
@@ -71,8 +72,9 @@ const RETRY_HOURS = 6;
 
 export type ConsultaWake = "queued" | "busy" | "off";
 
-async function queue(db: Db, c: Pick<Consulta, "id">, po: Agent, project: { id: string; slug: string }): Promise<ConsultaWake> {
-  const w = await enqueueWake(db, { agent: po, project, taskKey: null, reason: consultaReason(c.id), trigger: "consulta", consultaId: c.id });
+async function queue(db: Q, c: Pick<Consulta, "id">, po: Agent, project: { id: string; slug: string }, ideaKey: string | null = null): Promise<ConsultaWake> {
+  const reason = ideaKey ? ideaConsultaReason(c.id, ideaKey) : consultaReason(c.id);
+  const w = await enqueueWake(db, { agent: po, project, taskKey: null, reason, trigger: "consulta", consultaId: c.id });
   if (w.kind === "queued") {
     await db.update(consultas).set({ runId: w.runId }).where(eq(consultas.id, c.id));
     return "queued";
@@ -98,9 +100,70 @@ export async function retryConsultas(db: Db, now = new Date()): Promise<number> 
   for (const { c, p } of rows) {
     if (!c.agentId) continue;
     const [po] = await db.select().from(agents).where(eq(agents.id, c.agentId)).limit(1);
-    if (po && (await queue(db, c, po, p)) === "queued") queued++;
+    // PLA-I102-4: a question about an idea is queued again with its idea's marker (Research's prompt reads it).
+    if (po && (await queue(db, c, po, p, await ideaKeyOfConsulta(db, c.id))) === "queued") queued++;
   }
   return queued;
+}
+
+// ---- PLA-I102-4 (Sigue investigando): a question about one idea, for the project's Research seat
+// The owner asks from the idea's desk (src/api/idea-investigar.ts). The question is a consulta like Preguntar's, kept
+// for the Research seat; the event IDEA_CONSULTA ties it to the idea (no column: the consultas table is unchanged), and
+// the run's reason carries «[idea <KEY>]» so the runner gives it Research's question prompt (ideaConsultaPrompt) and
+// admission holds it while the seat or a stage run on that idea is busy (src/runner/runner.ts admit). It is read-only
+// like any consulta (CONSULTA_DENY_RULES), never moves the idea's stage, and answers through answer_consulta.
+export const IDEA_CONSULTA = "idea.consulta";
+const IDEA_MARK_RE = /\[idea ([A-Za-z0-9][A-Za-z0-9_-]{0,63})\]/;
+export const ideaKeyOfReason = (reason: string | null | undefined): string | null => IDEA_MARK_RE.exec(reason ?? "")?.[1] ?? null;
+export const ideaConsultaReason = (id: string, key: string): string => `${consultaReason(id)} [idea ${key}]`;
+
+/** The idea a consulta asks about (null: a Preguntar question about the project). */
+export async function ideaKeyOfConsulta(db: Q, id: string): Promise<string | null> {
+  const [row] = await db
+    .select({ key: events.taskKey })
+    .from(events)
+    .where(and(eq(events.type, IDEA_CONSULTA), sql`${events.payload}->>'consulta_id' = ${id}`))
+    .limit(1);
+  return row?.key ?? null;
+}
+
+/** Keeps the question for the Research seat, ties it to the idea (one event) and queues the seat's read-only run.
+ *  Runs inside the caller's writeTx. */
+export async function askIdeaConsulta(
+  tx: Q,
+  emit: (type: string, task: { id: string; key: string } | null, payload?: Record<string, unknown>) => Promise<void>,
+  project: { id: string; slug: string },
+  seat: Agent,
+  idea: { id: string; key: string },
+  text: string,
+): Promise<{ id: string; wake: ConsultaWake }> {
+  const q = text.trim();
+  const [row] = await tx.insert(consultas).values({ projectId: project.id, agentId: seat.id, text: q }).returning({ id: consultas.id });
+  await emit(IDEA_CONSULTA, idea, { consulta_id: row!.id, question: q.slice(0, 500), seat: seat.slug });
+  return { id: row!.id, wake: await queue(tx, row!, seat, project, idea.key) };
+}
+
+// Research's prompt for one question about an idea. The role prompt still goes first.
+export function ideaConsultaPrompt(input: {
+  agent: string;
+  project: { slug: string; title: string };
+  idea: { key: string; title: string };
+  consulta: Pick<Consulta, "id" | "text">;
+  cwd: string;
+  sessionId: string;
+}): string {
+  return [
+    `You are ${input.agent}, Research on project ${input.project.slug} (${input.project.title}), woken by the Plania runner to answer one question from ${ownerName("en")} about the idea ${input.idea.key} («${input.idea.title}»). Nothing else.`,
+    `Their question (consulta ${input.consulta.id}):`,
+    `«${input.consulta.text}»`,
+    `First read the idea: get_task {project: "${input.project.slug}", key: "${input.idea.key}"} and its docs (get_doc: Idea, Research, Design when they exist), including the assumptions its stages delivered.`,
+    `Then find the answer: the web, and the project's code in ${input.cwd} when the question is about the app. This run is read-only: you may read files and search, and use read-only git. You may not edit, commit, push, install or run the app.`,
+    "Change nothing in Plania: do not call start, set_task, attach_doc, deliver_stage, ask, add_decision, comment or thread_post, and do not move the idea's stage. The idea keeps going as it was.",
+    "Answer in the language of their question, in plain words for someone who is not a programmer: short is the answer in two sentences at most; why holds up to four reasons, one or two sentences each, with no file paths or code.",
+    "If your answer contradicts one of the idea's assumptions (what its stages took for granted), say so plainly in short or the first reason: which assumption, and what you found instead.",
+    "Every place you relied on goes in links, one line each saying what it is, with its url when it is a web page (http or https). Say in sure whether you saw it (seen) or are inferring (guess).",
+    `Finish with exactly one call: answer_consulta {project: "${input.project.slug}", id: "${input.consulta.id}", short, why, links [{line, url}], sure} with ${runActor(input.sessionId)}. Then stop.`,
+  ].join("\n");
 }
 
 // What the run is told. The role prompt still goes first; this replaces the ticket prompt.
@@ -164,6 +227,20 @@ export type AnswerInput = {
   commit?: string | null;
   sure?: "seen" | "guess";
   fix?: string | null;
+  // PLA-I102-4: where a Research answer comes from, one line each, with its web address when it has one.
+  links?: { line: string; url?: string | null }[];
+};
+
+// PLA-I102-4: a link's address is kept only when it is a plain http(s) URL; anything else keeps its line alone.
+export const cleanUrl = (u: unknown): string | null => {
+  const s = String(u ?? "").trim();
+  if (!s || s.length > 500 || !/^https?:\/\//i.test(s)) return null;
+  try {
+    const url = new URL(s);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
 };
 
 // Who may answer: the PO the question woke, named by its slug or roster name, or the run it was queued for (the
@@ -182,7 +259,9 @@ export async function answerConsulta(db: Db, input: AnswerInput, who: { agent: s
   if (!short) throw new ToolError("INVALID_FILTER", { field: "short", hint: "the answer is empty" });
   // PLA-I82-9: a data question answered without a number ends with a plain next step and a request to calculate it.
   const words = say(CONSULTA_WORDS, installLanguage());
-  const counted = isDataQuestion(c.text) && !/\d/.test(short);
+  // PLA-I102-4: a question about an idea is Research's; the Preguntar data-question next step is not offered there.
+  const aboutIdea = (await ideaKeyOfConsulta(db, c.id)) !== null;
+  const counted = !aboutIdea && isDataQuestion(c.text) && !/\d/.test(short);
   if (counted) short = `${short.replace(/[.\s]*$/, ".")} ${words.calculate}`;
   let fix = ownerText(clean(input.fix, 1200)) || null;
   if (counted && !fix) fix = words.calculateRequest(c.text.trim().slice(0, 600));
@@ -200,6 +279,11 @@ export async function answerConsulta(db: Db, input: AnswerInput, who: { agent: s
     fix,
     by: po.slug,
   };
+  const links = (input.links ?? [])
+    .map((l) => ({ line: clean(l?.line, 300), url: cleanUrl(l?.url) }))
+    .filter((l) => l.line)
+    .slice(0, 8);
+  if (links.length) answer.links = links;
   const at = new Date();
   await db.update(consultas).set({ answer, answeredAt: at }).where(eq(consultas.id, c.id));
   return { id: c.id, answered_at: at.toISOString() };
@@ -260,8 +344,27 @@ function readTrail(logPath: string | null, cwd: string | null): string[] {
   }
 }
 
+// PLA-I102-4: Preguntar's list leaves out the questions about one idea (they live on that idea's desk).
+const notAboutAnIdea = sql`not exists (select 1 from ${events} e where e.type = ${IDEA_CONSULTA} and e.payload->>'consulta_id' = ${consultas.id}::text)`;
+
 export async function listConsultas(db: Db, projectId: string, limit = 20): Promise<ConsultaView[]> {
-  const rows = await db.select().from(consultas).where(eq(consultas.projectId, projectId)).orderBy(desc(consultas.askedAt)).limit(limit);
+  const rows = await db.select().from(consultas).where(and(eq(consultas.projectId, projectId), notAboutAnIdea)).orderBy(desc(consultas.askedAt)).limit(limit);
+  return viewsOf(db, rows);
+}
+
+/** PLA-I102-4: the questions about one idea, newest first. */
+export async function listIdeaConsultas(db: Db, projectId: string, ideaKey: string, limit = 30): Promise<ConsultaView[]> {
+  const ids = await db
+    .select({ id: sql<string>`${events.payload}->>'consulta_id'` })
+    .from(events)
+    .where(and(eq(events.projectId, projectId), eq(events.type, IDEA_CONSULTA), eq(events.taskKey, ideaKey)));
+  const wanted = ids.map((r) => r.id).filter((x): x is string => !!x && /^[0-9a-f-]{36}$/.test(x));
+  if (!wanted.length) return [];
+  const rows = await db.select().from(consultas).where(and(eq(consultas.projectId, projectId), inArray(consultas.id, wanted))).orderBy(desc(consultas.askedAt)).limit(limit);
+  return viewsOf(db, rows);
+}
+
+async function viewsOf(db: Db, rows: Consulta[]): Promise<ConsultaView[]> {
   const runIds = rows.map((r) => r.runId).filter((x): x is string => !!x);
   const runs = runIds.length
     ? await db

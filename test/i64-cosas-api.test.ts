@@ -130,3 +130,23 @@ test("I64-6 #3 Hecho: the last 14 days by day, closed initiatives with their ide
   const res = await app.request("/api/company/projects/tienda/hecho?hasta=2026-11-01", { headers: { Cookie: `${SESSION_COOKIE}=${createSession()}` } });
   assert.equal(((await res.json()) as any).to, "2026-11-01");
 });
+
+test("PLA-I88-7: a request whose run is starting is not «nobody took it»", async () => {
+  const { staleRequestsOf } = await import("../src/api/company-org.js");
+  await raw.query(`insert into tasks (project_id, key, title, kind, status, origin, status_changed_at) values ($1, 'TLU-77', 'Cambiar el logo', 'ticket', 'Ready', 'owner', now() - interval '2 hours')`, [pid]);
+  const agent = (await raw.query(`insert into agents (slug, name, role, kind, adapter, project_id, role_template) values ('taller-tlu', 'Taller', 'taller', 'coder', 'claude_code', $1, 'taller') returning id`, [pid])).rows[0].id as string;
+  const { makeDb } = await import("../src/db/client.js");
+  const { db, close } = makeDb();
+  try {
+    const p = { id: pid } as never;
+    assert.deepEqual((await staleRequestsOf(db, p, new Date())).map((s) => s.key), ["TLU-77"], "no run on it: nobody took it");
+    for (const status of ["queued", "starting", "running"]) {
+      await raw.query(`delete from agent_runs`);
+      await raw.query(`insert into agent_runs (agent_id, project_id, task_key, work_key, role, status, trigger) values ($1, $2, 'TLU-77', 'task:TLU-77', 'taller', $3, 'event')`, [agent, pid, status]);
+      assert.deepEqual(await staleRequestsOf(db, p, new Date()), [], `a ${status} run is taking it`);
+    }
+  } finally {
+    await raw.query(`delete from agent_runs`);
+    await close();
+  }
+});

@@ -1,5 +1,5 @@
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { runInGroup, type GroupRun } from "./gh-process.js";
 import { oneLine, readTokenFile } from "./gh-token.js";
@@ -10,7 +10,7 @@ import { DRIFT_STATUSES } from "../mcp/audit.js";
 import { touchBranch } from "../mcp/branches.js";
 import { addResult } from "../mcp/evidence.js";
 import { findProject, findTask, prRowOf } from "../mcp/queries.js";
-import { compareChanges, compareKey, migrationFiles, releaseCompareOf, releasePlan, type ReleaseCompare } from "../mcp/release-plan.js";
+import { compareChanges, compareKey, migrationFiles, releaseBehind, releaseCompareOf, releasePlan, type ReleaseCompare } from "../mcp/release-plan.js";
 import { recordRelease } from "../mcp/releases.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { setEnv } from "../mcp/env.js";
@@ -19,9 +19,11 @@ import { mayReleaseByBranch, probeLive, productionUrlOf, readDeployTruth, releas
 import { setTask, setTaskLinks } from "../mcp/writes.js";
 import type { Job } from "./index.js";
 import { refreshAfterMerge } from "../captures/prueba.js";
+import { mapAfterMerge } from "../screen/map/project.js";
 import { startBranchOf } from "../runner/start-branch.js";
 import { defineWords, say } from "../words.js";
-import { ST } from "../state/status.js";
+import { CLOSED as CLOSED_STATUSES, ST } from "../state/status.js";
+import { feedbackStepOf } from "../runner/one-branch.js";
 
 // The GitHub poller (R-21, R-12, R-09, R-17). Outbound only: the server is not reachable, so it
 // asks GitHub every minute, with ETags, for the repo named in projects.settings.github:
@@ -202,6 +204,16 @@ async function linkPr(db: Db, p: Project, pr: Pr, current: { taskId: string | nu
   const m = KEY_LINE.exec(pr.body ?? "");
   if (m) return findTask(db, p.id, m[1]!);
   return undefined;
+}
+
+// PLA-I99-12 (ADR 0022): the task a red check or a review on a pull request goes to. The pull request of an initiative
+// on one branch is linked to the initiative (or to whichever step the poller met first): its feedback is the newest
+// delivered step's, which fixes it with a commit on top (feedbackStepOf).
+async function feedbackTask(db: Db, task: Task, headSha: string | null): Promise<Task> {
+  const id = await feedbackStepOf(db, task, headSha);
+  if (id === task.id) return task;
+  const [t] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  return t ?? task;
 }
 
 async function trailerKey(deps: GithubDeps, token: string, repo: string, pr: Pr): Promise<string | undefined> {
@@ -418,7 +430,10 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
           });
           summary.pr_events = (summary.pr_events ?? 0) + 1;
           // PLA-261: a merge into the branch the start copy runs (made outside the screen) re-makes the copy.
-          if (prEvent === "pr.merged" && pr.base.ref === startBranchOf(p.settings)) void refreshAfterMerge(db, p.slug, pr.base.ref, mergeSha);
+          if (prEvent === "pr.merged" && pr.base.ref === startBranchOf(p.settings)) {
+            void refreshAfterMerge(db, p.slug, pr.base.ref, mergeSha);
+            void mapAfterMerge(db, p); // PLA-I110-2: the app map is read again at the new commit
+          }
         }
         await touchBranch(db, p.id, pr.head.ref, { headSha: pr.head.sha, headAt: new Date(pr.updated_at), prNumber: pr.number, ...(pr.merged_at ? { mergedAt: new Date(pr.merged_at) } : {}) });
         if (!task) continue;
@@ -448,8 +463,10 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
               .filter((r) => REVIEW_WAKES.includes(r.state) && r.submitted_at)
               .sort((a, b) => b.submitted_at!.localeCompare(a.submitted_at!))[0];
             if (latest) {
+              // PLA-I99-12 (ADR 0022): a review on an initiative's one pull request is the newest delivered step's.
+              const to = await feedbackTask(db, task, pr.head.sha);
               await writeTx(db, p, systemCtx(`gh:${cfg.repo}#${pr.number}:review:${latest.id}`, "jobs.github"), async (_tx, emit) => {
-                await emit("pr.reviewed", { id: task!.id, key: task!.key }, { pr: pr.html_url, review_id: latest.id, state: latest.state, submitted_at: latest.submitted_at });
+                await emit("pr.reviewed", { id: to.id, key: to.key }, { pr: pr.html_url, review_id: latest.id, state: latest.state, submitted_at: latest.submitted_at });
               });
               summary.reviews = (summary.reviews ?? 0) + 1;
             }
@@ -457,7 +474,8 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
         }
         // 2. Check runs on open linked PRs.
         if (state === "open") {
-          await pollCi(db, p, deps, token, { number: pr.number, url: pr.html_url, sha: pr.head.sha, ref: pr.head.ref }, task, !current, summary);
+          // PLA-I99-12 (ADR 0022): a red check on an initiative's one pull request sends back the newest delivered step.
+          await pollCi(db, p, deps, token, { number: pr.number, url: pr.html_url, sha: pr.head.sha, ref: pr.head.ref }, await feedbackTask(db, task, pr.head.sha), !current, summary);
           seen.add(pr.number);
         }
       }
@@ -472,8 +490,9 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
       .where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.repo, cfg.repo), eq(pullRequests.state, "open"), sql`${pullRequests.taskId} is not null`, sql`(${pullRequests.ciState} is null or ${pullRequests.ciState} in ('pending', 'failure'))`));
     for (const row of waiting) {
       if (seen.has(row.number) || !row.headSha || !row.headBranch) continue;
-      const [task] = await db.select().from(tasks).where(eq(tasks.id, row.taskId!)).limit(1);
-      if (!task) continue;
+      const [linked] = await db.select().from(tasks).where(eq(tasks.id, row.taskId!)).limit(1);
+      if (!linked) continue;
+      const task = await feedbackTask(db, linked, row.headSha);
       // PLA-187: a re-run that turns a red check green touches neither the PR nor its head, so a red PR is asked
       // again too, but only while its step waits on that bounce (two calls a tick per such PR, none otherwise).
       if (row.ciState === "failure" && !(task.status === ST.ready && (await bouncedByCi(db, task.id)))) continue;
@@ -494,12 +513,16 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
       delete cursor.branches_etag;
       const { heads: remote, complete } = await remoteBranches(deps, token, cfg.repo);
       if (remote.size > 0 || complete) {
+        // PLA-376: a record never seen on GitHub (no head, no PR) used to stay forever once its branch was gone.
+        // It is marked deleted too, unless live work may still push it: a release branch, the branch or
+        // workspace of an open ticket, or an open initiative's own branch (claims register theirs before the push).
+        const unseenInUse = complete && known.some((b) => !b.headSha && !b.prNumber && !b.deletedAt) ? await branchesInUse(db, p.id, wanted) : null;
         for (const b of known) {
           const sha = remote.get(b.name);
           if (sha && sha !== b.headSha) {
             await touchBranch(db, p.id, b.name, { headSha: sha, headAt: deps.now ?? new Date(), deletedAt: null });
             summary.branches!++;
-          } else if (!sha && complete && !b.deletedAt && (b.headSha || b.prNumber)) {
+          } else if (!sha && complete && !b.deletedAt && (b.headSha || b.prNumber || (unseenInUse && !unseenInUse.has(b.name)))) {
             await touchBranch(db, p.id, b.name, { deletedAt: deps.now ?? new Date() });
             await writeTx(db, p, systemCtx(`gh:${cfg.repo}:branch_deleted:${b.name}`, "jobs.github"), async (_tx, emit) => {
               await emit("branch.deleted", null, { branch: b.name });
@@ -517,6 +540,7 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
     // skips that PR (same updated_at, or a 304), so move those tickets from the stored rows. PLA-187: also a Ready or
     // Backlog ticket whose PR merged after its last move, and the In review phases of an initiative whose PR merged.
     summary.merged! += await mergeLateReviews(db, p, cfg.repo);
+    summary.merged! += await followOtherRepos(db, p, cfg.repo, deps);
     // PLA-03: a merged PR whose ticket has not reached In review (and that mergeLateReviews did not move, PLA-187) is
     // said once, never moved.
     summary.drift = await flagStatusDrift(db, p, cfg.repo);
@@ -713,11 +737,58 @@ export async function withdrawDeployCards(db: Db, p: Project): Promise<number> {
 // The poller may be up to a minute behind the owner's merge, and a wake in that minute started a run on shipped work.
 // A merged PR is stored and followed here (mergeLateReviews); true when the step is Merged after it.
 export async function followMergeNow(db: Db, p: Project, key: string, deps: GithubDeps): Promise<boolean> {
-  const repo = p.settings.github?.repo;
-  if (!repo) return false;
+  const read = await followMerge(db, p, key, deps);
+  // The watchdog used to log a failed GitHub read from the throw; the read now says it instead of throwing.
+  if (read.state === "unreadable" && read.number !== undefined) console.error(`[jobs] merge read ${p.slug} ${key}: ${read.why}`);
+  return read.state === "merged";
+}
+
+// PLA-380: the PR a pr_url names when it is not in the project's own repo; null when it is (or is no GitHub PR).
+// trusted: the same owner as the project's repo. A merged PR in a stranger's repo proves nothing about this step.
+export function otherRepoPr(own: string, url: string | null): { repo: string; number: number; trusted: boolean } | null {
+  const m = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/i.exec(url ?? "");
+  if (!m) return null;
+  const repo = `${m[1]}/${m[2]}`;
+  if (repo.toLowerCase() === own.toLowerCase()) return null;
+  return { repo, number: Number(m[3]), trusted: m[1]!.toLowerCase() === own.split("/")[0]!.toLowerCase() };
+}
+
+// PLA-380: the poll reads only the project's own repo, so an In review step whose PR is in another one waited for
+// good. One read per PR; a PR that cannot be read is logged and never stops the poll.
+async function followOtherRepos(db: Db, p: Project, own: string, deps: GithubDeps): Promise<number> {
+  const waiting = await db
+    .select({ key: tasks.key, prUrl: tasks.prUrl })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, p.id), eq(tasks.kind, "ticket"), eq(tasks.status, ST.inReview), sql`${tasks.prUrl} ilike 'https://github.com/%/pull/%'`))
+    .orderBy(tasks.key);
+  const asked = new Set<string>();
+  let merged = 0;
+  for (const { key, prUrl } of waiting) {
+    const other = otherRepoPr(own, prUrl);
+    if (!other?.trusted) continue;
+    const id = `${other.repo.toLowerCase()}#${other.number}`;
+    if (asked.has(id)) continue;
+    asked.add(id);
+    const read = await followMerge(db, p, key, deps);
+    if (read.state === "merged") merged++;
+    else if (read.state === "unreadable") console.error(`[jobs] merge read ${p.slug} ${key}: ${read.why}`);
+  }
+  return merged;
+}
+
+// PLA-I87-3: the same read, saying why the step did not move: no PR to read, GitHub could not be read (no repo, no
+// token, an error), or the PR is not merged. set_task uses it before an agent's Merged or Done on an In review step.
+export type MergeRead = { state: "merged" | "not_merged" | "no_pr" | "unreadable"; why?: string; number?: number; merge_sha?: string | null };
+export async function followMerge(db: Db, p: Project, key: string, deps: GithubDeps): Promise<MergeRead> {
+  const own = p.settings.github?.repo;
+  if (!own) return { state: "unreadable", why: "the project has no GitHub repo" };
   const t = await findTask(db, p.id, key);
-  if (!t || t.kind !== "ticket") return false;
-  const [row] = await db
+  if (!t || t.kind !== "ticket") return { state: "no_pr" };
+  // PLA-380: a pr_url in another repo is that repo's PR. Its number means nothing in the project's own repo.
+  const other = otherRepoPr(own, t.prUrl);
+  if (other && !other.trusted) return { state: "unreadable", why: `the PR is in ${other.repo}, which is not this project's owner's`, number: other.number };
+  const repo = other?.repo ?? own;
+  const [row] = other ? [] : await db
     .select({ number: pullRequests.number })
     .from(pullRequests)
     .where(
@@ -729,13 +800,19 @@ export async function followMergeNow(db: Db, p: Project, key: string, deps: Gith
     )
     .orderBy(desc(pullRequests.updatedAt))
     .limit(1);
-  const number = row?.number ?? Number(/\/pull\/(\d+)/.exec(t.prUrl ?? "")?.[1] ?? NaN);
-  if (!Number.isFinite(number)) return false;
+  const number = other?.number ?? row?.number ?? Number(/\/pull\/(\d+)/.exec(t.prUrl ?? "")?.[1] ?? NaN);
+  if (!Number.isFinite(number)) return { state: "no_pr" };
   const { token } = await githubToken(deps, p.settings.github!);
-  if (!token) return false;
-  const one = await gh(deps, token, `/repos/${repo}/pulls/${number}`);
-  const pr = one.status === 200 ? (one.data as Pr) : null;
-  if (!pr?.merged_at) return false;
+  if (!token) return { state: "unreadable", why: "no GitHub token", number };
+  let one: Awaited<ReturnType<typeof gh>>;
+  try {
+    one = await gh(deps, token, `/repos/${repo}/pulls/${number}`);
+  } catch (e) {
+    return { state: "unreadable", why: e instanceof Error ? e.message : String(e), number };
+  }
+  if (one.status !== 200) return { state: "unreadable", why: `GitHub answered ${one.status} for PR #${number}`, number };
+  const pr = one.data as Pr;
+  if (!pr?.merged_at) return { state: "not_merged", number };
   await db
     .insert(pullRequests)
     .values({ projectId: p.id, repo, number, url: pr.html_url, title: pr.title, taskId: t.id, state: "merged", headSha: pr.head.sha, headBranch: pr.head.ref, baseBranch: pr.base.ref, mergedAt: new Date(pr.merged_at), mergeSha: pr.merge_commit_sha })
@@ -745,7 +822,7 @@ export async function followMergeNow(db: Db, p: Project, key: string, deps: Gith
     });
   await mergeLateReviews(db, p, repo);
   const after = await findTask(db, p.id, key);
-  return after?.status === ST.merged;
+  return after?.status === ST.merged ? { state: "merged", number, merge_sha: pr.merge_commit_sha } : { state: "not_merged", why: `PR #${number} is merged but the step is ${after?.status ?? "gone"}`, number };
 }
 
 // PLA-03: one pr.status_drift event per (PR, ticket) when a merged PR's ticket (linked, or the same
@@ -908,7 +985,7 @@ export async function closeReleased(db: Db, p: Project): Promise<number> {
   let closed = 0;
   for (const t of released) {
     if (!AUTO_DONE_TYPES.includes(t.workType ?? "code")) continue;
-    const [open] = await db.select({ n: checks.n }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt))).limit(1);
+    const [open] = await db.select({ n: checks.n }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt))).limit(1);
     if (open) continue;
     const [asked] = await db.select({ id: questions.id }).from(questions).where(and(eq(questions.taskId, t.id), isNull(questions.answeredAt))).limit(1);
     if (asked) continue;
@@ -984,13 +1061,22 @@ export function resetRechecksForTests(): void {
   rechecks.clear();
 }
 
-export async function recheckGithubProject(db: Db, slug: string, deps: GithubDeps, nowMs = Date.now()): Promise<{ checked: boolean }> {
+export async function recheckGithubProject(db: Db, slug: string, deps: GithubDeps, nowMs = Date.now(), minGapMs = RECHECK_MS): Promise<{ checked: boolean }> {
   const p = await findProject(db, slug);
   if (!p.settings.github?.repo) return { checked: false };
   const last = rechecks.get(p.id);
-  if (last && nowMs - last.at < RECHECK_MS) {
+  if (last && nowMs - last.at < minGapMs) {
     await last.run;
     return { checked: false };
+  }
+  // A poll still running started before this ask: let it end, then read again (two polls of one project never overlap).
+  if (last) {
+    await last.run;
+    const now = rechecks.get(p.id);
+    if (now && now !== last) {
+      await now.run;
+      return { checked: false };
+    }
   }
   const run = pollGithubProject(db, p, deps).then(
     () => undefined,
@@ -1001,8 +1087,38 @@ export async function recheckGithubProject(db: Db, slug: string, deps: GithubDep
   return { checked: true };
 }
 
+// PLA-347: the sheet's recheck right after the owner's approval. The approval merges on GitHub, and the sheet's
+// first recheck (made when it opened, before the merge) had used the 15 s window: the one made after the merge waited
+// for that old poll and read nothing new, so the sheet settled on «nada por publicar» with five changes merged.
+// `after_approval` asks for a poll of its own (at most one per AFTER_APPROVAL_MS), and the answer says whether the
+// plan is still behind what was merged, so the sheet keeps asking instead of saying there is nothing.
+export const AFTER_APPROVAL_MS = 3_000;
+export async function recheckRelease(db: Db, slug: string, deps: GithubDeps, opts: { afterApproval?: boolean; nowMs?: number } = {}): Promise<{ checked: boolean; behind: boolean }> {
+  const { checked } = await recheckGithubProject(db, slug, deps, opts.nowMs ?? Date.now(), opts.afterApproval ? AFTER_APPROVAL_MS : RECHECK_MS);
+  const p = await findProject(db, slug);
+  return { checked, behind: releaseBehind(await releasePlan(db, p)) };
+}
+
 export const githubJob: Job = {
   name: "github",
   intervalMs: 60 * 1000,
   runOnce: (db, now) => pollGithub(db, { fetch: (url, init) => fetch(url, init), now }),
 };
+
+// PLA-376: branch names live work may still push: the release branches, every open task's branch and workspace
+// branch, and the branches open initiatives own.
+async function branchesInUse(db: Db, projectId: string, release: string[]): Promise<Set<string>> {
+  const open = await db
+    .select({ id: tasks.id, branch: tasks.branch, workspace: tasks.workspace })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, projectId), notInArray(tasks.status, [...CLOSED_STATUSES])));
+  const names = new Set<string>(release);
+  for (const t of open) {
+    if (t.branch) names.add(t.branch);
+    if (t.workspace?.branch) names.add(t.workspace.branch);
+  }
+  const openIds = new Set(open.map((t) => t.id));
+  const owned = await db.select({ name: branches.name, owner: branches.ownerTaskId }).from(branches).where(eq(branches.projectId, projectId));
+  for (const b of owned) if (b.owner && openIds.has(b.owner)) names.add(b.name);
+  return names;
+}

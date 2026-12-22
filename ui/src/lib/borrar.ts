@@ -17,7 +17,7 @@ export const BORRAR_WORDS = defineWords({
     also: "Las copias de trabajo de sus agentes en esta máquina. Lo que no se subió a GitHub se pierde.",
     staysLabel: "Se queda",
     stays: (title: string) => `El código de ${title} y su repositorio, tal cual. Nada se borra en GitHub.`,
-    // ADR 0022: the project's goals go with it, and the company goals they served change their progress.
+    // ADR 0025: the project's goals go with it, and the company goals they served change their progress.
     goalsLabel: "Sus metas",
     goals: (metas: string[]) => `Se borran ${metas.length === 1 ? "su meta" : `sus ${metas.length} metas`}: ${metas.map((m) => `«${m}»`).join(", ")}.`,
     companyLabel: "Cambia el avance de",
@@ -127,7 +127,7 @@ export const borrarDone = (title: string, language: Language = getLanguage()): s
 type MetaBorrada = { id: string; title: string; project: string | null; children?: readonly MetaBorrada[] };
 
 /**
- * ADR 0022: the rows the delete sheet adds for goals: the project's goals (each once) and the company goals they sit
+ * ADR 0025: the rows the delete sheet adds for goals: the project's goals (each once) and the company goals they sit
  * under, whose progress changes. None when the project has no goal.
  */
 export function borrarMetas(goals: readonly MetaBorrada[], slug: string, language: Language = getLanguage()): [string, string][] {

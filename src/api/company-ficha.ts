@@ -8,6 +8,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { tasks } from "../db/schema.js";
+import { fallosOf, type IdeaFallo } from "./idea-fallo.js";
 import { ToolError } from "../mcp/errors.js";
 import { screenTz } from "../runner/limits.js";
 import { ideaWaits } from "../mcp/ideas.js";
@@ -45,6 +46,8 @@ export type FichaIdea = {
   question: { id: string; text: string } | null;
   // PLA-62: when he last said «Constrúyelo» (the valve's clock), null when he never did.
   ordered_at: string | null;
+  // PLA-356: its newest run, when it failed (src/api/idea-fallo.ts).
+  fallo: IdeaFallo | null;
 };
 // PLA-I61-2: an idea whose design lives in Plania (Artist's frames), for the Diseño tab.
 export type FichaLienzo = { key: string; title: string; count: number; thumbs: string[]; unseen: number };
@@ -110,6 +113,7 @@ export async function fichaRead(db: Db, slug: string, opts: { all?: boolean } = 
   const facts = looseTasks.length ? await factsOf(db, id, looseTasks) : null;
   const tube = new Map<string, Awaited<ReturnType<typeof pedidoOf>>>();
   for (const t of looseTasks) tube.set(t.key, await pedidoOf(db, id, t, facts!));
+  const fallos = await fallosOf(db, id, looseTasks.map((t) => t.key));
   const orders = loose.length
     ? await rows(db, sql`select task_id, max(created_at) as at from events where task_id in (${sql.join(loose.map((x) => sql`${x}::uuid`), sql`, `)}) and type = ${CONSTRUIR} group by task_id`)
     : [];
@@ -139,6 +143,7 @@ export async function fichaRead(db: Db, slug: string, opts: { all?: boolean } = 
       guardada: tube.get(String(r.key))?.guardada ?? false,
       question: tube.get(String(r.key))?.question ?? null,
       ordered_at: orderedAt.get(String(r.id)) ?? null,
+      fallo: fallos.get(String(r.key)) ?? null,
     };
   });
 

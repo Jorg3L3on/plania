@@ -12,11 +12,11 @@ import { defineWords, ownersEn, say } from "../words.js";
 export const STAGE_WORDS = defineWords({
   es: {
     idea: () =>
-      `pedido ${ownerEs("de")} para darle forma: entrega la etapa con deliver_stage (stage idea: problem, who, why_now y tus dudas como decisions con la opción que recomiendas) y muévela a research`,
+      `pedido ${ownerEs("de")} para darle forma: entrega la etapa con deliver_stage (stage idea: problem, who, why_now, tus dudas como decisions con la opción que recomiendas, y touches y route: las paradas que necesita) y muévela a la siguiente parada de su ruta`,
   },
   en: {
     idea: () =>
-      `${ownersEn({ capital: true })} request to shape: deliver the stage with deliver_stage (stage idea: problem, who, why_now and your doubts as decisions with the option you recommend) and move it to research`,
+      `${ownersEn({ capital: true })} request to shape: deliver the stage with deliver_stage (stage idea: problem, who, why_now, your doubts as decisions with the option you recommend, and touches and route: the stops it needs) and move it to the next stop on its route`,
   },
 });
 
@@ -43,3 +43,17 @@ export const STAGE_REASON: Record<IdeaStage, string> = {
   ready: "",
 };
 
+
+// PLA-I111-2: the wake reason for a stage, told where the idea goes next when its route leaves the usual next stage out
+// (Research is told «move it to planning» on an idea whose route skips Design).
+const FULL_NEXT: Record<IdeaStage, IdeaStage | null> = { idea: "research", research: "design", design: "planning", planning: "ready", ready: null };
+export function stageReason(stage: IdeaStage, route: readonly string[] | null | undefined): string {
+  const base = STAGE_REASON[stage];
+  if (!base || !route?.length || stage === "idea") return base;
+  const order: IdeaStage[] = ["idea", "research", "design", "planning", "ready"];
+  const on = order.filter((s) => s === "idea" || s === "planning" || s === "ready" || route.includes(s));
+  const next = on[on.indexOf(stage) + 1] ?? null;
+  if (!next || next === FULL_NEXT[stage]) return base;
+  const left = order.filter((s) => !on.includes(s));
+  return `${base}. Its route leaves out ${left.join(" and ")}: move it to ${next} instead`;
+}

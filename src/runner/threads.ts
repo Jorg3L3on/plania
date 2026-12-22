@@ -25,6 +25,7 @@ import { writeTx, type Ctx, type Emit, type Q } from "../mcp/tx.js";
 import { roleOf } from "./limits.js";
 import { ST } from "../state/status.js";
 import { waitsOnSteps } from "../mcp/order-steps.js";
+import { oneBranchOf } from "./one-branch.js";
 
 export const MAX_BODY = 4000;
 export const MAX_LINKS = 10;
@@ -152,13 +153,16 @@ export async function projectOfMember(db: Q, agent: Agent): Promise<Project | nu
   return (await db.select().from(projects).where(inArray(projects.slug, names)).orderBy(asc(projects.slug)).limit(1))[0] ?? null;
 }
 
-// Asistente may use every thread; any other agent only its own project's thread.
-export async function assertThreadAccess(db: Q, agent: Agent | null, ref: ThreadRef): Promise<{ agent: Agent; role: string }> {
+// Asistente may use every thread; any other agent only its own project's thread, and (PLA-I97-4) a seat running a run
+// in a project that project's thread: every run prompt ends with a line there, and a seat shared across projects (no
+// home project) was refused.
+export async function assertThreadAccess(db: Q, agent: Agent | null, ref: ThreadRef, runProjectId: string | null = null): Promise<{ agent: Agent; role: string }> {
   const denied = () => new ToolError("THREAD_FORBIDDEN", { thread: ref.project?.slug ?? "company", agent: agent?.slug ?? null });
   if (!agent || agent.status === "retired") throw denied();
   const role = roleOf(agent);
   if (role === "asistente") return { agent, role };
   if (!role || ref.thread.kind !== "project" || !ref.project) throw denied();
+  if (runProjectId && runProjectId === ref.project.id) return { agent, role };
   const own = await projectOfMember(db, agent);
   if (!own || own.id !== ref.project.id) throw denied();
   return { agent, role };
@@ -177,6 +181,9 @@ export type MessageView = {
   actions: MessageAction[];
   action_state: ThreadMessage["actionState"];
   question_id: string | null;
+  // PLA-I99-11: on a delivery of a step of an initiative built on one branch, that initiative's title: its Aceptar
+  // merges nothing, so the line under the button says the step lands with it.
+  lands_with?: string;
 };
 
 export type ThreadView = { id: string; kind: "company" | "project"; project: string | null; messages: MessageView[] };
@@ -205,20 +212,42 @@ export async function actionsFor(db: Q, msg: ThreadMessage, projectId: string | 
   // the step's card (photos, tests, PR) is the delivery, and its Aceptar closes the request too (src/mcp/writes.ts).
   if (!pr && (await waitsOnSteps(db, t))) return [];
   const code = (t.workType ?? "code") === "code" || t.workType === "bug" || t.workType === "debt";
+  // PLA-I99-11: a step of an initiative built on one branch merges nothing when accepted (its PR is the initiative's),
+  // so its approve is aceptar, never «pasar a prueba».
+  if (pr && code && (await oneBranchOf(db, t.id))) return ["aceptar", "cambios"];
   return pr && code ? ["fusionar", "cambios"] : ["aceptar", "cambios"];
 }
 
 export async function messageView(db: Q, msg: ThreadMessage, projectId: string | null): Promise<MessageView> {
+  const actions = await actionsFor(db, msg, projectId);
+  const landsWith = actions.includes("aceptar") ? await landsWithOf(db, msg, projectId) : null;
   return {
     id: msg.id,
     at: msg.at.toISOString(),
     author: { agent: msg.authorAgent, role: msg.authorRole },
     body: msg.body,
     links: msg.links,
-    actions: await actionsFor(db, msg, projectId),
+    actions,
     action_state: msg.actionState ?? null,
     question_id: msg.questionId ?? null,
+    ...(landsWith ? { lands_with: landsWith } : {}),
   };
+}
+
+// PLA-I99-11: the initiative a delivered step lands with, when it is built on one branch; else null.
+async function landsWithOf(db: Q, msg: ThreadMessage, projectId: string | null): Promise<string | null> {
+  const link = msg.links.find((l) => l.kind === "ticket");
+  if (!link) return null;
+  const [t] = await db
+    .select({ id: tasks.id, parentId: tasks.parentId })
+    .from(tasks)
+    .where(projectId ? and(eq(tasks.projectId, projectId), eq(tasks.key, link.ref)) : eq(tasks.key, link.ref))
+    .limit(1);
+  if (!t?.parentId) return null;
+  const one = await oneBranchOf(db, t.id);
+  if (!one) return null;
+  const [ini] = await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, one.initiativeId)).limit(1);
+  return ini?.title ?? one.key;
 }
 
 const PAGE = 200;

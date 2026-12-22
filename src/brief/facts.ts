@@ -13,10 +13,10 @@ import {
   auditRuns,
   branches,
   briefChecks,
+  camino,
   envStates,
   events,
   morningBriefs,
-  nightMissions,
   pollState,
   projects,
   pullRequests,
@@ -32,8 +32,8 @@ import { prOf, type PrShape } from "../mcp/queries.js";
 import { releaseCompareOf, releasePlan } from "../mcp/release-plan.js";
 import type { Q } from "../mcp/tx.js";
 import { repoPathOf } from "../runner/worktree.js";
-import { powerSkip } from "../runner/night/index.js";
-import { nightOf, nightOn } from "../runner/night/settings.js";
+import { KEY_WARN_DAYS, keyWarnings } from "../camino/key-health.js";
+import type { CaminoConfig } from "../camino/types.js";
 import { loadBriefProjects, loadBriefSettings, resolveBriefSettings } from "./settings.js";
 import type { BriefSettings, Status } from "./types.js";
 
@@ -169,20 +169,10 @@ export type FactsProject = {
     stale: boolean;
   }[];
   merged_branches_not_deleted: string[];
-  // PLA-I86-4: the night shift (src/runner/night/). null when the project gave night work no share.
-  night: FactsNight | null;
+  // PLA-I92-11: saved host keys (Despliegue › Conexiones y llaves) that expire within KEY_WARN_DAYS days of the
+  // window's end, or already did (days <= 0). From the stored expiry only: the brief makes no call to the service.
+  keys_expiring?: { provider: string; days: number; expires_at: string }[];
   thread: FactsThread;
-};
-
-// PLA-I86-4: what the night did, for the brief's night line: the missions that moved in the window, whether the Mac
-// was off AC power when a mission could have started (so nothing started), and when it slept or Plania was stopped
-// in the middle of a mission.
-export type FactsNight = {
-  share_pct: number;
-  hours: string;
-  off_power: { first_at: string; power: string } | null;
-  missions: { key: string; title: string | null; state: string; end_reason: string | null; attempts: number; failing: string[] }[];
-  sleeps: { key: string; from: string; to: string; cause: "sleep" | "stopped" }[];
 };
 
 export type Facts = {
@@ -215,29 +205,6 @@ function prFact(slug: string, pr: typeof pullRequests.$inferSelect, ticket: stri
     age_days: openedAt && pr.state === "open" ? days(openedAt, now) : null,
     merged_at: iso(pr.mergedAt),
     updated_at: iso(pr.ghUpdatedAt),
-  };
-}
-
-async function nightFacts(db: Q, p: Project, w: FactsWindow): Promise<FactsNight | null> {
-  if (!nightOn(p.settings)) return null;
-  const n = nightOf(p.settings);
-  const rows = await db
-    .select({ m: nightMissions, title: tasks.title })
-    .from(nightMissions)
-    .leftJoin(tasks, eq(tasks.id, nightMissions.taskId))
-    .where(and(eq(nightMissions.projectId, p.id), gte(nightMissions.updatedAt, w.from), lte(nightMissions.createdAt, w.to)))
-    .orderBy(asc(nightMissions.createdAt));
-  const skip = await powerSkip(db);
-  const inWindow = (at: string) => new Date(at).getTime() >= w.from.getTime() && new Date(at).getTime() <= w.to.getTime();
-  return {
-    share_pct: n.share_pct,
-    hours: `${String(n.from_hour).padStart(2, "0")}:00-${String(n.to_hour).padStart(2, "0")}:00`,
-    off_power: skip && inWindow(skip.at) && skip.projects.includes(p.slug) ? { first_at: skip.first_at, power: skip.power } : null,
-    missions: rows.map(({ m, title }) => {
-      const last = m.attempts[m.attempts.length - 1];
-      return { key: m.taskKey, title: title ? clip(title, 200) : null, state: m.state, end_reason: m.endReason, attempts: m.attempts.length, failing: last?.failing ?? [] };
-    }),
-    sleeps: rows.flatMap(({ m }) => m.sleeps.filter((x) => inWindow(x.from)).map((x) => ({ key: m.taskKey, ...x }))),
   };
 }
 
@@ -477,6 +444,8 @@ async function projectFacts(db: Q, p: Project, s: BriefSettings, w: FactsWindow,
   }
 
   const [pt] = await db.select().from(threads).where(and(eq(threads.kind, "project"), eq(threads.projectId, p.id))).limit(1);
+  const [cam] = await db.select({ config: camino.config }).from(camino).where(eq(camino.projectId, p.id)).limit(1);
+  const keys_expiring = keyWarnings((cam?.config as CaminoConfig | undefined)?.connections, now, KEY_WARN_DAYS);
 
   return {
     slug: p.slug,
@@ -499,17 +468,19 @@ async function projectFacts(db: Q, p: Project, s: BriefSettings, w: FactsWindow,
     release,
     envs,
     merged_branches_not_deleted,
-    night: await nightFacts(db, p, w),
+    keys_expiring,
     thread: await threadFacts(db, pt?.id ?? null, pt?.readAt ?? null, w),
   };
 }
 
-async function previousBrief(db: Q, w: FactsWindow): Promise<Facts["previous_brief"]> {
+async function previousBrief(db: Q, w: FactsWindow, left: ReadonlySet<string>): Promise<Facts["previous_brief"]> {
   const [prev] = await db.select().from(morningBriefs).where(lt(morningBriefs.generatedAt, w.to)).orderBy(desc(morningBriefs.generatedAt)).limit(1);
   if (!prev) return null;
   const data = prev.data as { items?: unknown; ideas?: unknown };
-  const items = Array.isArray(data.items) ? (data.items as Record<string, unknown>[]) : [];
-  const ideas = Array.isArray(data.ideas) ? (data.ideas as Record<string, unknown>[]) : [];
+  // PLA-379: nothing of a project this brief leaves out (paused, or switched off).
+  const kept = (rows: unknown) => (Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []).filter((r) => !(typeof r.app === "string" && left.has(r.app)));
+  const items = kept(data.items);
+  const ideas = kept(data.ideas);
   const ids = items.map((i) => String(i.id ?? "")).filter(Boolean);
   const checked = new Set(ids.length ? (await db.select({ id: briefChecks.itemId }).from(briefChecks).where(inArray(briefChecks.itemId, ids))).map((r) => r.id) : []);
   return {
@@ -565,7 +536,9 @@ export async function buildFacts(db: Q, window: FactsWindow, opts: BuildFactsOpt
   const env = opts.env ?? process.env;
   const stored = opts.settings ?? (await loadBriefSettings(db));
   const s = resolveBriefSettings(stored, env);
-  const order = (await loadBriefProjects(db, stored)).filter((bp) => bp.include);
+  const every = await loadBriefProjects(db, stored);
+  const order = every.filter((bp) => bp.include);
+  const left = new Set(every.filter((bp) => !bp.include).map((bp) => bp.slug));
   const rows = order.length ? await db.select().from(projects).where(or(...order.map((bp) => eq(projects.slug, bp.slug)))) : [];
   const errors: FactsSourceError[] = [];
   const list: FactsProject[] = [];
@@ -584,7 +557,7 @@ export async function buildFacts(db: Q, window: FactsWindow, opts: BuildFactsOpt
     github_mode: s.github_mode,
     projects: list,
     company_thread: await threadFacts(db, ct?.id ?? null, ct?.readAt ?? null, window),
-    previous_brief: await previousBrief(db, window),
+    previous_brief: await previousBrief(db, window, left),
     source_errors: errors,
   };
   return redactFacts(facts, env);

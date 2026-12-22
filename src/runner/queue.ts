@@ -18,14 +18,8 @@ const REASON_MAX = 2000;
 
 // PLA-I67-6: trial:<id> is a skill trial (src/runner/trial.ts); it has no task key.
 // PLA-I86-3 (fork PLA-I3-13): sketch:<id> is a «Borrador» of a sketch round (src/sketches/); it has no task key either.
-// PLA-I86-8 (fork PLA-I3-19): simuser:<id> is a simulated user's walk of the test copy (src/runner/night/people.ts); no
-// task key either.
-export const workKeyOf = (taskKey: string | null | undefined, consultaId?: string | null, trialId?: string | null, sketchId?: string | null, simulatedUserId?: string | null): string =>
-  simulatedUserId ? `${SIMULATED_PREFIX}${simulatedUserId}` : sketchId ? `sketch:${sketchId}` : trialId ? `trial:${trialId}` : consultaId ? `consulta:${consultaId}` : taskKey ? `task:${taskKey}` : "general";
-
-export const SIMULATED_PREFIX = "simuser:";
-/** PLA-I86-8: the simulated user a run walks for, or null when it is not such a run. */
-export const simulatedUserOfRun = (run: Pick<AgentRun, "workKey">): string | null => (run.workKey.startsWith(SIMULATED_PREFIX) ? run.workKey.slice(SIMULATED_PREFIX.length) : null);
+export const workKeyOf = (taskKey: string | null | undefined, consultaId?: string | null, trialId?: string | null, sketchId?: string | null): string =>
+  sketchId ? `sketch:${sketchId}` : trialId ? `trial:${trialId}` : consultaId ? `consulta:${consultaId}` : taskKey ? `task:${taskKey}` : "general";
 
 export const sketchIdOfRun = (run: Pick<AgentRun, "workKey">): string | null => (run.workKey.startsWith("sketch:") ? run.workKey.slice("sketch:".length) : null);
 
@@ -40,8 +34,6 @@ export type RunInsert = {
   trialId?: string | null;
   // PLA-I86-3: a sketch's run: lane sketch, work key sketch:<id>.
   sketchId?: string | null;
-  // PLA-I86-8: a simulated user's walk: lane work, work key simuser:<id>.
-  simulatedUserId?: string | null;
   trigger: RunTrigger;
   reason?: string | null;
   // Display text for the queued row (the screen shows it); never read for meaning.
@@ -71,7 +63,7 @@ async function seatOf(tx: Q, input: RunInsert): Promise<{ agentId: string; role:
 // `seated` is the seat an earlier pass already chose (the retry below), so the crew lookup runs once.
 export async function insertRun(tx: Q, input: RunInsert, seated?: { agentId: string; role: string; fn: string | null }): Promise<RunInserted> {
   const lane: RunLane = input.sketchId ? "sketch" : input.consultaId ? "consulta" : "work";
-  const workKey = workKeyOf(input.taskKey, input.consultaId, input.trialId, input.sketchId, input.simulatedUserId);
+  const workKey = workKeyOf(input.taskKey, input.consultaId, input.trialId, input.sketchId);
   const reason = input.reason?.trim() ? input.reason.trim().slice(0, REASON_MAX) : null;
   const seat = seated ?? (await seatOf(tx, input));
   const [row] = await tx

@@ -1,6 +1,6 @@
 # 0019. The new screen is a switch over the same data, and «Parar todo» is one route
 
-Status: Accepted
+Status: Accepted; amended by PLA-I93 (2026-12-08): Producto, the map, was removed; the new screen keeps Te toca and Pedir.
 Recorded: 2026-12-04 (PLA-I86-11, from PLA-I86-6's plan and mockup pass 1)
 
 ## Context

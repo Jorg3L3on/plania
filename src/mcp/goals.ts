@@ -15,7 +15,7 @@ import { WRITE_LOCK, writeTx, type Ctx, type Q } from "./tx.js"; // the same adv
 // with tasks.goal_id; a ticket shows that chain through its parent. Progress is how many of the
 // linked initiatives' tickets are Done, rolled up from a project goal to its company goal.
 // Nothing here scores an OKR or enforces target_on.
-// ADR 0022: a project goal sits under one or more company goals (goal_parents) and counts in each; every goal has a
+// ADR 0025: a project goal sits under one or more company goals (goal_parents) and counts in each; every goal has a
 // level (urgent, important, normal) and the order of goal-order.ts. Only the owner sets the level: set_goal ignores it.
 
 
@@ -35,7 +35,7 @@ export type GoalView = {
   target_on: string | null;
   position: number;
   project: string | null;
-  // The first of parent_ids, for readers from before ADR 0022.
+  // The first of parent_ids, for readers from before ADR 0025.
   parent_id: string | null;
   parent_ids: string[];
   progress: GoalProgress;
@@ -113,7 +113,7 @@ export async function whyChainOf(db: Q, task: Task): Promise<WhyLink[] | null> {
   const link = (g: { title: string; why: string }, level: WhyLink["level"]): WhyLink => ({ level, key: null, title: g.title, why: g.why || null });
   if (goal.projectId) {
     chain.push(link(goal, "project_goal"));
-    // ADR 0022: every company goal it serves, in the company order.
+    // ADR 0025: every company goal it serves, in the company order.
     const parents = (ix.byId.get(goal.id)?.parents ?? []).map((p) => p.id).sort((a, b) => (ix.companyPlace.get(a) ?? 0) - (ix.companyPlace.get(b) ?? 0));
     for (const id of parents) {
       const parent = rows.find((g) => g.id === id);
@@ -237,7 +237,7 @@ async function resolveParents(db: Q, input: SetGoalInput, selfId?: string): Prom
   const raw = input.parent_ids ?? (input.parent_id === undefined ? undefined : input.parent_id === null ? [] : [input.parent_id]);
   if (raw === undefined) return { ids: undefined, field };
   const ids: string[] = [];
-  for (const id of [...new Set(raw)]) ids.push(await resolveParent(db, id, selfId, field));
+  for (const id of new Set(raw)) ids.push(await resolveParent(db, id, selfId, field));
   return { ids, field };
 }
 
@@ -273,16 +273,16 @@ async function nextChildPosition(db: Q, parentId: string): Promise<number> {
 }
 
 // The goal's company goals become ids: links kept keep their position, new ones go last under their parent, and
-// goals.parent_id follows the first (ADR 0022: kept for an older build until a later migration drops it).
-async function setParents(db: Q, goalId: string, ids: string[]): Promise<void> {
-  const current = await db.select().from(goalParents).where(eq(goalParents.goalId, goalId));
+// goals.parent_id follows the first (ADR 0025: kept for an older build until a later migration drops it).
+async function setParents(tx: Q, goalId: string, ids: string[]): Promise<void> {
+  const current = await tx.select().from(goalParents).where(eq(goalParents.goalId, goalId));
   const gone = current.filter((l) => !ids.includes(l.parentId)).map((l) => l.parentId);
-  if (gone.length) await db.delete(goalParents).where(and(eq(goalParents.goalId, goalId), inArray(goalParents.parentId, gone)));
+  if (gone.length) await tx.delete(goalParents).where(and(eq(goalParents.goalId, goalId), inArray(goalParents.parentId, gone)));
   for (const id of ids) {
     if (current.some((l) => l.parentId === id)) continue;
-    await db.insert(goalParents).values({ goalId, parentId: id, position: await nextChildPosition(db, id) });
+    await tx.insert(goalParents).values({ goalId, parentId: id, position: await nextChildPosition(tx, id) });
   }
-  await db.update(goals).set({ parentId: ids[0] ?? null }).where(eq(goals.id, goalId));
+  await tx.update(goals).set({ parentId: ids[0] ?? null }).where(eq(goals.id, goalId));
 }
 
 async function assertNoLinkedMove(db: Q, goalId: string): Promise<void> {
@@ -297,7 +297,7 @@ async function hasChildren(db: Q, goalId: string): Promise<boolean> {
   return !!legacy;
 }
 
-async function writeGoal(db: Q, input: SetGoalInput): Promise<string> {
+async function writeGoal(tx: Q, input: SetGoalInput): Promise<string> {
   const targetOn = checkTarget(input.target_on);
   const position = checkPosition(input.position);
   const priority = checkPriority(input.priority);
@@ -305,11 +305,11 @@ async function writeGoal(db: Q, input: SetGoalInput): Promise<string> {
     const title = input.title?.trim();
     if (!title) throw new ToolError("INVALID_GOAL", { field: "title" });
     const status = checkStatus(input.status ?? "active");
-    const project = await resolveProject(db, input.project ?? null);
-    const parents = await resolveParents(db, input);
+    const project = await resolveProject(tx, input.project ?? null);
+    const parents = await resolveParents(tx, input);
     const parentIds = parents.ids ?? [];
     if (!project && parentIds.length) throw new ToolError("INVALID_GOAL", { field: parents.field, hint: "a company goal has no parent" });
-    const [row] = await db
+    const [row] = await tx
       .insert(goals)
       .values({
         projectId: project?.id ?? null,
@@ -318,29 +318,29 @@ async function writeGoal(db: Q, input: SetGoalInput): Promise<string> {
         status,
         priority: priority ?? "normal",
         targetOn: targetOn ?? null,
-        position: position ?? (await nextPosition(db, project?.id ?? null)),
+        position: position ?? (await nextPosition(tx, project?.id ?? null)),
       })
       .returning({ id: goals.id });
-    await setParents(db, row!.id, parentIds);
+    await setParents(tx, row!.id, parentIds);
     return row!.id;
   }
 
-  const [existing] = await db.select().from(goals).where(eq(goals.id, input.id)).limit(1);
+  const [existing] = await tx.select().from(goals).where(eq(goals.id, input.id)).limit(1);
   if (!existing) throw new ToolError("GOAL_NOT_FOUND", { field: "id" });
   const title = input.title === undefined ? existing.title : input.title.trim();
   if (!title) throw new ToolError("INVALID_GOAL", { field: "title" });
   const status = input.status === undefined ? checkStatus(existing.status) : checkStatus(input.status);
-  const project = input.project === undefined ? null : await resolveProject(db, input.project);
+  const project = input.project === undefined ? null : await resolveProject(tx, input.project);
   const projectId = input.project === undefined ? existing.projectId : (project?.id ?? null);
-  const parents = await resolveParents(db, input, existing.id);
-  const currentIds = (await db.select({ id: goalParents.parentId }).from(goalParents).where(eq(goalParents.goalId, existing.id))).map((r) => r.id);
+  const parents = await resolveParents(tx, input, existing.id);
+  const currentIds = (await tx.select({ id: goalParents.parentId }).from(goalParents).where(eq(goalParents.goalId, existing.id))).map((r) => r.id);
   const parentIds = parents.ids ?? currentIds;
   if (!projectId && parentIds.length) throw new ToolError("INVALID_GOAL", { field: parents.field, hint: "a company goal has no parent" });
   if (projectId !== existing.projectId) {
-    if (await hasChildren(db, existing.id)) throw new ToolError("INVALID_GOAL", { field: "project", hint: "a goal with project goals under it stays a company goal" });
-    await assertNoLinkedMove(db, existing.id);
+    if (await hasChildren(tx, existing.id)) throw new ToolError("INVALID_GOAL", { field: "project", hint: "a goal with project goals under it stays a company goal" });
+    await assertNoLinkedMove(tx, existing.id);
   }
-  await db
+  await tx
     .update(goals)
     .set({
       title,
@@ -354,7 +354,7 @@ async function writeGoal(db: Q, input: SetGoalInput): Promise<string> {
       updatedAt: sql`now()`,
     })
     .where(eq(goals.id, existing.id));
-  if (parents.ids !== undefined) await setParents(db, existing.id, parents.ids);
+  if (parents.ids !== undefined) await setParents(tx, existing.id, parents.ids);
   return existing.id;
 }
 
@@ -395,7 +395,7 @@ export async function setGoal(db: Db, input: SetGoalInput, ctx: Ctx): Promise<Go
 export type MoveGoalInput = { id: string; parent_id: string | null; direction: "up" | "down" };
 
 /**
- * Subir / Bajar (ADR 0022): swaps a goal with its neighbour among its siblings, only one with the same effective
+ * Subir / Bajar (ADR 0025): swaps a goal with its neighbour among its siblings, only one with the same effective
  * level, the same source of that level (set or inherited) and the same open or closed state, so a move never
  * crosses what the order puts first. Siblings are the children of parent_id, else the company goals, else the
  * project's goals with no company goal. At either end it changes nothing.
@@ -508,7 +508,7 @@ export function registerGoalTools(server: McpServer, db: Db, hooks: Hooks): void
       },
       annotations: write,
     },
-    // ADR 0022: the level is the owner's; an agent's priority never reaches the write.
+    // ADR 0025: the level is the owner's; an agent's priority never reaches the write.
     hooks.writeHandler("set_goal", (input, ctx) => {
       const { priority: _owner, ...rest } = input as SetGoalInput;
       return setGoal(db, rest, ctx);

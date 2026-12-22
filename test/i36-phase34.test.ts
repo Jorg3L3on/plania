@@ -4,6 +4,9 @@
 // Throwaway DB for the payload and the routes, server-rendered UI with fake data. Fake names and numbers only.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
@@ -180,7 +183,7 @@ test("I36-7 #3: 1 + 2 shows and is accepted only when the proposal marks them co
 });
 
 test("I36-7 #5: the protocol is 2.21 and docs/bot-protocol.md describes propose", async () => {
-  assert.equal(PROTOCOL_VERSION, "2.31");
+  assert.equal(PROTOCOL_VERSION, "2.41");
   const { readFileSync } = await import("node:fs");
   const doc = readFileSync(new URL("../docs/bot-protocol.md", import.meta.url), "utf8");
   assert.ok(doc.includes("## Proposals (protocol 2.19)") && doc.includes('kind: "plan"') && doc.includes("combinable"));
@@ -246,6 +249,46 @@ test("I36-8: Cambiar algo closes the order and hands its words back to the box",
   assert.equal(res.status, 200);
   assert.equal(((await res.json()) as Json).state.result.text, "Agrega un mapa de la tienda");
   assert.equal((await raw.query(`select status from tasks where key = $1`, [order])).rows[0].status, "Won't do");
+});
+
+test("PLA-I87-21: with plan approval on, an order sent with «Hacerlo ya» skips it: no approval line, and its plan's steps start at once", async () => {
+  const { createPoTicket } = await import("../src/api/company-actions.js");
+  const [poRow] = (await raw.query(`select * from agents where slug = $1`, [po])).rows;
+  const agent = { ...poRow, slug: poRow.slug, id: poRow.id };
+  const made = await createPoTicket(db, { slug: "workia" }, agent as never, "Pon el total arriba", "Compañía", null, true);
+  const [o] = (await raw.query(`select scope from tasks where key = $1`, [made.key])).rows;
+  assert.ok(!o.scope.includes("aprueba planes"), o.scope);
+  assert.match(o.scope, /crea tickets Listos para Taller/);
+  const before = (await steps()).length;
+  const out = (await propose(db, plan(made.key, { title: "Total arriba" }), PO() as never)) as Json;
+  assert.equal(out.proposal.needs_approval, false);
+  assert.equal((await steps()).length, before + 2, "the steps were made at once");
+  assert.notEqual((await raw.query(`select status from tasks where key = $1`, [made.key])).rows[0].status, "Backlog", "the order is not parked");
+  // The same project, an order without «Hacerlo ya»: the plan still waits.
+  const plain = await createPoTicket(db, { slug: "workia" }, agent as never, "Pon el total abajo", "Compañía", null, false);
+  const [o2] = (await raw.query(`select scope from tasks where key = $1`, [plain.key])).rows;
+  assert.ok(o2.scope.includes("aprueba planes"));
+  const out2 = (await propose(db, plan(plain.key, { title: "Total abajo" }), PO() as never)) as Json;
+  assert.equal(out2.proposal.needs_approval, true);
+  // PLA-I87-22: the plan waiting for «Empezar» is a card in Te toca's «Antes de empezar», not a hidden count.
+  const { screenRead } = await import("../src/screen/read.js");
+  const pantalla = await load("lib/pantalla.ts");
+  const cardOf = async () => (await screenRead(db)).cards.find((c: Json) => c.kind === "plan" && c.key === plain.key) as Json;
+  const pc = await cardOf();
+  assert.ok(pc, "the plan has its card");
+  assert.equal(pantalla.placeOf(pc), "antes");
+  const v = pantalla.planCard(pc);
+  assert.deepEqual([v.start, v.no], ["Empezar", "Así no"]);
+  assert.equal(v.understood, "Lo entendí: un botón fijo abajo que abre WhatsApp con el número de la tienda");
+  assert.deepEqual(v.steps.map((x: Json) => x.doneWhen), ["Hecho cuando: el botón abre WhatsApp en el teléfono", "Hecho cuando: la tienda cambia el número sin código"]);
+  assert.equal(pantalla.peekOf(pc).tag, "plan de 2 pasos");
+  assert.equal(v.cost, "2 tickets · 2 días · ~600k tokens", "the cost keeps its separators");
+  const before2 = (await steps()).length;
+  assert.equal((await act(pc.id, { action: "empezar" })).status, 200);
+  assert.equal((await steps()).length, before2 + 2, "Empezar made the steps");
+  assert.equal(await cardOf(), undefined, "acted on: no card");
+  // Out of the way of the tests below, which read the first Ready step and the working request.
+  await raw.query(`update tasks set status = $3 where key = any($1) or key = any($2)`, [[...out.proposal.created, ...(await steps()).slice(before2).map((x) => x.key)], [made.key, plain.key], "Won't do"]);
 });
 
 test("I36-8 #3: with the switch off, the plan's tickets start at once and the plan is information", async () => {
@@ -466,7 +509,17 @@ test("I36-11 #3: deleting a project without a valid code is refused, and a code 
   assert.equal(del.status, 403);
   assert.equal((await raw.query(`select count(*)::int as n from projects where slug = 'filmia'`)).rows[0].n, 1);
   const code = await ownerCode();
-  const ok = await post("/api/company/projects/filmia", { code }, "DELETE");
+  // PLA-314: the delete removes the project's copies folder; here that is the test's scratch root, never the Mac's.
+  const { deleteProjectDeps } = await import("../src/runner/delete-project.js");
+  const scratch = mkdtempSync(path.join(tmpdir(), "i36-delete-"));
+  Object.assign(deleteProjectDeps, { worktreeRoot: scratch, stop: async () => 0, git: async () => ({ code: 0, stdout: "", stderr: "" }) });
+  let ok: Response;
+  try {
+    ok = await post("/api/company/projects/filmia", { code }, "DELETE");
+  } finally {
+    for (const k of Object.keys(deleteProjectDeps)) delete (deleteProjectDeps as Record<string, unknown>)[k];
+    rmSync(scratch, { recursive: true, force: true });
+  }
   assert.equal(ok.status, 200);
   assert.equal((await raw.query(`select count(*)::int as n from projects where slug = 'filmia'`)).rows[0].n, 0);
   await raw.query(`insert into projects (slug, title, key_prefix) values ('filmiados', 'Filmia dos', 'FMD')`);

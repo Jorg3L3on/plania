@@ -6,10 +6,9 @@ import { spawn, type SpawnDeps, type SpawnTask } from "../adapters/index.js";
 import { requeueHeld, sweepFailedRuns, sweepStoppedRuns } from "../runner/failed.js";
 import { sweepTouched } from "../runner/touched.js";
 import { sweepAutoAccept } from "../api/auto-accept.js";
-import { sweepLevels } from "../asking/land.js";
-import { nightTick } from "../runner/night/index.js"; // PLA-I86-4
 import { sweepModuleReviews, withdrawStaleModuleReviews } from "../api/module-review.js";
 import { sweepQuestionsOfClosedTasks } from "../mcp/questions.js";
+import { sweepIdeasOfDropped } from "../mcp/idea-cascade.js";
 import { sweepQa } from "../runner/qa.js";
 import { cleanupWorktrees, drainQueue, prewarmQueued, enforceLive, pruneRunLogs, runLogDir, slotReservation, wakeClaude, type RunnerDeps } from "../runner/runner.js";
 import { writeLockStats } from "../mcp/tx.js";
@@ -18,9 +17,7 @@ import { ST } from "../state/status.js";
 import { workable } from "../state/workable.js";
 import { iso } from "../mcp/tx.js";
 import type { Job } from "./index.js";
-import { sweepProbador } from "../captures/probador.js";
 import { isTenderSeat, wakeTender } from "../runner/tender/index.js"; // PLA-I86-8
-import { peopleTick } from "../runner/night/people.js"; // PLA-I86-8
 
 // PLA-I26: on each agent's cadence, pick Ready work and wake them through their adapter.
 // Stuck agents stay on sweepStuck (src/jobs/stuck.ts). A second wake inside the cadence writes nothing.
@@ -77,7 +74,9 @@ export type WakeResult = {
   run: HeartbeatRunView | null;
 };
 
-export type HeartbeatDeps = SpawnDeps & { runner?: RunnerDeps };
+// PLA-I108 (join): close: what the close of an initiative reaches outside the server (the app it starts, the browser,
+// the copy of the start branch), for a caller that brings its own; the real ones otherwise.
+export type HeartbeatDeps = SpawnDeps & { runner?: RunnerDeps; close?: import("../runner/close.js").CloseDeps };
 
 const checkSlug = (slug: string): string => {
   const trimmed = slug.trim().toLowerCase();
@@ -303,11 +302,6 @@ export const listHeartbeatRuns = async (db: Db, filter: { agent?: string; limit?
 export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDeps): Promise<Record<string, number>> => {
   // PLA-I29: switches stop live runs first, then queued runs take free slots.
   const stopped = await enforceLive(db, now);
-  // PLA-I86-4: night missions take their next step, before the failed-run sweep could take a mission's ticket.
-  await nightTick(db, now).catch((e) => console.log(`[jobs] heartbeat: night failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
-  // PLA-I86-8: simulated users walk the test copy only when the night scheduler reports plan left over after missions,
-  // on a copy already running and with memory to spare (src/runner/night/people.ts).
-  await peopleTick(db, now).catch((e) => console.log(`[jobs] heartbeat: simulated users failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-16: a run that failed holding its ticket is retried once (queued here, started by the drain below),
   // or its ticket is handed to the owner after a second failure in a row.
   const failed = await sweepFailedRuns(db);
@@ -317,12 +311,15 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   const held = await requeueHeld(db, now, deps?.runner);
   // PLA-I40-7: deliveries whose tests pass are accepted into the test copy where the project's switch is on.
   const auto = await sweepAutoAccept(db, now).catch((e) => (console.log(`[jobs] heartbeat: auto-accept failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), { accepted: [] as string[], held: [] }));
-  // PLA-I86-10: «Solo si falla»: a delivery whose approved behaviours are all proven lands by itself (src/asking/land.ts).
-  const levelsAt = Date.now();
-  await sweepLevels(db, now).catch((e) => console.log(`[jobs] heartbeat: levels failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
-  console.log(`[jobs] heartbeat: levels took ${Date.now() - levelsAt}ms`);
+  // PLA-I108-6: under «Al final» the team's questions that are not human-only go to the product owner.
+  const { routeQuestionsToPo, returnUnansweredToOwner } = await import("../asking/po-duties.js");
+  await routeQuestionsToPo(db).catch((e) => console.log(`[jobs] heartbeat: questions to the product owner failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
+  // PLA-362: one the product owner's run ended without answering is the owner's again.
+  await returnUnansweredToOwner(db).catch((e) => console.log(`[jobs] heartbeat: questions back to the owner failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-I82-13: a por_modulo initiative whose steps all landed asks the owner for its one module review.
   // PLA-I88-20: a question on a task already closed leaves Te toca.
+  // PLA-I88-22: an idea whose result was dropped before the drop cascaded is dropped too.
+  await sweepIdeasOfDropped(db).catch((e) => console.log(`[jobs] heartbeat: dropped ideas failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   await sweepQuestionsOfClosedTasks(db).catch((e) => console.log(`[jobs] heartbeat: closed-task questions failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-I88-19: a review of a module already published, or of a closed initiative, leaves Te toca.
   await withdrawStaleModuleReviews(db).catch((e) => console.log(`[jobs] heartbeat: module review withdraw failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
@@ -331,8 +328,18 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   // PLA-52: a sweep that throws is said in the log, never dropped: a silent stall hides deliveries.
   const logged = (what: string) => (e: unknown) => (console.log(`[jobs] heartbeat: ${what} failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), null);
   const qa = await sweepQa(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("qa sweep"));
-  // PLA-52: El Probador's pictures an earlier server left half-taken (or that never started) are taken again.
-  const fotos = await sweepProbador(db, now).catch(logged("probador sweep"));
+  // PLA-I108-8: the verification lane: the checks of each delivered commit, run outside the builder's turn. A run an
+  // earlier server left half-done starts over here.
+  const { sweepVerifications } = await import("../runner/verification-lane.js");
+  await sweepVerifications(db, now, { env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("verification sweep"));
+  // PLA-I99-3: an initiative whose last step is in is closed once on its branch: close checks and the whole photo set.
+  // Loaded here, not at the top: the close reaches the writes, which reach this file (an import cycle).
+  const { sweepCloses } = await import("../runner/close.js");
+  const closes = await sweepCloses(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git, ...deps?.close }).catch(logged("close sweep"));
+  // PLA-I99-12 (ADR 0022): an initiative on one branch whose steps are all accepted and whose close passed is reviewed
+  // once by the owner, or landed by Plania where the project reviews per step; its one pull request lands here.
+  const { sweepLandings } = await import("../api/landing.js");
+  await sweepLandings(db).catch(logged("landing sweep"));
   // PLA-I57-1: a question whose PO was busy gets queued again now that it may be free.
   await retryConsultas(db, now).catch(() => 0);
   // PLA-I60-4's stage sweep (sweepStalledIdeas) is gone (PLA-I85-1): the loop's idea-stage rule wants the stage's owner
@@ -368,8 +375,7 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
     qa_opened: qa?.opened ?? 0,
     qa_started: qa?.started ?? 0,
     qa_concluded: qa?.concluded ?? 0,
-    fotos_restarted: fotos?.restarted ?? 0,
-    fotos_opened: fotos?.opened ?? 0,
+    closes_started: closes?.started ?? 0,
     areas_touched: touched?.grown ?? 0,
     reserved: 0,
   };

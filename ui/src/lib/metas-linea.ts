@@ -7,7 +7,7 @@ export const METAS_LINEA_WORDS = defineWords({
   es: {
     activas: (n: number) => `${n} ${n === 1 ? "activa" : "activas"}`,
     tareas: (done: number, total: number) => `${done} de ${total} ${total === 1 ? "tarea hecha" : "tareas hechas"}`,
-    // ADR 0022: the card names what it sums.
+    // ADR 0025: the card names what it sums.
     titulo: "Metas de la compañía",
     sinMetas: "Sin metas todavía",
     sinActivas: "Ninguna activa",
@@ -40,7 +40,7 @@ type MetaLeida = { id?: string; project: string | null; status: string; progress
 
 /**
  * The company's goals (no project) that are active, and the tasks of their initiatives, done out of all. Each goal's
- * progress already holds its children's; a project goal under two company goals (ADR 0022) counts once here, so the
+ * progress already holds its children's; a project goal under two company goals (ADR 0025) counts once here, so the
  * sum is each company goal's own work plus every child once. Done and dropped company goals are left out.
  */
 export function metasLinea(goals: readonly MetaLeida[]): { hay: boolean; activas: number; done: number; total: number } {
@@ -76,7 +76,7 @@ const RANGO: Record<string, number> = { urgent: 0, important: 1, normal: 2 };
 
 /**
  * The side panel's list (wide screens only): the company's active goals in the board's order (level, then position;
- * ADR 0022), the first `n`, and how many more the goals screen holds.
+ * ADR 0025), the first `n`, and how many more the goals screen holds.
  */
 export function metasPrincipales<T extends MetaConTitulo>(goals: readonly T[], n = 3): { lista: T[]; mas: number } {
   const activas = goals

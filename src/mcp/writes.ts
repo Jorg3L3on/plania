@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import {
   IDEA_STATUSES,
@@ -7,9 +7,11 @@ import {
   TICKET_STATUSES,
   envCommits,
   envStates,
+  events,
   results,
   taskBlockers,
   tasks,
+  type Actor,
   type Task,
   type Workspace,
 } from "../db/schema.js";
@@ -27,6 +29,8 @@ import {
 } from "./queries.js";
 import { stackedOn } from "../runner/stack.js";
 import { branchRoles } from "../camino/roles.js";
+import { startBranchOf } from "../runner/start-branch.js";
+import { defaultInitiativeBase, initiativeBaseAllowed, initiativeBases } from "../runner/worktree.js";
 import { linkPlanSteps, planDefaults } from "./plan-step.js";
 import { defineWords, say } from "../words.js";
 import { parseBlockers, promoteUnblocked, replaceBlockers, resolveTaskBlockers, unsatisfiedBlockers, type BlockerInput } from "./blockers.js";
@@ -34,10 +38,9 @@ import { LEGACY_APPROVAL_HINT, delegationEnabled, parseDelegationEvidence } from
 import { assertBranchName, assertTicketBranch, registerIntegrationBranch } from "./branches.js";
 import { assertChecksClosed, replaceChecks, tickDerived, type CheckInput } from "./checks.js";
 import { hasDoc } from "./docs.js";
-import { liveTaskFootprint } from "./footprint-read.js";
+import { liveTaskFootprint, sameMachine } from "./footprint-read.js";
+import { isRunSession } from "../runner/run-session.js";
 import { assertReviewEvidence } from "./evidence.js";
-import { assertScenarioProof, readWorldProof, type WorldProof } from "../world/records.js";
-import { changeVersions } from "../world/world.js";
 import { syncOwnerLines, withdrawParsedBlocker, writtenByRun, type ParsedField } from "./owner-lines.js";
 import { readOldSpellings } from "../owner.js";
 import { resolveInitiativeGoal } from "./goals.js";
@@ -46,10 +49,12 @@ import { addAlias, assignKey } from "./keys.js";
 import { GATED_STATUSES, SEVERITIES, TERMINAL, WORK_TYPES, actionForMove, assertTransition } from "./lifecycle.js";
 import { markHeadlineStale } from "./project.js";
 import { requireAgentId, agentRefOf } from "./team.js";
-import { SYSTEM_ACTOR, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { SYSTEM_ACTOR, iso, leaseNow, leaseNowSql, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { withdrawQuestionsOfClosedTask } from "./questions.js";
+import { dropIdeasOfDropped } from "./idea-cascade.js";
 import { orderSteps, ordersOfStep } from "./order-steps.js";
 import { CLOSED, LANDED, ST } from "../state/status.js";
+import type { GithubDeps, MergeRead } from "../jobs/github.js";
 
 // Write side. Every write runs in writeTx and records what it changed as events.
 // Each write has an *InTx body (so batch can run several in one transaction) and a thin wrapper.
@@ -127,7 +132,7 @@ const NO_LEASE = { owner: null, claimedAt: null, leaseUntil: null } as const;
 
 // While another session holds a live lease, only its owner (or the owner on screen) changes the task.
 async function checkOwner(tx: Q, t: Task, ctx: Ctx): Promise<void> {
-  const owner = await heldBy(tx, t);
+  const owner = await heldBy(tx, t, leaseNow(ctx));
   if (owner && owner.session_id !== ctx.actor.session_id && !ctx.human) {
     throw new ToolError("NOT_OWNER", { owner, lease_until: iso(t.leaseUntil) });
   }
@@ -251,6 +256,17 @@ function templateWarnings(input: CreateInput, kind: string): string[] {
   return warnings;
 }
 
+// PLA-I89-2: an initiative's base, checked against the rule the runner and open_pr apply (worktree.ts), so a base
+// its steps could never start from is refused at the write, naming the branch that works. None given: the default.
+async function initiativeBaseFor(tx: Q, p: Project, base: string | undefined): Promise<string> {
+  const start = startBranchOf(p.settings);
+  const roles = await branchRoles(tx as never, p);
+  if (base === undefined) return defaultInitiativeBase(start, roles);
+  const b = base.trim();
+  if (!b || !initiativeBaseAllowed(b, start, roles)) throw new ToolError("BASE_NOT_ALLOWED", { base, allowed: initiativeBases(start, roles) });
+  return b;
+}
+
 // One create for both kinds. Initiatives start in Planning; tickets in Backlog unless told Ready.
 // The key is assigned here unless the caller passed one (keys.ts).
 export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: CreateInput, ctx: Ctx) {
@@ -287,12 +303,18 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
   warnings.push(...assigned.warnings);
   // PLA-I73-5: a step of a plan that names its dependencies and files gets them when the PO filed none.
   let planAreas: string[] | null = null;
-  if (kind === "ticket" && parent && input.phase && !input.blocked_by?.length) {
+  let planSeVe: boolean | null = null;
+  let planCambio: string | null = null;
+  if (kind === "ticket" && parent && input.phase) {
     const d = await planDefaults(tx, p.id, parent, input.phase);
-    if (d) {
+    if (d && !input.blocked_by?.length) {
       blockedBy.keys.push(...d.blockers.filter((k) => !blockedBy.keys.includes(k)));
       if (!input.areas?.length && d.areas.length) planAreas = d.areas;
     }
+    // PLA-I109-2: the plan's mark of whether the owner sees a change on a screen.
+    if (typeof d?.se_ve === "boolean") planSeVe = d.se_ve;
+    // PLA-I111-3: the plan's kind of change, so the prediction and the accept read it before finish reads the diff.
+    if (d?.cambio) planCambio = d.cambio;
   }
   const blockerIds = await resolveTaskBlockers(tx, p.id, blockedBy.keys, assigned.key);
   const common = {
@@ -313,9 +335,9 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
     kind === "initiative"
       ? {
           ...common,
-          // PLA-213: without a base, an initiative starts where the project's work collects (its integration branch,
-          // e.g. sandbox), not on main: a step under main never starts.
-          baseBranch: input.base_branch ?? (await branchRoles(tx as never, p)).integration ?? "main",
+          // PLA-213, PLA-I89-2: without a base, an initiative starts on the project's start branch (a trunk project's
+          // published branch), never a branch its steps would be refused («base not allowed»).
+          baseBranch: await initiativeBaseFor(tx, p, input.base_branch),
           nextAction: input.next_action ?? "",
           branch: integrationBranch ?? null,
           stateNote: input.state_note ?? "",
@@ -336,6 +358,8 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
           introducedBy: input.introduced_by ?? null,
           regression: input.regression ?? null,
           costNote: input.cost_note ?? null,
+          seVe: planSeVe,
+          ...(planCambio ? { cambio: planCambio } : {}),
         };
   let t: Task;
   try {
@@ -497,7 +521,8 @@ const NEEDS_PR = ["Done", "Merged", "Released"];
 
 function assertPrUrl(t: Task, to: string, prUrl: string | null, input: SetTaskInput): void {
   if (t.kind !== "ticket" || !NEEDS_PR.includes(to) || to === t.status) return;
-  if ((input.work_type ?? t.workType ?? "code") !== "code" || prUrl?.trim() || input.no_pr_reason?.trim()) return;
+  // PLA-I87-4: Done is held to the stored type (see assertTransition's call).
+  if (((to === ST.done ? t.workType : (input.work_type ?? t.workType)) ?? "code") !== "code" || prUrl?.trim() || input.no_pr_reason?.trim()) return;
   throw new ToolError("TASK_MISSING_PR_URL", { key: t.key, to, hint: "pass pr_url (the PR that shipped it), or no_pr_reason when the work had none" });
 }
 
@@ -562,8 +587,7 @@ async function closeLandedOrders(tx: Q, emit: Emit, p: Project, step: Task): Pro
   for (const order of await ordersOfStep(tx, step)) await closeOrderIfLanded(tx, emit, p, order);
 }
 
-// world (PLA-I84-2): the change's versions and the checks' pass, read before the write; only In review with the world on reads it.
-export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInput, ctx: Ctx, world?: WorldProof) {
+export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInput, ctx: Ctx) {
   // PLA-I2-14: the old field and status spellings still read, with an OLD_SPELLING warning.
   const { input, warnings: oldSpellings } = readOldSpellings(raw);
   rejectBody(input);
@@ -610,14 +634,24 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     logged = assertTransition(t.kind, t.status, input.status, {
       human: ctx.human,
       via: ctx.system ? "system" : "set_task",
-      workType: input.work_type ?? t.workType,
+      // PLA-I87-4: Done reads the type the ticket has, not one sent in the same call (a code step relabelled ops in its
+      // own Done call would close with no PR and no merge).
+      workType: input.status === ST.done ? t.workType : (input.work_type ?? t.workType),
       reason: input.reason,
       delegated: !!delegated,
     });
+    // PLA-I87-4: an ops or research step closed straight from Backlog, Ready or In progress carries the same proof In review
+    // would have asked for (a fitting pass; for research any result or a doc).
+    // The evidence must be newer than the step's last move into the status it is in (a pass from before a reopen does not
+    // count; for research a result, not a doc that may predate the work), and its blockers must hold, as claim asks.
+    const workType = t.workType ?? "code";
+    if (input.status === ST.done && t.kind === "ticket" && (workType === "ops" || workType === "research") && ([ST.backlog, ST.ready, ST.inProgress] as string[]).includes(t.status) && !ctx.human && !ctx.system) {
+      const blockers = await unsatisfiedBlockers(tx, t);
+      if (blockers.length) throw new ToolError("STEP_BLOCKED", { blocked_by: blockers });
+      await assertReviewEvidence(tx, { ...t, claimedAt: t.claimedAt ?? t.statusChangedAt ?? t.createdAt }, async () => false);
+    }
     if (input.status === "In review" && t.kind === "ticket" && t.status !== "In review" && !ctx.human && !ctx.system) {
       await assertReviewEvidence(tx, t, hasDoc);
-      // PLA-I84-1: with the world on, each approved behaviour needs a proven hidden scenario (src/world/records.ts).
-      await assertScenarioProof(tx, p, t, world);
     }
     // The pollers move on what GitHub and the deploys say (reality wins); the audit flags open checks.
     if ((GATED_STATUSES as readonly string[]).includes(input.status) && input.status !== t.status && !ctx.system) await assertChecksClosed(tx, t);
@@ -642,7 +676,8 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   if (input.stage !== undefined) {
     if (t.kind !== "idea") throw new ToolError("FIELD_NOT_ALLOWED", { field: "stage", kind: t.kind });
     if (t.status === "Done" || t.status === "Won't do") throw new ToolError("IDEA_CLOSED", { status: t.status });
-    const step = assertStageMove(t.stage, input.stage, input.note);
+    // PLA-I111-2: the move follows the idea's route; a step back to a stage it left out puts that stage back on it.
+    const step = assertStageMove(t.stage, input.stage, input.note, t.route);
     if (step !== "same" && !ctx.human && !ctx.system) {
       // Loaded here: the runner's modules import this one.
       const [{ agentOfCtx }, { roleOf }] = await Promise.all([import("../runner/events.js"), import("../runner/limits.js")]);
@@ -657,6 +692,11 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
       if (late) throw new ToolError("IDEA_OWNER_NEWER", { stage: t.stage, since: late.since, words: late.words, hint: "the owner wrote after your run started: read his words, deliver the stage again from the next run, then move it" });
     }
     if (step !== "same") patch.stage = input.stage;
+    if (step === "add") {
+      const { routeWith, keptOf, ROUTE_ADDED } = await import("./ideas.js");
+      patch.route = routeWith([...keptOf(t.route), input.stage as "research" | "design"]);
+      await emit(ROUTE_ADDED, { id: t.id, key: t.key }, { stage: input.stage, why: input.note?.trim() ?? null });
+    }
   }
   if (input.promoted_to !== undefined) {
     if (t.kind !== "idea") throw new ToolError("FIELD_NOT_ALLOWED", { field: "promoted_to", kind: t.kind });
@@ -737,7 +777,7 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   if (input.title !== undefined && input.title.trim()) patch.title = input.title.trim();
   if (input.scope !== undefined) patch.scope = input.scope;
   if (input.phase !== undefined) patch.phase = input.phase;
-  if (input.base_branch !== undefined) patch.baseBranch = input.base_branch;
+  if (input.base_branch !== undefined) patch.baseBranch = await initiativeBaseFor(tx, p, input.base_branch);
   if (input.next_action !== undefined) patch.nextAction = input.next_action;
   if (input.in_progress_note !== undefined) patch.inProgressNote = input.in_progress_note;
   if (input.state_note !== undefined) {
@@ -795,6 +835,11 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     }
     // PLA-I88-20: a closed task asks nothing more; its open questions close with it.
     if ((TERMINAL as readonly string[]).includes(u.status)) await withdrawQuestionsOfClosedTask(tx, emit, u);
+    // PLA-I88-21: an idea that became this task is dropped with it.
+    if (patch.status === ST.wontDo && t.kind !== "idea") {
+      const ideas = await dropIdeasOfDropped(tx, emit, p, u);
+      if (ideas.length) changedNames.push("ideas_dropped");
+    }
     if (t.owner) {
       changedNames.push("claim");
       await emit("claim.released", u, { owner: t.owner, reason: "status" });
@@ -832,7 +877,8 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   }
   if (input.status !== "Blocked" && input.note?.trim()) {
     changedNames.push("note");
-    await addNote(emit, u, input.note, ctx.human ? screenNoteFields(input) : {});
+    // PLA-316: Plania's own notes may carry a kind too (merge_conflict), so a run can find them; never owner_changes.
+    await addNote(emit, u, input.note, ctx.human ? screenNoteFields(input) : ctx.system && input.note_kind?.trim() ? { kind: input.note_kind.trim() } : {});
   }
   // Blocked with blockers that already hold goes straight back to Ready.
   if (parsed.length || input.withdraw_blocker) changedNames.push("blocked_by");
@@ -853,9 +899,10 @@ export async function handoff(
   const p = await findProject(db, input.project);
   return writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
-    const owner = await heldBy(tx, t);
+    const now = leaseNow(ctx); // PLA-I98-8
+    const owner = await heldBy(tx, t, now);
     if (owner && owner.session_id !== ctx.actor.session_id && !ctx.human) throw new ToolError("NOT_OWNER", { owner, lease_until: iso(t.leaseUntil) });
-    const until = new Date(Date.now() + HANDOFF_HOLD_MIN * 60_000);
+    const until = new Date(now.getTime() + HANDOFF_HOLD_MIN * 60_000);
     // What the ticket still has running, so whoever takes it over knows before starting a second server.
     const footprint = await liveTaskFootprint(tx, t.id);
     const record = { to: input.to.trim() || "open", note: input.note.trim(), ...(input.head_sha ? { head_sha: input.head_sha } : {}), from: ctx.actor, at: new Date().toISOString(), until: until.toISOString(), footprint };
@@ -868,9 +915,38 @@ export async function handoff(
 
 export async function setTask(db: Db, input: SetTaskInput, ctx: Ctx) {
   const p = await findProject(db, input.project);
-  // PLA-I84-2: set_task never runs the hidden checks (finish does); it reads the change's versions for the proof.
-  const world = await readWorldProof(db, p, input.key, input.status, ctx, changeVersions);
-  return writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx, world));
+  const merge = await followMergeFirst(db, p, input, ctx);
+  if (merge?.read.state === "merged" && input.version === merge.version) input = { ...input, version: merge.after };
+  try {
+    return await writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx));
+  } catch (e) {
+    // The refusal says what GitHub said, so the agent knows whether to wait for the merge or for GitHub.
+    if (merge && merge.read.state !== "merged" && e instanceof ToolError && (e.code === "INVALID_TRANSITION" || e.code === "EVIDENCE_REQUIRED")) {
+      throw new ToolError(e.code, { ...e.detail, github: merge.read.state === "unreadable" ? `GitHub could not be read: ${merge.read.why}` : merge.read.state === "no_pr" ? "no PR found for this step" : `PR #${merge.read.number} is not merged` });
+    }
+    throw e;
+  }
+}
+
+// PLA-I87-3: an agent's Merged or Done on an In review code step whose PR is already merged on GitHub (the poller not
+// there yet) used to need a hand-written ci result naming the merge commit, then Merged, then Done. Now the server asks
+// GitHub first, as the poller would, before taking the write lock: a merged PR is recorded and the step moves to Merged
+// as the poller's own write; then the agent's move goes on. Not merged, or GitHub unreadable: nothing moves and the
+// usual rule answers. Only from In review: a step still In progress may be the caller's own run, which the merge-wins
+// path would stop. The reader is the jobs' (startJobs sets it); tests set their own; without one nothing is asked.
+let mergeReader: GithubDeps | null = null;
+export function setMergeReader(deps: GithubDeps | null): void {
+  mergeReader = deps;
+}
+const CODE_LIKE = ["code", "bug", "debt"];
+export async function followMergeFirst(db: Db, p: Project, input: SetTaskInput, ctx: Ctx): Promise<{ read: MergeRead; version: number; after: number } | null> {
+  if (!mergeReader || ctx.human || ctx.system || (input.status !== ST.merged && input.status !== ST.done)) return null;
+  const t = await findTask(db, p.id, input.key);
+  if (!t || t.kind !== "ticket" || t.status !== ST.inReview || !CODE_LIKE.includes(t.workType ?? "code")) return null;
+  const { followMerge } = await import("../jobs/github.js");
+  const read = await followMerge(db, p, t.key, mergeReader).catch((e: unknown): MergeRead => ({ state: "unreadable", why: e instanceof Error ? e.message : String(e) }));
+  const after = read.state === "merged" ? ((await findTask(db, p.id, t.key))?.version ?? t.version) : t.version;
+  return { read, version: t.version, after };
 }
 
 // CI reports where a ticket's code is: pr_url and branch. Trusted and commutative with agent edits,
@@ -917,7 +993,8 @@ function ttlMinutes(ttl: number | undefined): number {
   return m;
 }
 
-const leaseEnd = (minutes: number) => sql`now() + make_interval(mins => ${minutes})`;
+// PLA-I98-8: at is the caller's clock (Ctx.clock); without one, Postgres now() as before.
+const leaseEnd = (minutes: number, at: Date | undefined) => sql`${leaseNowSql(at)} + make_interval(mins => ${minutes})`;
 
 export type ClaimInput = {
   project: string;
@@ -926,6 +1003,8 @@ export type ClaimInput = {
   ttl_minutes?: number;
   workspace?: Workspace;
   release_to?: "Ready" | "Backlog";
+  /** PLA-I87-5: take over a live lease the caller's own earlier session holds. */
+  take_over?: boolean;
 };
 
 // claim: take the ticket (In progress) for ttl minutes; claiming it again from the same session extends it.
@@ -935,8 +1014,11 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
   const minutes = ttlMinutes(input.ttl_minutes);
   const t = await requireTask(tx, p.id, input.key);
   if (t.kind !== "ticket") throw new ToolError("NOT_CLAIMABLE", { reason: t.kind === "idea" ? "ideas are not claimed" : "initiatives are not claimed" });
+  // PLA-I98-8: lease times against the caller's clock; with none, the server's (Postgres now(), new Date()) as before.
+  const at = ctx.clock?.();
+  const now = at ?? new Date();
   // PLA-198: a lease an ended run left is free to claim (heldBy).
-  const owner = await heldBy(tx, t);
+  const owner = await heldBy(tx, t, now);
   const mine = owner?.session_id === ctx.actor.session_id;
   const held = () => new ToolError("CLAIM_HELD", { owner, lease_until: iso(t.leaseUntil), workspace: t.workspace });
   let workspace = input.workspace ? { machine: ctx.actor.machine, ...input.workspace } : undefined;
@@ -952,13 +1034,22 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     return reply(u, to !== t.status ? ["claim", "status"] : ["claim"]);
   }
 
-  if (owner && !mine) throw held();
+  // PLA-I87-5: the same agent on the same machine, back in a new session (a context reset, a new chat, a restart), takes
+  // its own lease over instead of waiting it out; the old session is named in claim.taken_over and fenced off. It asks
+  // with take_over: a parallel session of the same agent (another window, a subagent) may still be working, and is not
+  // fenced by accident. Without it, CLAIM_HELD says your_earlier_session.
+  const yours = !!owner && !mine && action === "claim" && (await sameHolder(tx, t.id, owner, ctx));
+  const takenFrom = yours && input.take_over ? owner : null;
+  if (owner && !mine && !takenFrom) {
+    if (yours) throw new ToolError("CLAIM_HELD", { owner, lease_until: iso(t.leaseUntil), workspace: t.workspace, your_earlier_session: true, hint: "claim again with take_over: true if that session is gone" });
+    throw held();
+  }
 
   if (mine) {
     // Heartbeat, or a repeated claim: extend the lease without bumping the version.
     const [u] = await tx
       .update(tasks)
-      .set({ leaseUntil: leaseEnd(minutes), lastSeenAt: sql`now()`, expiringWarnedAt: null, ...(workspace ? { workspace } : {}) })
+      .set({ leaseUntil: leaseEnd(minutes, at), lastSeenAt: sql`now()`, expiringWarnedAt: null, ...(workspace ? { workspace } : {}) })
       .where(eq(tasks.id, t.id))
       .returning();
     if (workspace) await emit("claim.workspace", u!, { workspace });
@@ -968,12 +1059,12 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
   if (action === "heartbeat") throw new ToolError("LEASE_EXPIRED", { hint: "claim again" });
   if (!CLAIMABLE_FROM.includes(t.status)) throw new ToolError("NOT_CLAIMABLE", { status: t.status });
   // A handoff holds the ticket for its receiver for a while; the receiver gets the note back.
-  const hold = t.handoff && new Date(t.handoff.until) > new Date() ? t.handoff : null;
+  const hold = t.handoff && new Date(t.handoff.until) > now ? t.handoff : null;
   if (hold && hold.to !== "open" && hold.to !== ctx.actor.session_id && !ctx.human) {
     throw new ToolError("HANDOFF_HELD", { to: hold.to, until: hold.until, note: hold.note });
   }
   if (t.handoff) warnings.push(`handoff from ${t.handoff.from.agent} (${t.handoff.from.session_id}): ${t.handoff.note}`);
-  const blockers = await unsatisfiedBlockers(tx, t);
+  const blockers = takenFrom ? [] : await unsatisfiedBlockers(tx, t);
   if (blockers.length) throw new ToolError("NOT_CLAIMABLE", { blocked_by: blockers });
   // A phase works on its initiative's integration branch unless told otherwise (R-09).
   const parent = t.parentId ? (await tx.select().from(tasks).where(eq(tasks.id, t.parentId)).limit(1))[0] : undefined;
@@ -985,7 +1076,7 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     const live = await tx
       .select({ key: tasks.key, areas: tasks.areas, owner: tasks.owner })
       .from(tasks)
-      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > now()`, sql`${tasks.id} <> ${t.id}`));
+      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > ${leaseNowSql(at)}`, sql`${tasks.id} <> ${t.id}`));
     for (const other of live) {
       const overlap = other.areas.filter((a) => t.areas.some((b) => areasOverlap(a, b)));
       if (overlap.length) warnings.push(`${other.key} (${other.owner?.agent ?? "?"}) also works on ${overlap.join(", ")}`);
@@ -998,7 +1089,7 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     {
       owner: ctx.actor,
       claimedAt: sql`now()`,
-      leaseUntil: leaseEnd(minutes),
+      leaseUntil: leaseEnd(minutes, at),
       lastSeenAt: sql`now()`,
       status: "In progress",
       blockedNote: null,
@@ -1010,8 +1101,29 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     },
     true,
   );
-  await emit("claim.acquired", u, { from: t.status, ttl_minutes: minutes, lease_until: iso(u.leaseUntil), workspace: u.workspace, fence: u.fence, ...(t.handoff ? { handoff: t.handoff } : {}) });
+  if (takenFrom) {
+    await emit("claim.taken_over", u, { from_session: takenFrom.session_id, from: takenFrom, lease_until_was: iso(t.leaseUntil) });
+    warnings.push(`took over the lease of your earlier session ${takenFrom.session_id}`);
+  }
+  await emit("claim.acquired", u, { from: t.status, ttl_minutes: minutes, lease_until: iso(u.leaseUntil), workspace: u.workspace, fence: u.fence, ...(t.handoff ? { handoff: t.handoff } : {}), ...(takenFrom ? { taken_over_from: takenFrom.session_id } : {}) });
   return writeReply(tx, u, ctx, ["claim", "status"], { claim: claimShape(u), workspace: u.workspace, ...(t.handoff ? { handoff: t.handoff } : {}) }, warnings);
+}
+
+// PLA-I87-5: is the live holder this caller in an earlier session? With an agent token: the holder's claim was made with
+// the same token. Without one on either side: the same agent name on the same machine. A runner run's session never
+// takes over or is taken over (two runs of one role are different workers), and a token never matches a tokenless claim.
+async function sameHolder(tx: Q, taskId: string, owner: Actor, ctx: Ctx): Promise<boolean> {
+  if (ctx.human || ctx.system || isRunSession(owner.session_id) || isRunSession(ctx.actor.session_id)) return false;
+  const [claimed] = await tx
+    .select({ tokenId: events.tokenId })
+    .from(events)
+    .where(and(eq(events.taskId, taskId), eq(events.type, "claim.acquired"), sql`${events.actor}->>'session_id' = ${owner.session_id}`))
+    .orderBy(sql`${events.id} desc`)
+    .limit(1);
+  const theirs = claimed?.tokenId ?? null;
+  const mine = ctx.tokenId ?? null;
+  if (theirs || mine) return !!theirs && theirs === mine;
+  return !!owner.agent && owner.agent === ctx.actor.agent && !!owner.machine && !!ctx.actor.machine && sameMachine(owner.machine, ctx.actor.machine);
 }
 
 // 2.8: claim {action: heartbeat, key: "*"} extends every lease this session holds in the project in
@@ -1020,10 +1132,11 @@ export async function heartbeatAll(db: Db, input: ClaimInput, ctx: Ctx) {
   const p = await findProject(db, input.project);
   const minutes = ttlMinutes(input.ttl_minutes);
   return writeTx(db, p, ctx, async (tx) => {
+    const at = ctx.clock?.(); // PLA-I98-8
     const rows = await tx
       .update(tasks)
-      .set({ leaseUntil: leaseEnd(minutes), lastSeenAt: sql`now()`, expiringWarnedAt: null })
-      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > now()`, sql`${tasks.owner}->>'session_id' = ${ctx.actor.session_id}`))
+      .set({ leaseUntil: leaseEnd(minutes, at), lastSeenAt: sql`now()`, expiringWarnedAt: null })
+      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > ${leaseNowSql(at)}`, sql`${tasks.owner}->>'session_id' = ${ctx.actor.session_id}`))
       .returning({ key: tasks.key, leaseUntil: tasks.leaseUntil });
     return { extended: rows.map((r) => r.key).sort(), lease_until: rows[0] ? iso(rows[0].leaseUntil) : null, changed: rows.length ? ["claim"] : [] };
   });

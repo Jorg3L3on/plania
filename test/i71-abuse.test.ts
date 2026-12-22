@@ -127,17 +127,19 @@ test("abuse: two moves at once cannot make a loop", async () => {
   for (const s of ["artist", "taller"]) await call("PUT", `${T}/team/${s}-tienda/manager`, { reports_to: "po-tienda" });
 });
 
-test("abuse: adds at the same moment never pass eight seats", async () => {
+test("abuse: adds at the same moment make each role once, none twice (no seat cap since PLA-I88-12)", async () => {
   await call("PUT", `${T}/team/research-tienda/pause`, { paused: true });
   await call("PUT", `${T}/team/research-tienda/pause`, { paused: true });
   assert.equal(await live(), 4);
-  const tries = await Promise.all(["qa", "copy", "seguridad", "marketing", "data", "diseno-nu", "p-123-ventas"].map((t) => call("POST", `${T}/team`, { template: t })));
-  assert.equal(await live(), 8, JSON.stringify(tries.map((t) => [t.status, t.json.error])));
-  assert.equal(tries.filter((t) => t.status === 201).length, 4);
-  assert.ok(tries.filter((t) => t.status !== 201).every((t) => t.json.error === "TEAM_FULL"), JSON.stringify(tries.map((t) => t.json.error)));
+  const roles = ["qa", "copy", "seguridad", "marketing", "data", "diseno-nu", "p-123-ventas"];
+  const tries = await Promise.all([...roles, "qa"].map((t) => call("POST", `${T}/team`, { template: t })));
+  const made = tries.filter((t) => t.status === 201).length;
+  assert.equal(await live(), 4 + made, JSON.stringify(tries.map((t) => [t.status, t.json.error])));
+  assert.ok(made >= 7, `every distinct role arrives: ${JSON.stringify(tries.map((t) => [t.status, t.json.error]))}`);
+  assert.equal(await count(`select count(*)::int as n from agents where slug = 'qa-tienda' and status <> 'retired'`), 1, "the same role twice at once makes one seat");
 });
 
-test("abuse: a proposal accepted twice at once makes one seat; a full team keeps the proposal waiting", async () => {
+test("abuse: a proposal accepted twice at once makes one seat", async () => {
   await call("POST", `${T}/team/data-tienda/retire`, {});
   await call("POST", `${T}/team/copy-tienda/retire`, {});
   const pid = (await raw.query(`select id from projects where slug = 'tienda'`)).rows[0].id;
@@ -147,19 +149,7 @@ test("abuse: a proposal accepted twice at once makes one seat; a full team keeps
   assert.deepEqual([a.status, b.status].sort(), [200, 409], JSON.stringify([a.json, b.json]));
   assert.equal([a, b].find((x) => x.status === 409)!.json.error, "PROPOSAL_DECIDED");
   assert.equal(await count(`select count(*)::int as n from agents where slug = 'data-tienda' and status <> 'retired'`), 1);
-  // Fill the team, then accept another: refused, and the proposal still waits.
   await call("POST", `${T}/team`, { template: "copy" });
-  assert.equal(await live(), 8);
-  const full = await mk("seguridad-2");
-  await raw.query(`update seat_proposals set role = 'marketing' where id = $1`, [full]);
-  await call("POST", `${T}/team/marketing-tienda/retire`, {});
-  await call("POST", `${T}/team`, { template: "data" }).catch(() => undefined);
-  await call("POST", "/api/company/puestos", { title: "Extra", line: "", base: "copy" });
-  await call("POST", `${T}/team`, { template: "extra" });
-  assert.equal(await live(), 8);
-  const refused = await call("POST", `${T}/proposals/${full}/decide`, { accept: true });
-  assert.equal(refused.json.error, "TEAM_FULL", JSON.stringify(refused.json));
-  assert.equal((await raw.query(`select state from seat_proposals where id = $1`, [full])).rows[0].state, "proposed");
 });
 
 test("abuse: retire twice, then bring the role back with its history", async () => {

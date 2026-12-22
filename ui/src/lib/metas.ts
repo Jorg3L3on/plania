@@ -1,4 +1,4 @@
-// ADR 0022: the Metas place on Compañía (/ceo?v=metas), its words and its rules, pure so the node tests load it
+// ADR 0025: the Metas place on Compañía (/ceo?v=metas), its words and its rules, pure so the node tests load it
 // (test/metas-vista.test.ts). The server sorts every list (src/mcp/goal-order.ts); nothing here re-sorts goals.
 // No "@/" imports: the node tests import this module directly.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";

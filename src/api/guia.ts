@@ -15,6 +15,7 @@ import { Hono } from "hono";
 import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { withDb, type Db } from "../db/client.js";
 import { agentRuns, agents, projects, tasks, threadMessages, threads } from "../db/schema.js";
+import { projectGoal } from "../runner/hold.js";
 import { loadSettings } from "../runner/limits.js";
 import { createProjectFromTemplate } from "../runner/new-project.js";
 import { failReason, startFailureOf } from "../runner/start-failures.js";
@@ -62,6 +63,8 @@ export async function guiaRead(db: Db, deps: GuiaDeps = {}): Promise<GuiaRead> {
   let plan: GuiaRead["plan"] = "nada";
   let entrega: GuiaRead["entrega"] = p && accepted ? "aceptada" : "nada";
   let fallo: GuiaRead["fallo"] = null;
+  // PLA-I88-3: the runner holds a PO with no active goal (hold.ts no_goal); step 3 asks for it before the task.
+  const sinMeta = p ? !(await projectGoal(db, p.id)) : false;
   if (p) {
     const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(tasks).where(eq(tasks.projectId, p.id));
     pedido = (t?.n ?? 0) > 0;
@@ -106,6 +109,7 @@ export async function guiaRead(db: Db, deps: GuiaDeps = {}): Promise<GuiaRead> {
     entrega,
     fallo,
     est_pct_per_run: settings.estPctPerRun,
+    sin_meta: sinMeta,
   };
 }
 

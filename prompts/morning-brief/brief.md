@@ -5,8 +5,7 @@ Inputs
    in the window, initiatives (state, done/total, next action), questions waiting on the owner (get_inbox), audit
    findings, pull requests opened/merged/closed in the window and every open PR with its age and base, the release
    compare (from -> into: ahead/behind/diverged), env records (commit, deployed_at, migrations), the previous brief's
-   items (id, title, ref), and source_errors. `night` (null when off) is the night shift: its missions, `off_power`
-   (the Mac was not on AC power, so no mission started) and `sleeps` (the Mac slept, or Plania was stopped, mid-mission).
+   items (id, title, ref), and source_errors.
 2. Use Plania tools only to fill a gap (get_task for details on a key, get_resume for a project's state).
 3. Use read-only `git -C <repo> log` only when facts.json says a source is missing.
 
@@ -20,9 +19,6 @@ What to look for (cross-check, don't just copy)
   moved since); branches merged but not deleted; PRs open more than 14 days; PRs with no Plania key; duplicate PRs
   for the same fix.
 - Up next: the next claimable ticket per project, Ready work; low-priority open PRs get status open_pr.
-- The night: one item per project whose `night` has news. off_power: needs_you, say the night did not start because
-  the MacBook was not plugged in, and to leave it open and plugged in. A mission that passed or failed, or a sleep or
-  stop in the middle of one: say what happened and when, in plain words.
 
 Rules for items
 - status: blocker | needs_you | next | open_pr. Never an item for something Done, merged and closed, or settled.

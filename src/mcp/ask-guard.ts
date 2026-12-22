@@ -5,9 +5,9 @@
 //   ticket in Plania's own project (the operator card), one per stuck ticket, never an owner decision.
 //   Repeats. A re-run asked the same question again minutes after the owner answered it. A question close to one the
 //   owner already answered on the same ticket is refused with that answer.
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { projects, questions, tasks, type Project, type Task } from "../db/schema.js";
+import { events, projects, questions, tasks, type Project, type Task } from "../db/schema.js";
 import { ST } from "../state/status.js";
 import { SYSTEM_ACTOR, type Q } from "./tx.js";
 
@@ -19,6 +19,8 @@ const TECHNICAL: { why: string; re: RegExp }[] = [
   { why: "an env variable", re: /\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b/ },
   { why: "a branch", re: /\b(?:ramas?|branch(?:es)?|base_branch|origin\/[\w./-]+|rebase|merge conflict)\b/i },
   { why: "a check number", re: /\bchecks?\s*#?\d+\b|\bwaive[rd]?\b|\bwaiver\b/i },
+  // PLA-337: a run may never replace what is already pushed, so the owner's yes changes nothing.
+  { why: "replacing pushed work", re: /\breemplaz\w+\s+(?:lo\s+que|es[eo]s?\s+cambios?|el\s+cambio|los\s+cambios)\s+(?:que\s+)?ya\s+(?:est[aá]n?\s+)?subid[oa]s?\b|\bforce[- ]?push\w*|\breescrib\w+\s+(?:el\s+)?historial\b|\brewrit\w+\s+(?:the\s+)?(?:pushed\s+commits?|history)\b/i },
   { why: "a permission rule", re: /\b(?:clasificador de permisos|permission classifier|permiso de bash|bash permission|allowlist|deny rule)\b/i },
 ];
 
@@ -71,6 +73,20 @@ export async function answeredRepeat(tx: Q, t: Pick<Task, "id">, question: strin
   return best;
 }
 
+const operatorCardTitle = (p: Pick<Project, "title">, t: Pick<Task, "title">) => `Bloqueo técnico en ${p.title}: «${t.title.slice(0, 80)}»`;
+
+/** PLA-337: whether a step has an open operator card, so the stuck-step card can say what holds it. */
+export async function hasOpenOperatorCard(db: Db, p: Pick<Project, "id" | "title">, t: Pick<Task, "title">, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  const title = operatorCardTitle(p, t);
+  const [own] = await db.select({ id: projects.id }).from(projects).where(eq(projects.slug, env.PLANIA_PROMPTS_PROJECT || "plania")).limit(1);
+  const [open] = await db
+    .select({ key: tasks.key })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, own?.id ?? p.id), eq(tasks.title, title), sql`${tasks.status} not in (${ST.done}, ${ST.wontDo})`))
+    .limit(1);
+  return !!open;
+}
+
 /**
  * The operator card: one open ticket in Plania's own project per stuck ticket, holding the technical question. Plania's
  * project is PLANIA_PROMPTS_PROJECT (default plania), where its own work lives; an install without it gets no card and
@@ -85,7 +101,7 @@ export async function operatorCard(db: Db, p: Pick<Project, "slug" | "title">, t
   const home = found ?? asking;
   if (!home) return null;
   const slug = home.slug;
-  const title = `Bloqueo técnico en ${p.title}: «${t.title.slice(0, 80)}»`;
+  const title = operatorCardTitle(p, t);
   const text = `${p.slug}/${t.key} preguntó al dueño algo técnico (${terms.join("; ")}): «${question.slice(0, 1500)}»`;
   // Loaded here: writes.ts imports questions.ts, which imports this module.
   const { createTask, setTask } = await import("./writes.js");
@@ -96,7 +112,16 @@ export async function operatorCard(db: Db, p: Pick<Project, "slug" | "title">, t
     .where(and(eq(tasks.projectId, home.id), eq(tasks.title, title), sql`${tasks.status} not in (${ST.done}, ${ST.wontDo})`))
     .limit(1);
   if (open) {
-    await setTask(db, { project: slug, key: open.key, note: text }, ctx);
+    // PLA-321: one note per distinct question. The same refused question asked again (a job's tick) wrote one card
+    // about 4,400 identical notes in three days.
+    const [last] = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .innerJoin(tasks, eq(tasks.id, events.taskId))
+      .where(and(eq(tasks.projectId, home.id), eq(tasks.key, open.key), eq(events.type, "note")))
+      .orderBy(desc(events.id))
+      .limit(1);
+    if ((last?.payload as { text?: unknown } | undefined)?.text !== text) await setTask(db, { project: slug, key: open.key, note: text }, ctx);
     return open.key;
   }
   const made = (await createTask(

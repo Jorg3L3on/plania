@@ -1,6 +1,9 @@
 // AUDIT-10: write a replay case from a past ticket. Reads the database only; writes one file under replay/cases.
 //
-// Usage: tsx --env-file=.env scripts/replay-capture.ts <project> <ticket key> [--role taller] [--base-sha <sha>] [--id <id>] [--force]
+// Usage: tsx --env-file=.env scripts/replay-capture.ts <project> <ticket key> [--role taller] [--base-sha <sha>] [--id <id>]
+//                                                     [--out-dir dir] [--force]
+// PLA-I96-5: the case also records delivered_sha (the PR's merge, else its head), where `replay --check` runs the
+// verify list. Cases from real products hold their tickets' text: keep them out of this repo (--out-dir).
 //
 // The case holds what the agent was given and what graded it: the ticket's title, scope and checks, the commit its
 // pull request started from, and the project's verify list (settings.qa.verify) as it is today.
@@ -60,10 +63,11 @@ export async function captureCase(db: Db, input: CaptureOptions, deps: CaptureDe
 
   const repo = repoPathOf(p.slug, p.settings, env);
   let base = input.baseSha?.trim().toLowerCase() ?? null;
+  // The ticket's PR: the merged one when there is one, else the newest.
+  const prs = await db.select().from(pullRequests).where(eq(pullRequests.taskId, t.id)).orderBy(desc(pullRequests.mergedAt), desc(pullRequests.updatedAt));
+  const pr = prs.find((x) => x.state === "merged") ?? prs[0];
+  const delivered = (pr?.mergeSha ?? pr?.headSha ?? null)?.toLowerCase() ?? null;
   if (!base) {
-    // The ticket's PR: the merged one when there is one, else the newest.
-    const prs = await db.select().from(pullRequests).where(eq(pullRequests.taskId, t.id)).orderBy(desc(pullRequests.mergedAt), desc(pullRequests.updatedAt));
-    const pr = prs.find((x) => x.state === "merged") ?? prs[0];
     if (!pr) throw new Error(`${t.key} has no pull request on record: pass --base-sha`);
     if (!existsSync(repo)) throw new Error(`the project's repo is not on this machine (${tilde(repo, env.HOME || homedir())}): pass --base-sha`);
     base = await baseOf(git, repo, pr);
@@ -81,6 +85,7 @@ export async function captureCase(db: Db, input: CaptureOptions, deps: CaptureDe
       // A waived check was never asked of the delivery.
       checks: list.filter((c) => !c.waivedAt).map((c) => c.text),
       verify,
+      ...(delivered ? { delivered_sha: delivered } : {}),
     },
     "captured case",
   );
@@ -97,7 +102,7 @@ export function writeCase(c: ReplayCase, dir = path.join(ROOT, "replay", "cases"
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { role: { type: "string" }, "base-sha": { type: "string" }, id: { type: "string" }, force: { type: "boolean" } },
+    options: { role: { type: "string" }, "base-sha": { type: "string" }, id: { type: "string" }, "out-dir": { type: "string" }, force: { type: "boolean" } },
   });
   const [project, key] = positionals;
   if (!project || !key || positionals.length !== 2) {
@@ -107,7 +112,7 @@ async function main(): Promise<void> {
   const { db, close } = makeDb();
   try {
     const c = await captureCase(db, { project, key, role: values.role, baseSha: values["base-sha"], id: values.id });
-    const file = writeCase(c, undefined, values.force);
+    const file = writeCase(c, values["out-dir"], values.force);
     console.log(`written: ${file}`);
     console.log(`  ${c.title}`);
     console.log(`  base ${c.base_sha.slice(0, 12)}, ${c.checks.length} checks, verify: ${c.verify.map((v) => v.name).join(", ")}`);

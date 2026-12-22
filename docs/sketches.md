@@ -1,6 +1,6 @@
 # Sketches («Tres borradores») and «Qué va a pasar»
 
-PLA-I86-3 (the fork's PLA-I3-13). Before an idea's behaviours are written, the owner can ask for up to three throwaway versions of it, built
+PLA-I86-3 (the fork's PLA-I3-13). Before an idea is planned, the owner can ask for up to three throwaway versions of it, built
 at once, and keep the one closest to what he means, with pins that say what is wrong with it. Work that has no screen,
 and every risky kind, gets no sketch: it gets a «Qué va a pasar» record instead. The lane is off until the owner starts
 it for one idea; nothing in it starts on its own. Decision: [ADR 0017](adr/0017-sketches-are-a-lane-of-their-own-that-touches-nothing-real.md).
@@ -15,7 +15,7 @@ Only the owner starts one, from his session cookie (an MCP Bearer or a run's tok
 | `POST /api/projects/:slug/ideas/:key/sketches` `{count?: 1..3, screen?: bool}` | A round of `count` sketches (default 3), or «Qué va a pasar» instead (below) |
 | `GET /api/projects/:slug/ideas/:key/sketches` | The idea's rounds and their sketches |
 | `POST /api/projects/:slug/sketches/:round/keep` `{sketch, pins?}` | Keep one finished sketch; pins are a list or text, one per line |
-| `POST /api/projects/:slug/sketches/:round/discard` | Discard every sketch of the round (also the kept one, once its behaviours are written) |
+| `POST /api/projects/:slug/sketches/:round/discard` | Discard every sketch of the round (also the kept one, once its plan is written) |
 | `GET /api/projects/:slug/ideas/:key/what-happens` | The latest «Qué va a pasar» record, or `null` |
 | `POST /api/projects/:slug/ideas/:key/what-happens` | A fresh record; the dry run runs again |
 
@@ -71,8 +71,8 @@ ordinary run started in the same test gets all of them, for contrast.
   `discarded`, and their copies go through the existing teardown: `stopRun` for a live one, `removeBuildFolder` for
   the copy, `git branch -D` for the branch, and the footprint released. The round becomes `kept`.
 - A planner run (the product owner on the ten roles, the planner on the functions) is queued on the idea with a reason
-  that holds the kept sketch's branch, its answer and the pins, and asks for `propose_behaviour`. How behaviours work
-  is unchanged; the idea's stage is not touched.
+  that holds the kept sketch's branch, its answer and the pins, and asks for the idea's plan with `propose` (PLA-I93-5;
+  it asked for El mundo's behaviours before). The idea's stage is not touched.
 - **Discard** ends and tears down every sketch of a round, also the kept one when the owner is done with it.
 
 ## «Qué va a pasar»
@@ -118,5 +118,4 @@ On a machine with little memory (8 GB) the three sketches of a round do not star
 next one waits, held `machine` with `lane: "sketch"` in its detail, while another sketch of the project is live,
 unless the measured free memory leaves room for one more run over the floor (`min_free_mb`). When the reading is off
 there is no room, so they go one at a time. Only the sketch waits: other work in the queue keeps its own rules. Every
-sketch run is sealed as a worker (docs/sealed-runs.md): the sandbox is on, with the scenarios folder and Plania's own
-checkout unreadable, and it needs the subscription sign-in.
+sketch run is sealed as a worker (docs/sealed-runs.md): the sandbox is on, with Plania's own checkout unreadable, and it needs the subscription sign-in.

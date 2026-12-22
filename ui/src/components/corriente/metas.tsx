@@ -1,4 +1,4 @@
-// ADR 0022: Metas, the one place for goals (/ceo?v=metas). Company goals with the project goals under them, then the
+// ADR 0025: Metas, the one place for goals (/ceo?v=metas). Company goals with the project goals under them, then the
 // project goals with no company goal, grouped by project; each with its level, its share done and Subir / Bajar.
 // Closed goals hide behind one switch. Create and edit in the sheet below (MetaHoja); there is no delete.
 // The order is the server's (src/mcp/goal-order.ts); the rules are in lib/metas.ts.
@@ -219,18 +219,18 @@ export const MetaHoja = ({ goal, projects, empresa, onClose }: { goal: Goal | nu
           save.mutate(body);
         }}
       >
-        <label className="cor-field">
-          <span className="cor-text">{w.campoTitulo}</span>
+        <label className="hn-field">
+          <span className="hn-fl">{w.campoTitulo}</span>
           <input className="cor-input" value={title} maxLength={240} onChange={(e) => setTitle(e.target.value)} required data-control="meta-titulo" />
         </label>
-        <label className="cor-field">
-          <span className="cor-text">{w.campoPorque}</span>
+        <label className="hn-field">
+          <span className="hn-fl">{w.campoPorque}</span>
           <textarea className="cor-textarea" rows={2} value={why} maxLength={1000} onChange={(e) => setWhy(e.target.value)} data-control="meta-porque" />
-          <span className="cor-cap">{w.porqueAyuda}</span>
+          <span className="hn-note">{w.porqueAyuda}</span>
         </label>
         {goal ? null : (
-          <label className="cor-field">
-            <span className="cor-text">{w.campoDeQuien}</span>
+          <label className="hn-field">
+            <span className="hn-fl">{w.campoDeQuien}</span>
             <select className="cor-select" value={project ?? ""} onChange={(e) => setProject(e.target.value || null)} data-control="meta-de-quien">
               <option value="">{w.deCompania}</option>
               {projects.map((p) => (
@@ -243,19 +243,19 @@ export const MetaHoja = ({ goal, projects, empresa, onClose }: { goal: Goal | nu
         )}
         {project ? (
           <fieldset className="cor-field">
-            <legend className="cor-text">{w.campoEmpresa}</legend>
-            {opciones.length === 0 ? <span className="cor-cap">{w.sinMetasEmpresa}</span> : null}
+            <legend className="hn-fl">{w.campoEmpresa}</legend>
+            {opciones.length === 0 ? <span className="hn-note">{w.sinMetasEmpresa}</span> : null}
             {opciones.map((e) => (
               <label key={e.id} className="cor-check">
-                <input type="checkbox" checked={parents.includes(e.id)} onChange={(ev) => setParents((ps) => (ev.target.checked ? [...ps, e.id] : ps.filter((x) => x !== e.id)))} data-control="meta-empresa" />
+                <input type="checkbox" aria-label={e.title} checked={parents.includes(e.id)} onChange={(ev) => setParents((ps) => (ev.target.checked ? [...ps, e.id] : ps.filter((x) => x !== e.id)))} data-control="meta-empresa" />
                 {e.title}
               </label>
             ))}
-            <span className="cor-cap">{w.empresaAyuda}</span>
+            <span className="hn-note">{w.empresaAyuda}</span>
           </fieldset>
         ) : null}
         <fieldset className="cor-field">
-          <legend className="cor-text">{w.campoNivel}</legend>
+          <legend className="hn-fl">{w.campoNivel}</legend>
           <span className="cor-meta-niveles" role="radiogroup" aria-label={w.campoNivel}>
             {NIVELES.map((n) => (
               <Opt key={n} type="button" role="radio" aria-checked={priority === n} on={priority === n} onClick={() => setPriority(n)} data-control={`meta-nivel-${n}`}>
@@ -263,17 +263,17 @@ export const MetaHoja = ({ goal, projects, empresa, onClose }: { goal: Goal | nu
               </Opt>
             ))}
           </span>
-          {elevada ? <span className="cor-cap">{w.nivelHereda(w.nivel[goal!.effective_priority], elevada.title)}</span> : null}
+          {elevada ? <span className="hn-note">{w.nivelHereda(w.nivel[goal!.effective_priority], elevada.title)}</span> : null}
         </fieldset>
-        <span className="cor-hoja-two">
-          <label>
-            <span className="cor-text">{w.campoFecha}</span>
+        <span className="cor-hoja-two hn-two">
+          <label className="hn-field">
+            <span className="hn-fl">{w.campoFecha}</span>
             <input type="date" className="cor-input" value={date} onChange={(e) => setDate(e.target.value)} data-control="meta-fecha" />
-            <span className="cor-cap">{w.fechaAyuda}</span>
+            <span className="hn-note">{w.fechaAyuda}</span>
           </label>
           {goal ? (
-            <label>
-              <span className="cor-text">{w.campoEstado}</span>
+            <label className="hn-field">
+              <span className="hn-fl">{w.campoEstado}</span>
               <select className="cor-select" value={status} onChange={(e) => setStatus(e.target.value as GoalStatus)} data-control="meta-estado">
                 {(["active", "done", "dropped"] as const).map((s) => (
                   <option key={s} value={s}>

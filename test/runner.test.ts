@@ -254,6 +254,35 @@ test("I29-2 #1 / I2-13 #1 #2: the child env keeps Claude's sign-in, holds no Pla
   await runner.waitForAllRuns();
 });
 
+// PLA-334 check 1: a product owner's work run plans and never writes the app's code. Its settings refuse editing a
+// file, committing, pushing and opening a PR, and keep the plan writes it needs; Taller's run keeps editing.
+test("PLA-334 #1: a product owner work run that tries to edit a file of the app is refused by the run's wall", async () => {
+  const denyOf = (args: string[]) => (JSON.parse(readFileSync(args[args.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
+  const f = fakes();
+  await ready("micasa", "PO-WALL");
+  await wake("housi", f.deps, "PO-WALL");
+  const deny = denyOf(f.spawned[0]!.args);
+  for (const [t, c] of [["Edit", "src/app/vista.tsx"], ["Write", "src/app/nueva.tsx"], ["Bash", "git add -A"], ["Bash", "git commit -m x"], ["Bash", "git push -u origin jl/po-wall"], ["Bash", "gh pr create --title x"], ["Bash", "sed -i s/a/b/ src/app/vista.tsx"], ["mcp__plania__open_pr", null], ["mcp__plania__finish", null]] as const) {
+    assert.notEqual(deniedBy(t, c, deny), null, `${t} ${c ?? ""}`);
+  }
+  for (const [t, c] of [["mcp__plania__set_task", null], ["mcp__plania__create_task", null], ["mcp__plania__propose", null], ["Read", "src/app/vista.tsx"], ["Bash", "git status"], ["Bash", "git diff"]] as const) {
+    assert.equal(deniedBy(t, c, deny), null, `${t} ${c ?? ""} stays open to the PO`);
+  }
+  f.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+
+  // Taller's run on the same project still edits, commits and pushes.
+  const g = fakes();
+  await ready("micasa", "PO-WALL-T");
+  await wake("taller", g.deps, "PO-WALL-T");
+  const tallerDeny = denyOf(g.spawned[0]!.args);
+  for (const [t, c] of [["Edit", "src/app/vista.tsx"], ["Bash", "git commit -m x"], ["Bash", "git push -u origin jl/po-wall-t"]] as const) assert.equal(deniedBy(t, c, tallerDeny), null, `${t} ${c}`);
+  g.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+  g.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+});
+
 // PLA-I2-9 check 3: a run of Plania itself (the project's repo is the running server's checkout) carries the rules
 // that keep it off the live database, and does not start when its folder points at that database.
 test("I2-9 #3: a run of Plania itself gets the live-database rules, and refuses to start pointed at the live database", async () => {
@@ -266,7 +295,16 @@ test("I2-9 #3: a run of Plania itself gets the live-database rules, and refuses 
   const { args, env } = f.spawned[0]!;
   const deny = (JSON.parse(readFileSync(args[args.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
   for (const cmd of ["psql plania", "pnpm db:migrate", "pnpm server:restart", "DATABASE_URL=postgres://localhost/plania pnpm dev"]) assert.notEqual(deniedBy("Bash", cmd, deny), null, cmd);
-  assert.equal(env.DATABASE_URL, undefined);
+  // PLA-I103-16: the run's environment has no route to the live database. Every name for "the database" is the run
+  // folder's own test database; nothing in it points at the live one; a dev server it starts runs no jobs.
+  const { sameDatabase, testDatabaseName } = await import("../src/self/plania-self.js");
+  const testDb = testDatabaseName(f.spawned[0]!.cwd);
+  assert.match(testDb, /^plania_test_[0-9a-f]{6}$/);
+  assert.equal(new URL(env.DATABASE_URL!).pathname, `/${testDb}`);
+  assert.equal(new URL(env.DATABASE_URL!).password, "", "no password rides in the run's environment");
+  assert.deepEqual([env.PGDATABASE, env.PGHOST, env.PGPORT, env.PLANIA_JOBS, env.PLANIA_EVENT_WAKES], [testDb, "localhost", "5432", "0", "0"]);
+  for (const [k, v] of Object.entries(env)) assert.equal(sameDatabase(v, LIVE), false, `${k} points at the live database`);
+  for (const k of ["MCP_BEARER_TOKEN", "SESSION_SECRET"]) assert.equal(env[k], undefined, k);
   f.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
@@ -278,6 +316,8 @@ test("I2-9 #3: a run of Plania itself gets the live-database rules, and refuses 
   const otherArgs = g.spawned[0]!.args;
   const otherDeny = (JSON.parse(readFileSync(otherArgs[otherArgs.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
   assert.equal(deniedBy("Bash", "pnpm db:migrate", otherDeny), null);
+  // PLA-I103-16: and no database names of Plania's choosing: another project's run is as before.
+  for (const k of ["DATABASE_URL", "PGDATABASE", "PGHOST", "PGUSER", "PLANIA_JOBS"]) assert.equal(g.spawned[0]!.env[k], undefined, k);
   g.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
   g.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
@@ -438,18 +478,37 @@ test("I29-2 #3: modelUsage for 2 models gives one report_tokens call per model w
     { input: 120, output: 45, cr: 300, cc: 0 },
   );
   assert.notEqual(f.reports[0]!.run_id, f.reports[1]!.run_id);
-  const [run] = (await raw.query(`select status, summary, turns, tokens_total, claude_session_id from agent_runs`)).rows;
+  const [run] = (await raw.query(`select status, summary, turns, tokens_total, claude_session_id, cost_usd from agent_runs`)).rows;
   assert.equal(run.status, "ok");
   assert.equal(Number(run.tokens_total), 2 + 4 + 10835 + 16161 + 120 + 45 + 300);
   assert.equal(run.turns, 3);
   assert.equal(run.claude_session_id, "sess-aaaa-1111");
-  assert.equal(JSON.stringify(run).includes("0.13"), false);
+  // PLA-I96-2: the row holds the run's list-price cost, the sum of its models' figures; the summary does not.
+  assert.equal(run.cost_usd, 0.14);
+  assert.equal(String(run.summary).includes("0.1"), false);
   const hb = await runsOf("taller");
   assert.equal(hb.at(-1)!.status, "ok");
   assert.match(hb.at(-1)!.summary, /^ok: success, 3 turns, session sess-aaa/);
   // The stream's rate_limit_event became the plan reading.
   const reading = (await raw.query(`select status, five_hour_pct, seven_day_pct, source from plan_readings order by at desc limit 1`)).rows[0];
   assert.deepEqual({ ...reading, five_hour_pct: Number(reading.five_hour_pct) }, { status: "allowed", five_hour_pct: 21, seven_day_pct: 19, source: "stream" });
+});
+
+test("PLA-I96-2: a resumed session's run records its own tokens and cost, not the session's running total", async () => {
+  const f = fakes();
+  await ready("micasa", "RUN-OWN");
+  await wake("taller", f.deps, "RUN-OWN");
+  const child = f.spawned[0]!.child;
+  const own = { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 300, cacheCreationInputTokens: 40, costUSD: 0.02 };
+  child.write([
+    { type: "system", subtype: "init", session_id: "sess-own-1" },
+    resultEvent({ "claude-opus-5-5": { ...OPUS, costUSD: 0.5 } }, { session_id: "sess-own-1", model_usage_since_last_result: { "claude-opus-5-5": own } }),
+  ]);
+  child.exit(0);
+  await runner.waitForAllRuns();
+  const run = (await raw.query(`select tokens_total, cache_read_tokens, cost_usd from agent_runs where task_key = 'RUN-OWN'`)).rows[0];
+  assert.deepEqual({ total: Number(run.tokens_total), cacheRead: Number(run.cache_read_tokens), cost: run.cost_usd }, { total: 343, cacheRead: 300, cost: 0.02 });
+  assert.deepEqual(f.reports.filter((r) => r.run_id.includes("/claude-opus-5-5") && r.input === 1).map((r) => [r.input, r.output, r.cache_read, r.cache_create]), [[1, 2, 300, 40]]);
 });
 
 test("I29-2 #4: exit 143 with no result is 'fail: no result' with 0 tokens reported", async () => {
@@ -507,7 +566,7 @@ test("I29-2: stream and /usage parsers read the spike's real shapes", () => {
 
 // ---- PLA-I29-3: role prompts, goal and ticket
 
-test("I29-3 #2: --append-system-prompt-file on a session's first run, --resume and no prompt file after", async () => {
+test("I29-3 #2 (PLA-I95-6): --append-system-prompt-file on a session's first run, and with --resume after", async () => {
   const f = fakes();
   await ready("micasa", "RUN-RES", "Resume me");
   await wake("taller", f.deps, "RUN-RES");
@@ -524,7 +583,9 @@ test("I29-3 #2: --append-system-prompt-file on a session's first run, --resume a
 
   await wake("taller", f.deps, "RUN-RES");
   const second = f.spawned[1]!;
-  assert.equal(second.args.includes("--append-system-prompt-file"), false);
+  // PLA-I95-6: the CLI ignores it until the resumed session is compacted; after that the session's prompt is rendered
+  // from it, so it is passed every time.
+  assert.equal(second.args.includes("--append-system-prompt-file"), true);
   assert.deepEqual(second.args.slice(second.args.indexOf("--resume"), second.args.indexOf("--resume") + 2), ["--resume", "sess-aaaa-1111"]);
   second.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
   second.child.exit(0);
@@ -642,6 +703,61 @@ test("PLA-213: a step under an initiative based on main starts from the start br
   const own = await wake("taller", g.deps, "RUN-OWN-MAIN");
   assert.equal(own.run!.summary, "fail: base not allowed");
   assert.equal(g.spawned.length, 0);
+});
+
+// PLA-I89-2: an initiative's base follows the rule the runner applies to its steps. On a project whose work collects
+// on another branch, no base gives the start branch, a refused one is BASE_NOT_ALLOWED naming it, and a step starts.
+test("PLA-I89-2: an initiative without a base gets the start branch, a refused base is BASE_NOT_ALLOWED, and its step starts", async () => {
+  const { initiativeBaseAllowed, initiativeBases, defaultInitiativeBase } = await import("../src/runner/worktree.js");
+  const integ = { model: "integ", published: "main", integration: "staging" };
+  const trunk = { model: "trunk", published: "main", integration: null };
+  assert.equal(defaultInitiativeBase("sandbox", integ), "sandbox");
+  assert.equal(defaultInitiativeBase("sandbox", trunk), "main");
+  assert.deepEqual(initiativeBases("sandbox", integ), ["sandbox"]);
+  assert.deepEqual(initiativeBases("sandbox", trunk), ["sandbox", "main"]);
+  for (const b of ["main", "staging", "origin/main", "production"]) assert.equal(initiativeBaseAllowed(b, "sandbox", integ), false, b);
+  assert.equal(initiativeBaseAllowed("sandbox", "sandbox", integ), true);
+  assert.equal(initiativeBaseAllowed("main", "sandbox", trunk), true);
+  assert.equal(initiativeBaseAllowed("production", "sandbox", trunk), false);
+  assert.equal(initiativeBaseAllowed("develop", "sandbox", trunk), false);
+
+  const id = await projectId("workia");
+  const saved = (await raw.query(`select settings from projects where id = $1`, [id])).rows[0].settings;
+  // The old default here was the integration branch (staging), which the runner refuses: its start branch is sandbox.
+  await raw.query(`update projects set settings = settings || jsonb_build_object('release', jsonb_build_object('from', 'staging', 'into', 'main', 'env', 'production')) where id = $1`, [id]);
+  try {
+    const ini = (await writes.createTask(db, { project: "workia", kind: "initiative", title: "No base", scope: "s" } as never, ctx)) as { key: string };
+    assert.equal((await raw.query(`select base_branch from tasks where project_id = $1 and key = $2`, [id, ini.key])).rows[0].base_branch, "sandbox");
+
+    const refused = (e: { code?: string; detail?: { base?: string; allowed?: string[] } }, base: string) =>
+      e.code === "BASE_NOT_ALLOWED" && e.detail?.base === base && JSON.stringify(e.detail?.allowed) === JSON.stringify(["sandbox"]);
+    for (const base of ["main", "staging"]) {
+      await assert.rejects(() => writes.createTask(db, { project: "workia", kind: "initiative", title: "Bad base", scope: "s", base_branch: base } as never, ctx), (e) => refused(e as never, base));
+    }
+    const version = async () => (await raw.query(`select version from tasks where project_id = $1 and key = $2`, [id, ini.key])).rows[0].version as number;
+    const v = await version();
+    await assert.rejects(() => writes.setTask(db, { project: "workia", key: ini.key, base_branch: "main", version: v } as never, ctx), (e) => refused(e as never, "main"));
+    await writes.setTask(db, { project: "workia", key: ini.key, base_branch: "sandbox", version: await version() } as never, ctx);
+
+    const step = (await writes.createTask(db, { project: "workia", parent_key: ini.key, phase: 1, title: "Paso", scope: "s", checks: ["c"], status: "Ready" } as never, ctx)) as { key: string };
+    const f = fakes();
+    const res = await wake("taller", f.deps, step.key);
+    assert.notEqual(res.run?.summary, "fail: base not allowed", JSON.stringify(res));
+    assert.equal(f.spawned.length, 1);
+    f.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+    f.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+  } finally {
+    await raw.query(`update projects set settings = $2::jsonb where id = $1`, [id, JSON.stringify(saved)]);
+  }
+
+  // A trunk project (no integration branch) keeps its published branch as the default, and may name it.
+  const trunkIni = (await writes.createTask(db, { project: "micasa", kind: "initiative", title: "Trunk", scope: "s" } as never, ctx)) as { key: string };
+  assert.equal((await raw.query(`select base_branch from tasks where key = $1`, [trunkIni.key])).rows[0].base_branch, "main");
+  await assert.rejects(
+    () => writes.createTask(db, { project: "micasa", kind: "initiative", title: "Other", scope: "s", base_branch: "develop" } as never, ctx),
+    (e: { code?: string; detail?: { allowed?: string[] } }) => e.code === "BASE_NOT_ALLOWED" && JSON.stringify(e.detail?.allowed) === JSON.stringify(["sandbox", "main"]),
+  );
 });
 
 // ---- PLA-21: no token budgets (Jorge, 2026-11-12). The week's tokens are shown, never checked.
@@ -989,12 +1105,11 @@ test("I59-1: PUT /settings takes the company default and refuses a bad model", a
 
 // ---- PLA-I83-7: Trabajo encerrado (settings.sealed), the Mac wall in the run's settings
 
-const scenariosDir = path.join(scratch, "scenarios");
 const planiaCheckout = path.join(scratch, "plania-checkout");
 const LIVE_DB = "postgres://owner@localhost:5432/plania";
-// A run that may be sealed: the subscription sign-in (no API key), a scenarios folder of the test's own, a checkout.
+// A run that may be sealed: the subscription sign-in (no API key) and a checkout. PLA-I93-5: no scenarios folder any more.
 const sealedDeps = (f: ReturnType<typeof fakes>) => {
-  const env: NodeJS.ProcessEnv = { ...f.deps.env, PLANIA_SCENARIOS_DIR: scenariosDir, DATABASE_URL: LIVE_DB };
+  const env: NodeJS.ProcessEnv = { ...f.deps.env, DATABASE_URL: LIVE_DB };
   delete env.ANTHROPIC_API_KEY;
   delete env.anthropic_auth_token;
   // PLA-257: the other Plania places come from a fixed list here, never this machine's home.
@@ -1041,7 +1156,6 @@ test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the l
   // First an ordinary run, so there is a session to resume.
   await wake("taller", deps, "SEAL-W");
   await finish(f.spawned[0]!);
-  mkdirSync(path.join(scenariosDir, "workia"), { recursive: true });
   await setSealed({ runs: "all" });
   await wake("taller", deps, "SEAL-W");
   const s = f.spawned[1]!;
@@ -1050,10 +1164,10 @@ test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the l
   assert.equal(settings.sandbox.enabled, true);
   assert.equal(settings.sandbox.failIfUnavailable, true);
   assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
-  assert.deepEqual(settings.sandbox.filesystem.denyRead, [scenariosDir, planiaCheckout, OTHER_PLANIA]);
-  assert.ok(settings.sandbox.filesystem.allowRead.every((p) => !p.startsWith(scenariosDir)));
+  assert.deepEqual(settings.sandbox.filesystem.denyRead, [planiaCheckout, OTHER_PLANIA]);
+  assert.ok(settings.sandbox.filesystem.allowRead.every((p) => !p.startsWith(planiaCheckout) || p.endsWith("heavy-shim.mjs")));
   const deny = settings.permissions.deny;
-  for (const [t, c] of [["Read", `${scenariosDir}/micasa/a.md`], ["Grep", scenariosDir], ["Glob", `${scenariosDir}/workia/*.md`], ["Read", `${planiaCheckout}/.env`], ["Read", `${planiaCheckout}/.env.local`], ["Read", `${OTHER_PLANIA}/.env`]] as const) {
+  for (const [t, c] of [["Read", `${planiaCheckout}/.env`], ["Read", `${planiaCheckout}/.env.local`], ["Read", `${OTHER_PLANIA}/.env`]] as const) {
     assert.notEqual(deniedBy(t, c, deny), null, `${t} ${c}`);
   }
   // Check 9: the live database, as for a run of Plania itself.
@@ -1062,10 +1176,7 @@ test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the l
   // No connection: the MCP config holds Plania's server only.
   const mcp = JSON.parse(readFileSync(s.args[s.args.indexOf("--mcp-config") + 1]!, "utf8")) as { mcpServers: Record<string, unknown> };
   assert.deepEqual(Object.keys(mcp.mcpServers), ["plania"]);
-  // The folder exists, mode 700; one event, names only.
-  const { statSync } = await import("node:fs");
-  assert.equal(statSync(path.join(scenariosDir, "micasa")).mode & 0o777, 0o700);
-  assert.equal(statSync(scenariosDir).mode & 0o777, 0o700);
+  // One event, names only.
   const ev = await sealedEvents("SEAL-W");
   assert.equal(ev.length, 1);
   assert.deepEqual(Object.keys(ev[0]!).sort(), ["kind", "run_id"]);
@@ -1079,7 +1190,7 @@ test("I83-7: a sealed run with an API-key sign-in, or a folder inside a hidden o
   const f = fakes();
   await ready("micasa", "SEAL-KEY");
   // The fakes' env carries ANTHROPIC_API_KEY (and no strip): a key sign-in.
-  await wake("taller", { ...f.deps, env: { ...f.deps.env, PLANIA_SCENARIOS_DIR: scenariosDir }, serverRoot: planiaCheckout }, "SEAL-KEY");
+  await wake("taller", { ...f.deps, env: { ...f.deps.env }, serverRoot: planiaCheckout }, "SEAL-KEY");
   assert.equal(f.spawned.length, 0, "no process started");
   const [row] = (await raw.query(`select status, summary from agent_runs where task_key = 'SEAL-KEY' order by queued_at desc limit 1`)).rows as { status: string; summary: string }[];
   assert.equal(row!.status, "fail");

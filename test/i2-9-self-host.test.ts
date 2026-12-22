@@ -11,7 +11,8 @@ import pg from "pg";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ADMIN_URL, TEST_DATABASE_URL, TEST_DB } from "./helpers.js";
-import { copyDatabaseUrl, isSelfProject, liveDatabaseName, rewriteEnvText, sameDatabase, selfCopyEnv, selfRunProblem } from "../src/self/plania-self.js";
+import { createHash } from "node:crypto";
+import { copyDatabaseUrl, isSelfProject, liveDatabaseName, rewriteEnvText, sameDatabase, selfCopyEnv, selfRunEnv, selfRunProblem, testDatabaseName } from "../src/self/plania-self.js";
 import { defaultSelfDbBuild, selfCopyDatabase, selfCopyEnvFile } from "../src/self/self-copy.js";
 import { readLastGood, recordsGoodStart, restartWithFallback, writeLastGood, type GoodStart, type RestartDeps } from "../src/ops/last-good.js";
 import { DENY_RULES, deniedBy, selfRules } from "../src/runner/deny.js";
@@ -187,6 +188,26 @@ test("check 3: the check refuses a run whose variables or folder point at the li
   assert.match(selfRunProblem({}, cwd, LIVE)!, /\.env\.local/);
   writeFileSync(path.join(cwd, ".env.local"), "DATABASE_URL=postgres://localhost/plania_test_abc\n");
   assert.equal(selfRunProblem({}, cwd, LIVE), null);
+});
+
+test("PLA-I103-16: a run of Plania starts with every database name on its folder's own test database, never the live one", () => {
+  const cwd = path.join(TMP, "wt", "pla-1");
+  const env = selfRunEnv(LIVE, cwd, { PLANIA_TEST_PGUSER: "tester" }, "darwin")!;
+  const name = testDatabaseName(cwd);
+  // The same name the checkout's own tests build (test/helpers.ts): plania_test_<6 hex of its root>.
+  assert.equal(name, `plania_test_${createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 6)}`);
+  assert.deepEqual(env, { DATABASE_URL: `postgres://tester@localhost:5432/${name}`, PGHOST: "localhost", PGPORT: "5432", PGUSER: "tester", PGDATABASE: name, PLANIA_JOBS: "0", PLANIA_EVENT_WAKES: "0" });
+  for (const v of Object.values(env)) assert.equal(sameDatabase(v, LIVE), false);
+  // The start check agrees: nothing in it points at the live database.
+  assert.equal(selfRunProblem(env, null, LIVE), null);
+  // Another folder, another database; the live URL's password never rides along.
+  assert.notEqual(selfRunEnv(LIVE, path.join(TMP, "wt", "pla-2"), {}, "darwin")!.PGDATABASE, name);
+  const word = "w".repeat(12);
+  assert.equal(selfRunEnv(`postgres://owner:${word}@localhost:5432/plania`, cwd, {}, "darwin")!.DATABASE_URL!.includes(word), false);
+  // Windows defaults to the postgres role, as the tests do.
+  assert.equal(selfRunEnv(LIVE, cwd, {}, "win32")!.PGUSER, "postgres");
+  // A live database that is that very test database: no environment, and the runner does not start the run.
+  assert.equal(selfRunEnv(`postgres://tester@localhost:5432/${name}`, cwd, { PLANIA_TEST_PGUSER: "tester" }, "darwin"), null);
 });
 
 // ---- check 2: a broken commit does not leave the live server down

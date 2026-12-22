@@ -1,4 +1,4 @@
-// ADR 0022, protocol 2.31: a PO proposes another level for one of its project's goals (propose kind priority). Te toca
+// ADR 0025, protocol 2.41: a PO proposes another level for one of its project's goals (propose kind priority). Te toca
 // shows Sí / No; Sí sets the level as the owner's screen does, No changes nothing, and neither makes a ticket.
 // Throwaway DB, fake values only.
 import assert from "node:assert/strict";
@@ -118,7 +118,7 @@ test("No changes nothing; a goal gone by the time of Sí is refused and the prop
 
 test("the MCP tool takes kind priority; the protocol and the PO's kit say the level is the owner's", async () => {
   const { instructions, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
-  assert.equal(PROTOCOL_VERSION, "2.31");
+  assert.equal(PROTOCOL_VERSION, "2.41");
   assert.match(instructions(false), /another level for one of its goals: propose/);
   const { readFileSync } = await import("node:fs");
   const kit = readFileSync(new URL("../kit/roles/product-owner.md", import.meta.url), "utf8");

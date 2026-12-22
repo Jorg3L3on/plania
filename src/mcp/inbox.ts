@@ -93,7 +93,7 @@ async function evidenceOf(db: Q, taskId: string | null) {
   const [open] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(checks)
-    .where(and(eq(checks.taskId, taskId), eq(checks.done, false), isNull(checks.waivedAt)));
+    .where(and(eq(checks.taskId, taskId), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt)));
   return { last_pass: last ? { kind: last.kind, cite: last.cite, at: iso(last.at) } : null, open_checks: open?.n ?? 0 };
 }
 

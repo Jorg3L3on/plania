@@ -53,7 +53,7 @@ export const holdOf = (own: AgentFacts, capacity: CapacityFacts): Hold | null =>
 
 // ---- The facts, read from the database
 
-// ADR 0022: the project's #1 goal, the same one Compañía shows (src/mcp/goal-top.ts).
+// ADR 0025: the project's #1 goal, the same one Compañía shows (src/mcp/goal-top.ts).
 export async function projectGoal(db: Q, projectId: string): Promise<{ title: string; why: string } | null> {
   const goal = await topProjectGoal(db, projectId);
   return goal ? { title: goal.title, why: goal.why } : null;

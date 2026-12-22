@@ -47,7 +47,8 @@ export function highestMigrationIn(repo: string, read: (dir: string) => string[]
   }
   return top;
 }
-export type SequenceDeps = { repoHighest?: (name: string) => number | null };
+// ownClaimOnly (PLA-306): the caller has no ops scope, so it may reserve a migration number only for a ticket it holds.
+export type SequenceDeps = { repoHighest?: (name: string) => number | null; ownClaimOnly?: boolean };
 
 async function widthOf(db: Q, projectId: string, name: string): Promise<number> {
   const [row] = await db
@@ -84,6 +85,7 @@ export async function reserveSequence(
   deps: SequenceDeps = {},
 ) {
   if (!NAME.test(input.name)) throw new ToolError("INVALID_SEQUENCE", { pattern: NAME.source });
+  if (deps.ownClaimOnly && input.name !== MIGRATION_SEQUENCE) throw new ToolError("RESERVE_NOT_ALLOWED", { reason: "not_migration" });
   for (const [field, n] of [["at_least", input.at_least], ["value", input.value], ["width", input.width]] as const) {
     if (n !== undefined && (!Number.isInteger(n) || n < (field === "width" ? 1 : 0) || n > 999_999)) {
       throw new ToolError("INVALID_SEQUENCE", { field });
@@ -92,6 +94,12 @@ export async function reserveSequence(
   const p = await findProject(db, input.project);
   return writeTx(db, p, ctx, async (tx, emit) => {
     const task = await requireTask(tx, p.id, input.task_key);
+    if (deps.ownClaimOnly) {
+      const lease = task.leaseUntil ? new Date(task.leaseUntil).getTime() : 0;
+      if (!task.owner || task.owner.session_id !== ctx.actor.session_id || lease <= Date.now()) {
+        throw new ToolError("RESERVE_NOT_ALLOWED", { reason: "not_your_ticket", task_key: task.key });
+      }
+    }
     // First use creates the counter. width is fixed by the first reservation.
     await tx
       .insert(sequences)

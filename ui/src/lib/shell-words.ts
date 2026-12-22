@@ -14,6 +14,8 @@ export const SHELL = defineWords({
     // PLA-273: the live stream has been down a while; what the screen shows may be old.
     staleBanner: "Sin conexión en vivo con Plania: lo que ves puede no estar al día.",
     reload: "Recargar",
+    // PLA-356: said once for every project; it goes away with the next run that works.
+    signedOut: "Claude no tiene la sesión iniciada en la Mac, así que el equipo no puede trabajar. Abre la Terminal, escribe claude, entra con tu cuenta y vuelve a despertar lo que se quedó parado.",
     pushOn: "Te avisaremos en este dispositivo",
     pushNotOn: "No se activaron los avisos.",
     pushFailed: "No se pudieron cambiar los avisos.",
@@ -23,6 +25,7 @@ export const SHELL = defineWords({
     close: "Cerrar",
     quality: "Calidad del trabajo",
     tokens: "Tokens de agentes",
+    light: "Plania Light",
     theme: "Tema",
     logout: "Salir",
     themeLight: "Claro",
@@ -45,6 +48,7 @@ export const SHELL = defineWords({
     offlineBanner: "Offline: the data may be out of date.",
     staleBanner: "No live connection to Plania: what you see may be out of date.",
     reload: "Reload",
+    signedOut: "Claude is not signed in on the Mac, so the team cannot work. Open the Terminal, type claude, sign in with your account, then wake what stopped again.",
     pushOn: "We will let you know on this device",
     pushNotOn: "Notifications were not turned on.",
     pushFailed: "Could not change notifications.",
@@ -53,6 +57,7 @@ export const SHELL = defineWords({
     close: "Close",
     quality: "Quality of the work",
     tokens: "Agent tokens",
+    light: "Plania Light",
     theme: "Theme",
     logout: "Sign out",
     themeLight: "Light",

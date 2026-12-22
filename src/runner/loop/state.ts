@@ -8,15 +8,18 @@
 // its store had no join. The workable parts are upstream's SQL fragments (src/state/workable.ts) read as columns.
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { agentRuns, agents as agentsTable, behaviours, events, goals as goalsTable, nightMissions, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
+import { agentRuns, agents as agentsTable, events, goals as goalsTable, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
 import { DISMISSED_ANSWER } from "../../mcp/questions.js";
+import { LEGACY, OWNER } from "../../owner.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
-import { worldOn } from "../../world/settings.js";
+import { parentsOf } from "../../state/started.js";
 import { crewOf, functionDefs, functionOf } from "../functions.js";
 import { roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
-import { ACTIVE_RUN, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
+import { noProgressOf } from "../../state/no-progress.js";
+import { failReason } from "../start-failures.js";
+import { ACTIVE_RUN, MACHINE_START_FAILURES, markStaleStarts, markStartRetries, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
 
 const RUNNER_ADAPTER = "claude_code";
 // Ended runs older than this cannot discharge a want any more: every trigger the state still holds is newer.
@@ -39,12 +42,15 @@ async function read(q: Db, now: Date): Promise<LoopState> {
 
   // 2, 3. Projects (a small table) and when each was last resumed (project.runs_resumed).
   const projectRows = await q.select({ id: projectsTable.id, slug: projectsTable.slug, runsPaused: projectsTable.runsPaused, settings: projectsTable.settings }).from(projectsTable);
-  const resumedRows = await q
-    .select({ projectId: events.projectId, at: sql<Date>`max(${events.createdAt})` })
+  // PLA-I92-5: and when each was last paused (project.runs_paused), so a resume's leftovers are told from new work. One
+  // read for both.
+  const switchRows = await q
+    .select({ projectId: events.projectId, type: events.type, at: sql<Date>`max(${events.createdAt})` })
     .from(events)
-    .where(eq(events.type, "project.runs_resumed"))
-    .groupBy(events.projectId);
-  const resumed = new Map(resumedRows.map((r) => [r.projectId, ms(r.at)!]));
+    .where(inArray(events.type, ["project.runs_resumed", "project.runs_paused"]))
+    .groupBy(events.projectId, events.type);
+  const resumed = new Map(switchRows.filter((r) => r.type === "project.runs_resumed").map((r) => [r.projectId, ms(r.at)!]));
+  const pausedAtOf = new Map(switchRows.filter((r) => r.type === "project.runs_paused").map((r) => [r.projectId, ms(r.at)!]));
   // PLA-258: when each project's newest active goal was set.
   const goalRows = await q
     .select({ projectId: goalsTable.projectId, at: sql<Date>`max(${goalsTable.updatedAt})` })
@@ -61,6 +67,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     nextFirst: p.settings.next_first ?? null,
     crew: crewOf(p.settings),
     goalAt: goalAt.get(p.id) ?? null,
+    pausedAt: pausedAtOf.get(p.id) ?? null,
   }));
 
   // 4. The runner seats (role by roleOf, as admission reads it).
@@ -84,7 +91,11 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     .from(agentRuns)
     .where(inArray(agentRuns.status, [...ACTIVE_RUN]))
     .union(q.select(runCols).from(agentRuns).where(gt(agentRuns.queuedAt, since)));
-  const runs: LRun[] = runRows.map((x) => ({ id: x.id, agentId: x.agentId, projectId: x.projectId, taskKey: x.taskKey, workKey: x.workKey, status: x.status as LRunStatus, trigger: x.trigger, lane: x.lane, queuedAt: x.queuedAt.getTime(), stopReason: x.stopReason ?? null, ...(x.status === "skipped" && x.summary === "skipped: no goal" ? { noGoal: true } : {}) }));
+  const runs: LRun[] = runRows.map((x) => ({ id: x.id, agentId: x.agentId, projectId: x.projectId, taskKey: x.taskKey, workKey: x.workKey, status: x.status as LRunStatus, trigger: x.trigger, lane: x.lane, queuedAt: x.queuedAt.getTime(), stopReason: x.stopReason ?? null, ...(x.status === "skipped" && x.summary === "skipped: no goal" ? { noGoal: true } : {}), ...(x.status === "fail" && MACHINE_START_FAILURES.has(failReason(x.summary ?? "") ?? "") ? { machineStart: true } : {}) }));
+  // PLA-342: a machine start failure a later started run proves stale is no turn had.
+  markStaleStarts(runs);
+  // PLA-I108-1: nor is one whose slot still has start retries left.
+  markStartRetries(runs);
   // A runner session names its run by the first hex of the run id (src/runner/run-session.ts); the newest wins a tie.
   const byQueued = [...runs].sort((a, b) => b.queuedAt - a.queuedAt).map((run) => ({ run, hex: run.id.replace(/-/g, "") }));
   const runOfSession = (sessionId: string | null | undefined): LRun | null => {
@@ -112,6 +123,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       title: string;
       work_type: string | null;
       priority: string | null;
+      origin: string | null;
       owner_agent: string | null;
       owner: Actor | null;
       status_changed_at: Date | null;
@@ -122,7 +134,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       no_live_lease: boolean;
     }>(sql`
       select ${tasks.id} as id, ${tasks.key} as key, ${tasks.projectId} as project_id, ${tasks.parentId} as parent_id,
-        ${tasks.status} as status, ${tasks.title} as title, ${tasks.workType} as work_type, ${tasks.priority} as priority,
+        ${tasks.status} as status, ${tasks.title} as title, ${tasks.workType} as work_type, ${tasks.priority} as priority, ${tasks.origin} as origin,
         ${tasks.ownerAgent} as owner_agent, ${tasks.owner} as owner, ${tasks.statusChangedAt} as status_changed_at,
         ${tasks.createdAt} as created_at, ${unblocked} as unblocked, ${parentNotOnHold} as parent_not_on_hold,
         ${notPersonOwned} as not_person_owned, ${noLiveLease} as no_live_lease
@@ -133,18 +145,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const inReviewIds = ticketRows.filter((t) => t.status === ST.inReview).map((t) => t.id);
   const parentIds = [...new Set(ticketRows.map((t) => t.parent_id).filter((x): x is string => !!x))];
 
-  // 7. Parents, and whether each was built from an idea the owner said «Constrúyelo» to (PLA-164).
-  const parentRows = parentIds.length
-    ? (
-        await q.execute<{ id: string; status: string; built_by_owner: boolean }>(sql`
-          select par.id, par.status, exists (
-            select 1 from tasks i join events e on e.task_id = i.id and e.type = 'pedido.construir'
-            where i.project_id = par.project_id and i.kind = 'idea' and i.promoted_to = par.key
-          ) as built_by_owner
-          from tasks par where par.id in (${ids(parentIds)})`)
-      ).rows
-    : [];
-  const parents = new Map(parentRows.map((p) => [p.id, p]));
+  // 7. Parents, and whether each started (PLA-164's «Constrúyelo», PLA-301's one rule: src/state/started.ts).
+  const parents = await parentsOf(q, parentIds);
 
   // 8. Ready tickets' blockers, and each blocker's status moves, newest first (PR #20: when it began to hold).
   const blockerRows = readyIds.length
@@ -213,19 +215,9 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const reviewOf = new Map<string, number>();
   for (const r of reviewRows) reviewOf.set(`${r.taskId}:${r.type}`, ms(r.at)!);
 
-  // 10b. PLA-I84-1 (El mundo): Ready tickets of projects with the world on that have an approved behaviour with no hidden
-  // scenario (rule scenarios-first). No query when no project has the world on.
-  const worldProjects = new Set(projectRows.filter((p) => worldOn(p.settings)).map((p) => p.id));
-  const worldReady = ticketRows.filter((t) => t.status === ST.ready && worldProjects.has(t.project_id)).map((t) => t.id);
-  const pendingRows = worldReady.length
-    ? await q
-        .selectDistinct({ taskId: behaviours.taskId })
-        .from(behaviours)
-        .where(and(inArray(behaviours.taskId, worldReady), eq(behaviours.state, "approved"), sql`not exists (select 1 from scenarios s where s.behaviour_id = ${behaviours.id})`))
-    : [];
-  const scenariosPendingOf = new Set(pendingRows.map((r) => r.taskId));
-  // PLA-I86-4: tickets a night mission is working or verifying.
-  const inMissionOf = new Set((await q.select({ taskId: nightMissions.taskId }).from(nightMissions).where(inArray(nightMissions.state, ["working", "verifying"]))).map((r) => r.taskId));
+  // 10b. PLA-I99-7: Ready and In progress tickets whose seat ended holding them without moving them, and how many times
+  // in a row (src/runner/held-turns.ts). One read for all of them.
+  const stalls = await noProgressOf(q, ticketRows.filter((t) => t.status === ST.ready || t.status === ST.inProgress).map((t) => t.id));
 
   const tasksOut: LTask[] = [];
   for (const t of ticketRows) {
@@ -248,36 +240,43 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       owner,
       workType: t.work_type,
       priority: t.priority,
+      origin: t.origin,
+      parentKey: parent?.key ?? null,
       prueba: t.title.includes("[PRUEBA]"),
       blocked: !t.unblocked,
       leaseLive,
       personOwned: !t.not_person_owned,
       parentHeld: !t.parent_not_on_hold,
-      parentStarted: parent ? parent.status === ST.active || (parent.status !== ST.onHold && !!parent.built_by_owner) : null,
+      parentStarted: parent ? parent.started : null,
       statusAt: ms(t.status_changed_at ?? t.created_at)!,
       unblockedAt: t.status === ST.ready ? (unblockedAtOf.get(t.id) ?? null) : null,
       handedBackBy: t.status === ST.ready ? (handedBackOf.get(t.id) ?? null) : null,
       heldByEndedRun,
+      noProgress: stalls.has(t.id) ? { agentId: stalls.get(t.id)!.agentId, turns: stalls.get(t.id)!.turns } : null,
       ciRedAt: reviewOf.get(`${t.id}:pr.ci_failed`) ?? null,
       reviewAt: reviewOf.get(`${t.id}:pr.reviewed`) ?? null,
-      ...(scenariosPendingOf.has(t.id) ? { scenariosPending: true } : {}),
-      ...(inMissionOf.has(t.id) ? { inMission: true } : {}),
     });
   }
 
   // 11. Open ideas, then each one's newest stage change (task.updated whose changes.stage is a pair) and newest
   // «Constrúyelo» (pedido.construir), in one read.
   const ideaRows = await q
-    .select({ id: tasks.id, key: tasks.key, projectId: tasks.projectId, status: tasks.status, title: tasks.title, workType: tasks.workType, ownerAgent: tasks.ownerAgent, stage: tasks.stage, origin: tasks.origin, promotedTo: tasks.promotedTo, createdAt: tasks.createdAt })
+    .select({ id: tasks.id, key: tasks.key, projectId: tasks.projectId, status: tasks.status, title: tasks.title, workType: tasks.workType, ownerAgent: tasks.ownerAgent, stage: tasks.stage, route: tasks.route, origin: tasks.origin, promotedTo: tasks.promotedTo, createdAt: tasks.createdAt })
     .from(tasks)
     .where(and(eq(tasks.kind, "idea"), eq(tasks.status, ST.open)));
   const ideaIds = ideaRows.map((t) => t.id);
+  // PLA-I92-5: in the same read, the owner's newest write on each (an old idea he has not touched since a pause stays put).
   const ideaEvents = ideaIds.length
     ? (
         await q.execute<{ task_id: string; type: string; created_at: Date }>(sql`
-          select distinct on (task_id, type) task_id, type, created_at from events
-          where task_id in (${ids(ideaIds)})
-            and (type = 'pedido.construir' or (type = 'task.updated' and jsonb_typeof(payload->'changes'->'stage') = 'array'))
+          select distinct on (task_id, type) task_id, type, created_at from (
+            select task_id, type, created_at, id from events
+            where task_id in (${ids(ideaIds)})
+              and (type = 'pedido.construir' or (type = 'task.updated' and jsonb_typeof(payload->'changes'->'stage') = 'array'))
+            union all
+            select task_id, 'owner' as type, created_at, id from events
+            where task_id in (${ids(ideaIds)}) and lower(actor->>'agent') in (${OWNER}, ${LEGACY.agent})
+          ) e
           order by task_id, type, id desc`)
       ).rows
     : [];
@@ -299,15 +298,18 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       parentHeld: false,
       parentStarted: null,
       statusAt: createdAt,
+      createdAt,
       handedBackBy: null,
       heldByEndedRun: null,
       ciRedAt: null,
       reviewAt: null,
       stage: t.stage,
+      route: t.route,
       stageAt: ideaAt.get(`${t.id}:task.updated`) ?? createdAt,
       origin: t.origin,
       promotedTo: t.promotedTo,
       buildAskedAt: ideaAt.get(`${t.id}:pedido.construir`) ?? null,
+      ownerTouchedAt: ideaAt.get(`${t.id}:owner`) ?? null,
     });
   }
 

@@ -224,7 +224,7 @@ test("check 3 (D7): a paused project gets no message and no wake; both happen on
   assert.equal((await messages("zigzag")).length, 0);
   assert.equal((await runsOf("po-zigzag")).length, 0);
   const waiting = await progress(out.request_id);
-  assert.deepEqual(waiting.ideas.find((i) => i.code === "Z3"), { code: "Z3", slug: "zigzag", project: "Zigzag", title: "Route history", state: "waiting_paused", note: "Zigzag runs are paused", result: null });
+  assert.deepEqual(waiting.ideas.find((i) => i.code === "Z3"), { code: "Z3", slug: "zigzag", project: "Zigzag", title: "Route history", state: "waiting_paused", note: "Zigzag runs are paused", round: 1, request_id: waiting.id, initiative_title: null, result: null });
 
   // Runs on: the asistente tick posts and wakes once.
   await raw.query(`update projects set runs_paused = false where slug = 'zigzag'`);
@@ -319,7 +319,8 @@ test("PLA-I43-2 check 1: the message leaves no {{…}} and lists every chosen id
   assert.match(body, /- Flags: none/);
   assert.match(body, /- Source: workia/);
   assert.match(body, new RegExp(`brief-plan:${req}:W1:idea`));
-  assert.match(body, /Steps: idea, idea-doc, initiative, plan-doc, ticket-1/);
+  assert.match(body, /Steps: idea, idea-doc, shape \(the stage move\), initiative, plan-doc, ticket-1/);
+  assert.match(body, /W1 -> ticket ABC-31; W2 -> extend ABC-I14/);
   assert.match(body, /NEVER "Ready"/);
   // A cross-app idea is planned in the home project.
   const x = plan.planMessage({ briefDate: "2026-11-14", requestId: req, projectSlug: "plania", ideas: [IDEAS[6]!] as never });
@@ -333,7 +334,7 @@ test("PLA-I43-2: request ids are brief-plan:<request>:<code>:<step> and parse ba
   assert.equal(plan.planRequestId(req, "W1", "idea"), `brief-plan:${req}:W1:idea`);
   assert.equal(plan.planRequestId(req, "W1", "ticket-2"), `brief-plan:${req}:W1:ticket-2`);
   assert.throws(() => plan.planRequestId(req, "W1", "anything"), /unknown step/);
-  assert.deepEqual(plan.parsePlanRequestId(`brief-plan:${req}:Z3:plan-doc`), { requestId: req, code: "Z3", step: "plan-doc" });
+  assert.deepEqual(plan.parsePlanRequestId(`brief-plan:${req}:Z3:plan-doc`), { requestId: req, code: "Z3", step: "plan-doc", round: 1 });
   assert.equal(plan.parsePlanRequestId(`brief-plan:${req}:Z3:bogus`), null);
   assert.equal(plan.parsePlanRequestId("morning_brief:projection:x"), null);
 });
@@ -517,4 +518,149 @@ test("parsePlanLine reads each entry of the closing line", () => {
   const m = plan.parsePlanLine(`Done.\nBrief plan ${req}: W1 -> WRK-I18 (4 tickets, Backlog); W2 -> duplicate of WRK-IDEA7.`, req);
   assert.deepEqual([...m], [["W1", "WRK-I18 (4 tickets, Backlog)"], ["W2", "duplicate of WRK-IDEA7"]]);
   assert.equal(plan.parsePlanLine("Brief plan other: W1 -> X", req).size, 0);
+});
+
+// ---- PLA-I88-15: the PO chooses a shape per idea; the result check reads each one
+
+test("PLA-I88-15: parseEntry reads every shape, the old initiative form and an optional why", () => {
+  const e = plan.parseEntry;
+  assert.deepEqual(e("ticket WRK-31"), { shape: "ticket", key: "WRK-31", keys: [], why: null });
+  assert.deepEqual(e("extend WRK-I14 (WRK-I14-6, WRK-I14-7): it fits the billing work"), { shape: "extend", key: "WRK-I14", keys: ["WRK-I14-6", "WRK-I14-7"], why: "it fits the billing work" });
+  assert.deepEqual(e("initiative WRK-I19 (4 tickets)"), { shape: "initiative", key: "WRK-I19", keys: [], why: null });
+  assert.deepEqual(e("WRK-I18 (4 tickets, Backlog)"), { shape: "initiative", key: "WRK-I18", keys: [], why: null });
+  assert.equal(e("sketch first WRK-IDEA9").shape, "sketch_first");
+  assert.equal(e("research_first WRK-IDEA9").shape, "research_first");
+  assert.deepEqual(e("duplicate of WRK-IDEA7"), { shape: "duplicate", key: "WRK-IDEA7", keys: [], why: null });
+  assert.deepEqual(e("not now: the goal this quarter is retention (WRK-I2)"), { shape: "not_now", key: null, keys: [], why: "the goal this quarter is retention (WRK-I2)" });
+  assert.equal(e("proposed instead").shape, "proposed");
+  assert.equal(e("something else").shape, null);
+});
+
+test("PLA-I88-16: closing lines as PO runs really write them (short id, Spanish words, asides) read as meant", () => {
+  const req = "11111111-2222-4333-8444-555555555555";
+  const read = (body: string) => [...plan.parsePlanLine(body, req)].map(([c, t]) => [c, plan.parseEntry(t)]);
+  const one =
+    "Plan del brief 11111111: W1 -> ticket WRK-67 (un cambio chico); W2 -> extiende WRK-I15 con WRK-I15-4 (una escena, espera WRK-I15-2); W3 -> iniciativa WRK-I16 (4 fases: enlace, registro, reporte, descuento). Todo queda en Backlog. Necesito de ti: el monto.";
+  assert.deepEqual(read(one), [
+    ["W1", { shape: "ticket", key: "WRK-67", keys: [], why: null }],
+    ["W2", { shape: "extend", key: "WRK-I15", keys: ["WRK-I15-4"], why: null }],
+    ["W3", { shape: "initiative", key: "WRK-I16", keys: [], why: null }],
+  ]);
+  const two =
+    "Plan W4, W5, W6 (brief 11111111): W4 -> sketch first, idea WRK-IDEA12, ya en research; W5 -> duplicado de WRK-I13 (ya está hecho, WRK-I13-2); W6 -> no ahora: choca con una decisión fijada («sin envíos automáticos, $0»). Necesito: dime si sigo.";
+  const got = read(two) as [string, ReturnType<typeof plan.parseEntry>][];
+  assert.deepEqual(got.map(([c, x]) => [c, x.shape, x.key]), [["W4", "sketch_first", "WRK-IDEA12"], ["W5", "duplicate", "WRK-I13"], ["W6", "not_now", null]]);
+  assert.equal(got[2]![1].why, "choca con una decisión fijada («sin envíos automáticos, $0»)", "the sentence after the entry is not its why");
+  assert.equal(read("W1 -> ticket WRK-67").length, 0, "a body that does not name the request reads as nothing");
+  assert.deepEqual(read("Listo (11111111). W1 -> ticket WRK-67; W2 -> ahora no: cuesta dinero")[1], ["W2", { shape: "not_now", key: null, keys: [], why: "cuesta dinero" }], "no heading: from the first code");
+});
+
+test("PLA-I88-15 checks 1-6: ticket, extend and initiative; promoted_to set, Ready put back, a retry makes nothing twice", async () => {
+  // An open initiative with one ticket already, made earlier by someone else: extend must not count that ticket.
+  const other = { actor: { agent: "po-workia", session_id: "earlier-session" }, tool: "create_task" };
+  const billing = (await writes.createTask(db, { project: "workia", kind: "initiative", title: "Billing", base_branch: "sandbox" } as never, other)) as { key: string };
+  const old = (await writes.createTask(db, { project: "workia", parent_key: billing.key, title: "Billing: old phase", scope: "s", checks: ["c"], status: "Backlog" } as never, other)) as { key: string };
+
+  const out = await plan.sendToPlania(db, { briefId, codes: ["W1", "W2", "W3"] }, { env: ENV });
+  const [run] = await runsOf("po-workia");
+  const c = (code: string, step: string, tool = "create_task") => ({ actor: { agent: "po-workia", session_id: `run-${run!.id.slice(0, 8)}` }, requestId: plan.planRequestId(out.request_id, code, step), tool });
+  let keys: Record<string, string> = {};
+  const poWrites = async () => {
+    // W1: one standalone ticket, left Ready by mistake; the PO does not set promoted_to.
+    const i1 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Renewal board" } as never, c("W1", "idea"))) as { key: string };
+    const t1 = (await writes.createTask(db, { project: "workia", title: "Renewal board", scope: "s", checks: ["c"], status: "Ready" } as never, c("W1", "ticket-1"))) as { key: string };
+    // W2: two new tickets under the open initiative, one Ready by mistake.
+    const i2 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Contract reminders" } as never, c("W2", "idea"))) as { key: string };
+    const t2a = (await writes.createTask(db, { project: "workia", parent_key: billing.key, title: "Reminders: email", scope: "s", checks: ["c"], status: "Backlog" } as never, c("W2", "ticket-1"))) as { key: string };
+    const t2b = (await writes.createTask(db, { project: "workia", parent_key: billing.key, title: "Reminders: screen", scope: "s", checks: ["c"], status: "Ready" } as never, c("W2", "ticket-2"))) as { key: string };
+    // W3: a new initiative with one ticket.
+    const i3 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Invoice export" } as never, c("W3", "idea"))) as { key: string };
+    const ini = (await writes.createTask(db, { project: "workia", kind: "initiative", title: "Invoice export", base_branch: "sandbox" } as never, c("W3", "initiative"))) as { key: string };
+    const t3 = (await writes.createTask(db, { project: "workia", parent_key: ini.key, title: "Export: phase 1", scope: "s", checks: ["c"], status: "Backlog" } as never, c("W3", "ticket-1"))) as { key: string };
+    keys = { i1: i1.key, t1: t1.key, i2: i2.key, t2a: t2a.key, t2b: t2b.key, i3: i3.key, ini: ini.key, t3: t3.key };
+    await threads.postMessage(
+      db,
+      await threads.resolveThread(db, "workia"),
+      { author: { agent: "po-workia", role: "product-owner" }, body: `Brief plan ${out.request_id}: W1 -> ticket ${t1.key}; W2 -> extend ${billing.key} (${t2a.key}, ${t2b.key}): it is billing work; W3 -> initiative ${ini.key} (1 tickets).` },
+      c("W1", "line", "thread_post"),
+    );
+  };
+  await poWrites();
+  await endRun(run!.id);
+  const tick = await plan.resumeWaiting(db);
+  assert.equal(tick.guarded, 2);
+  const p = await progress(out.request_id);
+  const by = Object.fromEntries(p.ideas.map((i) => [i.code, i.result!]));
+
+  // Check 2: a standalone ticket is planned, not failed.
+  assert.deepEqual([by.W1!.status, by.W1!.shape, by.W1!.ticket_keys], ["created", "ticket", [keys.t1]]);
+  // Check 3: extend reports only its new tickets, not the old one.
+  assert.deepEqual([by.W2!.status, by.W2!.shape, by.W2!.initiative_key, by.W2!.ticket_keys, by.W2!.why], ["created", "extend", billing.key, [keys.t2a, keys.t2b], "it is billing work"]);
+  assert.ok(!by.W2!.ticket_keys!.includes(old.key));
+  assert.deepEqual([by.W3!.shape, by.W3!.initiative_key, by.W3!.ticket_keys], ["initiative", keys.ini, [keys.t3]]);
+  assert.equal(p.targets[0]!.state, "done");
+
+  // Check 4: each idea the run made is promoted to what it became.
+  const promoted = async (key: string) => (await raw.query(`select promoted_to from tasks where key = $1`, [key])).rows[0].promoted_to as string | null;
+  assert.equal(await promoted(keys.i1!), keys.t1);
+  assert.equal(await promoted(keys.i2!), billing.key);
+  assert.equal(await promoted(keys.i3!), keys.ini);
+
+  // Check 5: a Ready ticket of any shape goes back to Backlog and is reported on its own idea.
+  assert.equal(await status(keys.t1!), "Backlog");
+  assert.equal(await status(keys.t2b!), "Backlog");
+  assert.match(by.W1!.note!, new RegExp(`${keys.t1} was Ready: put back to Backlog`));
+  assert.match(by.W2!.note!, new RegExp(`${keys.t2b} was Ready: put back to Backlog`));
+
+  // The summary says each shape in plain words.
+  const [summary] = await companyMsgs();
+  assert.match(summary!.body, new RegExp(`- W1 planned as one ticket, ${keys.t1}, Backlog \\(${keys.t1} was Ready: put back to Backlog\\)\\.`));
+  assert.match(summary!.body, new RegExp(`- W2 added to ${billing.key}: 2 new tickets \\(${keys.t2a}, ${keys.t2b}\\), Backlog`));
+  assert.match(summary!.body, new RegExp(`- W3 planned as ${keys.ini}, 1 ticket, Backlog\\.`));
+
+  // Check 6: the same run's writes again (a retry) make nothing new, and the results stay the same.
+  const before = (await raw.query(`select count(*)::int n from tasks`)).rows[0].n;
+  const first = keys;
+  await poWrites();
+  assert.deepEqual(keys, first);
+  assert.equal((await raw.query(`select count(*)::int n from tasks`)).rows[0].n, before);
+});
+
+test("PLA-I88-15: sketch first keeps the idea unpromoted, not now creates nothing, a shape with nothing made fails with the reason", async () => {
+  const out = await plan.sendToPlania(db, { briefId, codes: ["W1", "W2", "W3"] }, { env: ENV });
+  const [run] = await runsOf("po-workia");
+  const c = (code: string, step: string, tool = "create_task") => ({ actor: { agent: "po-workia", session_id: `run-${run!.id.slice(0, 8)}` }, requestId: plan.planRequestId(out.request_id, code, step), tool });
+  const idea2 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Contract reminders" } as never, c("W2", "idea"))) as { key: string };
+  await threads.postMessage(
+    db,
+    await threads.resolveThread(db, "workia"),
+    { author: { agent: "po-workia", role: "product-owner" }, body: `Brief plan ${out.request_id}: W1 -> not now: the goal is retention; W2 -> sketch first ${idea2.key}; W3 -> ticket.` },
+    c("W1", "line", "thread_post"),
+  );
+  await endRun(run!.id);
+  await plan.resumeWaiting(db);
+  const p = await progress(out.request_id);
+  const sketched = p.ideas[1]!.result!;
+  assert.deepEqual([sketched.status, sketched.ticket_keys], ["created", []]);
+  assert.equal((await raw.query(`select promoted_to from tasks where key = $1`, [sketched.idea_key])).rows[0].promoted_to, null);
+  assert.deepEqual(
+    p.ideas.map((i) => [i.code, i.result?.status, i.result?.shape, i.result?.why ?? null]),
+    [
+      ["W1", "not_now", "not_now", "the goal is retention"],
+      ["W2", "created", "sketch_first", null],
+      ["W3", "failed", "ticket", null],
+    ],
+  );
+  assert.equal(p.ideas[2]!.result!.note, "the PO said ticket for W3 but made nothing for it");
+  const [summary] = await companyMsgs();
+  assert.match(summary!.body, /- W1: not now, the goal is retention\./);
+  assert.match(summary!.body, new RegExp(`- W2 gets a sketch first, as ${idea2.key}\\.`));
+});
+
+test("PLA-379: in Spanish the summary names each idea by its title, with no key and no English", () => {
+  const req = { codes: ["W1", "W2"], ideas: [{ code: "W1", title: "Tablero" }, { code: "W2", title: "Avisos" }], targets: [{ slug: "workia", codes: ["W1", "W2"], results: [{ code: "W1", status: "created", initiative_key: "WRK-I9", ticket_keys: ["WRK-1"] }, { code: "W2", status: "failed", note: "no bot" }] }] };
+  assert.deepEqual(plan.summaryLines(req as never, new Map([["workia", "Workia"]]), "es"), [
+    "«Tablero» quedó planeada en Workia con 1 paso, sin empezar.",
+    "«Avisos» no se pudo planear en Workia. El motivo está en la idea, en el Brief.",
+  ]);
 });
