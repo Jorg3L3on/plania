@@ -60,7 +60,7 @@ import { closingLines, heldTurnOf, type HeldTurnInput } from "./held-turns.js";
 import { dropVerifyCredit, verifyCreditMs } from "./verify-credit.js";
 import { workspaceEnvExtra } from "./verify.js";
 import { dropIdleTestDbs, prepareTestDbs } from "./test-db.js";
-import { shellExec, type Exec } from "../captures/run.js";
+import { checkoutEnv, shellExec, type Exec } from "../captures/run.js";
 import { HELD_TURN } from "../state/no-progress.js";
 import { appEnvOf } from "../maquinas/machines.js";
 import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
@@ -1871,7 +1871,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       worktree = made.path;
       branch = made.branch;
       // PLA-I73-4: a new worktree gets the checkout's modules as an instant clone when the lockfile matches.
-      if (made.created) await cloneModules(repo, made.path).catch(() => false);
+      if (made.created) await lendModules(project, repo, made.path);
+      else await lending.get(made.path);
       if ((made.created || made.moved) && deps.footprints !== false) {
         await registerFootprint(
           db,
@@ -2370,6 +2371,19 @@ function appValuesOf(project: Project): Map<string, string> {
   } catch {
     return new Map();
   }
+}
+
+// PLA-381: the checkout's modules for a new worktree. The app's install scripts run on them with the app's own values
+// (a new worktree has no env file), never the server's. A failure leaves no modules: the run installs them itself.
+// lending: the folders being prepared now. A run whose folder prewarmQueued is still preparing waits for it: its scripts
+// may take a while, and a failed one removes the modules.
+const lending = new Map<string, Promise<unknown>>();
+async function lendModules(project: Project, repo: string, to: string): Promise<void> {
+  const env = checkoutEnv(workspaceEnvExtra(to, appValuesOf(project)));
+  const work = cloneModules(repo, to, (cmd, o) => shellExec(cmd, { ...o, env })).catch(() => false);
+  lending.set(to, work);
+  await work;
+  lending.delete(to);
 }
 
 // PLA-298: the folders that hold the app's env file (the repo and the start copy), for buildKeyRules.
@@ -3249,7 +3263,7 @@ export async function prewarmQueued(db: Db, deps: RunnerDeps = {}, limit = 2): P
       ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)),
     ).catch(() => null);
     if (!out?.ok || !out.created) continue;
-    await cloneModules(repo, out.path).catch(() => false);
+    await lendModules(project, repo, out.path);
     if (deps.footprints !== false) {
       const purpose = one ? `Runner worktree for initiative ${one.key} on ${one.branch} (${agent?.slug ?? "taller"})` : `Runner worktree for ${t.key} (${agent?.slug ?? "taller"})`;
       await registerFootprint(

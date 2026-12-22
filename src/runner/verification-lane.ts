@@ -329,7 +329,7 @@ export async function ensureInstalled(
   if (!command) return { ok: true, how: "none" };
   if (installFresh(cwd, command)) return { ok: true, how: "skipped" };
   return withInstallLock(slug, async () => {
-    const clone = o.clone ?? ((from: string, to: string) => cloneModules(from, to, (c, opts) => o.exec(c, { ...opts, env: checkoutEnv() })));
+    const clone = o.clone ?? ((from: string, to: string) => cloneModules(from, to, (c, opts) => o.exec(c, { ...opts, env: o.env })));
     if (!existsSync(path.join(cwd, "node_modules")) && (await clone(repo, cwd).catch(() => false))) {
       markInstalled(cwd, command);
       return { ok: true as const, how: "cloned" as const };
