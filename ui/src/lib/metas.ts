@@ -168,15 +168,15 @@ export function vistaMetas<T extends MetaVista>(goals: readonly T[], verCerradas
 }
 
 /**
- * Whether Subir / Bajar can move a goal among the siblings drawn with it: only past a neighbour with the same
+ * Whether Subir / Bajar can move a goal among the siblings drawn with it: only past one, however far, with the same
  * effective level, the same source of it (set or inherited) and the same open or closed state, as the server does.
  */
 export function puedeMover(hermanas: readonly MetaVista[], id: string, dir: "up" | "down"): boolean {
   const at = hermanas.findIndex((g) => g.id === id);
-  const otra = hermanas[at + (dir === "up" ? -1 : 1)];
-  if (at < 0 || !otra) return false;
+  if (at < 0) return false;
   const par = (g: MetaVista) => `${g.effective_priority}|${g.priority_from === null}|${abierta(g)}`;
-  return par(otra) === par(hermanas[at]!);
+  const mia = par(hermanas[at]!);
+  return (dir === "up" ? hermanas.slice(0, at) : hermanas.slice(at + 1)).some((g) => par(g) === mia);
 }
 
 /** A project's goals once each (a goal under two company goals shows twice in the tree), active first, in order. */
