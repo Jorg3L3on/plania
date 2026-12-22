@@ -54,9 +54,10 @@
 .mpn-link:hover:not(:disabled) { color: var(--mpn-blue-2); }
 .mpn-link:disabled { color: var(--mpn-mute); text-decoration: none; cursor: default; }
 
-/* ---- the chips on top */
-.mpn-top { position: absolute; z-index: 6; left: 40px; right: 40px; top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.mpn-chips { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* ---- the chips on top. In a narrow window they wrap (PLA-384: «Renombrar partes» covered the photo button) and
+   --mpn-bar, where what is under them starts, is measured in mapa.tsx. */
+.mpn-top { position: absolute; z-index: 6; left: 40px; right: 40px; top: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.mpn-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .mpn-chip { display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--mpn-line-2); background: var(--mpn-fill); color: var(--mpn-soft); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .mpn-chip b { font-weight: 600; color: var(--mpn-ink); }
 .mpn-chip svg { flex: none; }
@@ -73,7 +74,7 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 .mpn-from { margin-right: 6px; font-family: var(--mpn-mono); font-size: 12px; color: var(--mpn-dim); white-space: nowrap; }
 
 /* ---- the photo pass's news, under the chips */
-.mpn-news { position: absolute; z-index: 6; left: 40px; top: 60px; width: 640px; max-width: calc(100% - 80px); display: flex; flex-direction: column; gap: 8px; }
+.mpn-news { position: absolute; z-index: 6; left: 40px; top: var(--mpn-bar, 60px); width: 640px; max-width: calc(100% - 80px); display: flex; flex-direction: column; gap: 8px; }
 .mpn-news:empty { display: none; }
 .mpn-notice { --t: var(--mpn-amber); display: flex; align-items: center; gap: 12px; box-sizing: border-box; padding: 10px 12px 10px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--t) 38%, transparent); background: color-mix(in srgb, var(--t) 9%, rgba(13, 22, 41, 0.92)); color: color-mix(in srgb, var(--t) 45%, #ffffff); font-size: 13.5px; line-height: 1.4; }
 .mpn-cajon .mpn-notice { background: color-mix(in srgb, var(--t) 9%, transparent); }
@@ -85,7 +86,7 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 .mpn-notice .mpn-x.sm { color: inherit; }
 
 /* ---- the stage and the drawing (mapa-dibujo.tsx) */
-.mpn-stage { position: absolute; left: 30px; right: 30px; top: calc(60px + var(--mpn-news-h, 0px)); bottom: 8px; }
+.mpn-stage { position: absolute; left: 30px; right: 30px; top: calc(var(--mpn-bar, 60px) + var(--mpn-news-h, 0px)); bottom: 8px; }
 .mpn.open .mpn-stage { right: 490px; }
 /* The legend takes the left; the whole map, corners included, moves clear of it (348 wide at 40, plus a gap). */
 .mpn[data-cajon="leyenda"] .mpn-stage { left: 404px; }
@@ -129,7 +130,7 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 .mpn-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 
 /* ---- the legend (board MapaLeyenda) */
-.mpn-leyenda { position: absolute; z-index: 7; left: 40px; top: 60px; width: 348px; box-sizing: border-box; padding: 18px 20px; border-radius: 18px; border: 1px solid var(--mpn-line); background: var(--mpn-float); box-shadow: var(--mpn-float-shadow); font-size: 13px; color: var(--mpn-soft); }
+.mpn-leyenda { position: absolute; z-index: 7; left: 40px; top: var(--mpn-bar, 60px); width: 348px; box-sizing: border-box; padding: 18px 20px; border-radius: 18px; border: 1px solid var(--mpn-line); background: var(--mpn-float); box-shadow: var(--mpn-float-shadow); font-size: 13px; color: var(--mpn-soft); }
 .mpn-leyenda h2 { margin: 0 0 14px; font-size: 14px; font-weight: 600; color: var(--mpn-ink); }
 .mpn-leyenda h3 { margin: 0 0 8px; font-family: var(--mpn-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mpn-dim); }
 .mpn-leyenda h3.sep { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
@@ -151,7 +152,7 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 .lg-line.weak { border-top: 1px dashed rgba(255, 255, 255, 0.45); }
 
 /* ---- the drawer */
-.mpn-cajon { position: absolute; z-index: 30; top: 60px; right: 40px; max-height: calc(100% - 84px); box-sizing: border-box; display: flex; flex-direction: column; border-radius: 28px; border: 1px solid var(--mpn-line); background: var(--mpn-float); box-shadow: var(--mpn-float-shadow); color: var(--mpn-text); overflow: hidden; animation: mpn-in 0.18s ease-out; }
+.mpn-cajon { position: absolute; z-index: 30; top: var(--mpn-bar, 60px); right: 40px; max-height: calc(100% - var(--mpn-bar, 60px) - 24px); box-sizing: border-box; display: flex; flex-direction: column; border-radius: 28px; border: 1px solid var(--mpn-line); background: var(--mpn-float); box-shadow: var(--mpn-float-shadow); color: var(--mpn-text); overflow: hidden; animation: mpn-in 0.18s ease-out; }
 .mpn-cajon.full { bottom: 24px; }
 /* Slide only, never a fade: a drawer is opaque from its first frame. */
 @keyframes mpn-in { from { transform: translateX(12px); } }
@@ -254,9 +255,9 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
   .mpn-vacio { min-height: 100%; padding: 40px 0; }
   .mpn-ghost { width: 340px; height: 220px; }
   .mpn-ghost.far { width: 560px; height: 360px; }
-  .mpn-top { position: static; display: flex; justify-content: flex-start; gap: 6px; padding: 12px 14px 0; overflow-x: auto; scrollbar-width: none; }
+  .mpn-top { position: static; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 6px; padding: 12px 14px 0; overflow-x: auto; scrollbar-width: none; }
   .mpn-top::-webkit-scrollbar { display: none; }
-  .mpn-chips { gap: 6px; flex: none; }
+  .mpn-chips { flex-wrap: nowrap; gap: 6px; flex: none; }
   .mpn-chips > * { flex: none; white-space: nowrap; }
   .mpn-chips > [data-control="hecha"], .mpn-chips > [data-control="ver-sin"] { order: -2; }
   .mpn-chips > [data-control="leyenda"] { order: -1; }
