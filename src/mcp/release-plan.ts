@@ -364,7 +364,7 @@ async function changesOf(
   p: Project,
   changes: CompareChange[],
   shipping: (typeof tasks.$inferSelect)[],
-  prOf: (id: string) => { number: number } | undefined,
+  prOf: (id: string) => { number: number; repo: string } | undefined,
 ): Promise<NonNullable<ReleasePlan["changes"]>> {
   const repo = p.settings.github?.repo ?? "";
   const prUrl = (n: number) => `https://github.com/${repo}/pull/${n}`;
@@ -386,7 +386,15 @@ async function changesOf(
   };
   const shipIds = new Set(shipping.map((t) => t.id));
   const parents = new Set(shipping.map((t) => t.parentId).filter((x): x is string => !!x));
-  const shipPrs = new Set(shipping.map((t) => prOf(t.id)?.number ?? Number(/\/pull\/(\d+)$/.exec(t.prUrl ?? "")?.[1] ?? NaN)));
+  // PLA-380: only PRs of this repo; the same number in another repo is another PR.
+  const inRepo = (r: string) => r.toLowerCase() === repo.toLowerCase();
+  const numberHere = (t: (typeof shipping)[number]): number => {
+    const pr = prOf(t.id);
+    if (pr) return inRepo(pr.repo) ? pr.number : NaN;
+    const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(t.prUrl ?? "");
+    return m && inRepo(m[1]!) ? Number(m[2]) : NaN;
+  };
+  const shipPrs = new Set(shipping.map(numberHere));
   return changes.map((c) => {
     const id = taskOf(c);
     const listed = (!!id && (shipIds.has(id) || parents.has(id))) || (c.pr !== null && shipPrs.has(c.pr));
