@@ -37,6 +37,7 @@ import { loadReadiness } from "../mcp/readiness.js";
 import type { InboxItem } from "../mcp/inbox.js";
 import { projectEtapas, tableroOf, type AhoraItem, type Tablero } from "./etapa.js";
 import { byKey, ceoAgentId, planOf, readyOf, routeOf, type Route, type QueuedTicket, type ReadyLine, thisWeekOf, workOf, type NextLine, type PlanLine, type ThisWeek, type WorkLine } from "./company-plan.js";
+import { installLanguage } from "../language.js";
 import { defineWords, say } from "../words.js";
 import { functionOf, onFunctions } from "../runner/functions.js";
 import { ToolError } from "../mcp/errors.js";
@@ -44,6 +45,7 @@ import { addSeat, catalog } from "../runner/puestos.js";
 import { machineLoadNow, type MachineLoad } from "../runner/admission.js";
 import { quietHomeSlug } from "./onboarding.js";
 import { routeScores, type RouteScore } from "../mcp/route-record.js";
+import { falloPor } from "../../ui/src/lib/fallo.js";
 import { runTokensSql } from "../lib/run-tokens.js";
 
 // PLA-I2-10: the light's reasons, the holds and the team errors in the install's language; the Spanish is unchanged.
@@ -498,7 +500,9 @@ export async function lightOf(db: Db, p: Project, c: LightCtx): Promise<{ light:
       .where(and(eq(agents.slug, failed.agent), eq(agentRuns.status, "fail")))
       .orderBy(desc(agentRuns.endedAt))
       .limit(1);
-    const why = run?.summary.trim().split("\n")[0]?.trim();
+    // PLA-382: in the owner's words; the run's own line («fail: signed out (1 turns, session abc)») reached the screen.
+    const line = run?.summary.trim().split("\n")[0]?.trim();
+    const why = line ? falloPor(line, installLanguage()) : null;
     return { light: "failed", reason: { text: ow().runFailed(failed.role, why ? (why.length > 140 ? `${why.slice(0, 139)}…` : why) : null), action: { label: ow().seeMachine, href: "/machine" } } };
   }
 

@@ -16,7 +16,7 @@ const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { seedOrg } = await import("../scripts/seed-org.js");
 const ui = async (f: string) => (await import(new URL(`../ui/src/lib/${f}.ts`, import.meta.url).href)) as Record<string, any>;
-const { falloAviso } = await ui("fallo");
+const { falloAviso, falloPor } = await ui("fallo");
 const { cosasOf } = await ui("cosas");
 const { ideaHeadOf } = await ui("ficha-riel");
 const { itemsOf } = await ui("todos");
@@ -79,6 +79,12 @@ test("PLA-356: the words name the failure; signed out points at the notice inste
   const start = falloAviso({ summary: "fail: no repo", at: null }, "es");
   assert.match(start.sigue, /Máquinas/, "a failed start says what fixes it");
   assert.equal(falloAviso(null, "es"), null);
+});
+
+test("PLA-382: the reason alone never carries the run's own line, in either language", () => {
+  assert.equal(falloPor("fail: error_max_turns (41 turns, session c1)", "es"), "llegó al tope de turnos");
+  assert.equal(falloPor("fail: error_max_turns (41 turns, session c1)", "en"), "hit the turn limit");
+  for (const l of ["es", "en"]) assert.doesNotMatch(falloPor(SIGNED, l), /fail:|session abc|turns/);
 });
 
 test("PLA-356: the row and the head say why it failed, not «Nadie la trabaja» or «Quieta»", () => {
