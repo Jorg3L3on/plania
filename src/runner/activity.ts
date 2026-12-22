@@ -15,6 +15,10 @@ const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 // Tools that only look around: they do not change what the run is doing.
 const LOOK_TOOLS = new Set(["Read", "Grep", "Glob", "LS", "TodoWrite", "TodoRead", "ToolSearch", "WebFetch", "WebSearch"]);
 
+// PLA-363: a build is told its checks on its initiative's own test database (src/runner/test-db.ts); the project's list
+// names the shared one.
+const sharedDb = (cmd: string) => cmd.replace(/(postgres(?:ql)?:\/\/[^\s"';&|?]+)_[0-9a-f]{8}(?![A-Za-z0-9_])/g, "$1");
+
 /** What one tool call is: an activity, null (something else: the card keeps its usual line), or "same" (a look
  *  around that leaves the current activity as it is). */
 export function classifyTool(name: string, input: Record<string, unknown>, testCommands: readonly string[] = []): Doing | null | "same" {
@@ -23,7 +27,7 @@ export function classifyTool(name: string, input: Record<string, unknown>, testC
   if (name === "Bash") {
     const cmd = typeof input.command === "string" ? input.command : "";
     if (PR_COMMAND.test(cmd)) return "pr";
-    if (TEST_COMMAND.test(cmd) || testCommands.some((c) => !!c.trim() && cmd.includes(c.trim()))) return "tests";
+    if (TEST_COMMAND.test(cmd) || testCommands.some((c) => !!c.trim() && (cmd.includes(c.trim()) || sharedDb(cmd).includes(c.trim())))) return "tests";
     return null;
   }
   if (/^mcp__.*__open_pr$/.test(name)) return "pr";

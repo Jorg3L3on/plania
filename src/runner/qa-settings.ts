@@ -34,6 +34,9 @@ export const qaSettingsSchema = z
     // AUDIT-1: finish runs the verify list in the delivery's worktree and refuses a failing delivery (VERIFY_FAILED).
     // On unless false, when the list is not empty and the worktree is on this machine.
     verify_on_finish: z.boolean().optional(),
+    // PLA-363: each initiative tests on its own copy of the test database (src/runner/test-db.ts). On unless false, for
+    // a project whose tests use no database or must share one.
+    own_test_db: z.boolean().optional(),
     // AUDIT-1: run after every file edit of a Taller run (a formatter or a quick typecheck), through a hook in the
     // run's own settings file. Nothing is written to the app repo.
     after_edit: z.object({ command: z.string().trim().min(1).max(300), timeout_seconds: z.number().int().min(1).max(600).optional() }).strict().optional(),

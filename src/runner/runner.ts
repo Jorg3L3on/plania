@@ -59,7 +59,8 @@ import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { closingLines, heldTurnOf, type HeldTurnInput } from "./held-turns.js";
 import { dropVerifyCredit, verifyCreditMs } from "./verify-credit.js";
 import { workspaceEnvExtra } from "./verify.js";
-import type { Exec } from "../captures/run.js";
+import { dropIdleTestDbs, prepareTestDbs } from "./test-db.js";
+import { shellExec, type Exec } from "../captures/run.js";
 import { HELD_TURN } from "../state/no-progress.js";
 import { appEnvOf } from "../maquinas/machines.js";
 import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
@@ -2100,7 +2101,15 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // AUDIT-1: the builder is told the checks its delivery will meet.
   // PLA-I99-2: a step of an initiative names the entries finish runs for it; the close runs the ones marked close.
   const isStep = role === "taller" && ctx.taskRow?.id ? !!(await db.select({ parentId: tasks.parentId }).from(tasks).where(eq(tasks.id, ctx.taskRow.id)).limit(1))[0]?.parentId : false;
-  const verify = role === "taller" && ctx.task ? (project.settings?.qa?.verify ?? []).filter((v) => !isStep || v.when !== "close").map((v) => ({ name: v.name, command: v.command })) : [];
+  const checks = role === "taller" && ctx.task ? (project.settings?.qa?.verify ?? []).filter((v) => !isStep || v.when !== "close").map((v) => ({ name: v.name, command: v.command })) : [];
+  // PLA-I82-25: a build gets the project's test variables from the app's env as Plania keeps it, never by reading the
+  // main checkout itself; the worktree's own env files win.
+  // PLA-363: they, and the checks it is told about, name its initiative's own test database, made before it starts.
+  const builds = role === "taller" && run.lane === "work" && !trial && !readOnly && !place && !isSelfProject(repoPathOf(project.slug, project.settings, env), deps.serverRoot ?? serverRoot());
+  const shared = builds ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
+  const ownTests = builds ? await prepareTestDbs(db, project, ctx.task?.key ?? null, appValuesOf(project), shared, checks.map((v) => v.command)) : null;
+  const testEnv = ownTests?.env ?? shared;
+  const verify = checks.map((v) => ({ ...v, command: ownTests?.command(v.command) ?? v.command }));
 
   // PLA-I67-4: the seat's references, copied into this run's temp folder and recorded as carried. Not for a question
   // (Preguntar) or a QA review, which judge on their own.
@@ -2234,9 +2243,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     if (made && !made.ok) return fail(`fail: no taller database (${made.error})`);
     if (made) tallerEnv = made.env;
   }
-  // PLA-I82-25: a build gets the project's test variables from the app's env as Plania keeps it, never by reading the
-  // main checkout itself; the worktree's own env files win, and the taller database above wins over both.
-  const testEnv = role === "taller" && run.lane === "work" && !trial && !readOnly && !self && !place ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
+  // PLA-I82-25: testEnv (above) carries the project's test variables; the taller database wins over them.
   // PLA-I73-5: Taller's heavy commands take turns through the heavy-work queue.
   // PLA-I99-8: with the run's id, so the wrapper notes the time it waits for a slot (not counted against its limit).
   const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env, process.platform, run.id) : {};
@@ -2743,7 +2750,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   await notifyQueue(db);
   // PLA-I108-5: the project's checks, once, on the skeleton's commit (minutes: after the queue moved on).
   if (skeletonEnd)
-    await checkSkeleton(db, { project, cwd: input.cwd }, skeletonEnd, { git: deps.git ?? defaultGit, exec: deps.verifyExec, env: workspaceEnvExtra(input.cwd, appValuesOf(project)) })
+    await prepareTestDbs(db, project, run.taskKey, appValuesOf(project), workspaceEnvExtra(input.cwd, appValuesOf(project)), (project.settings?.qa?.verify ?? []).map((v) => v.command))
+      .then((tests) => checkSkeleton(db, { project, cwd: input.cwd }, skeletonEnd, { git: deps.git ?? defaultGit, exec: tests.exec(deps.verifyExec ?? shellExec), env: tests.env }))
       .catch((e: unknown) => {
         console.warn(`[runner] run ${run.id}: the skeleton's checks did not run (${e instanceof Error ? e.message : String(e)})`);
       })
@@ -3096,6 +3104,8 @@ export async function cleanupWorktrees(db: Db, deps: RunnerDeps = {}): Promise<n
     }
     n += 1;
   }
+  // PLA-363: an initiative whose last folder is gone takes its test database with it.
+  if (deps.footprints !== false) await dropIdleTestDbs(db, { root: rootOf(deps, env), env }).catch((e: unknown) => console.log(`[test-db] cleanup: ${e instanceof Error ? e.message : String(e)}`));
   return n;
 }
 
