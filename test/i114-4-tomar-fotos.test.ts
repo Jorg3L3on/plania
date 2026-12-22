@@ -90,19 +90,21 @@ describe("I114-4: a photo pass", () => {
     assert.equal(r.fotos.state, "taking");
     // PLA-I115-1: no address seen for opiniones, but /producto/42 leads there: searched for, not asked of the owner.
     assert.deepEqual(r.fotos.needExample, []);
-    assert.deepEqual(r.fotos.searching, ["/producto/[id]/opiniones"]);
+    // PLA-386: the product is searched for too; the address seen before is only for when no link leads to it.
+    assert.deepEqual(r.fotos.searching, ["/producto/[id]", "/producto/[id]/opiniones"]);
     assert.equal(r.fotos.asked, 8);
-    assert.equal(r.fotos.total, 7);
+    assert.equal(r.fotos.total, 6);
     // One pass at a time.
     const again = await F.takeMapPhotos(handle.db, "tienda");
     assert.equal(again.ok, false);
     assert.equal(!again.ok && again.error, "PHOTOS_RUNNING");
     release();
     await F.fotosSettled("tienda");
-    assert.equal(asked.length, 1);
+    assert.equal(asked.length, 2);
     assert.deepEqual(asked[0]!.viewports, ["desktop"]);
     assert.equal(asked[0]!.base_url, copy.base_url);
-    assert.deepEqual(asked[0]!.views!.map((v) => v.path).sort(), ["/admin", "/buscar", "/cesta", "/cuenta", "/cuenta/pedidos", "/entrar", "/producto/42"]);
+    assert.deepEqual(asked[0]!.views!.map((v) => v.path).sort(), ["/", "/admin", "/buscar", "/cesta", "/cuenta", "/cuenta/pedidos", "/entrar"]);
+    assert.deepEqual(asked[1]!.views!.map((v) => v.path), ["/producto/42"], "no link led to it: the address seen before");
     const done = F.fotosOf("tienda")!;
     assert.equal(done.state, "done");
     // No page linked to a real opiniones address: it ends needing one, not as a failed photo.
