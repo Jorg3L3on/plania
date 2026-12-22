@@ -164,7 +164,23 @@ export function useCorrienteActs() {
       }),
     despertar: (slug: string, key: string) =>
       run(`pedido-${key}:despertar`, async () => {
-        await api.ideaDespertar(slug, key);
+        try {
+          await api.ideaDespertar(slug, key);
+        } catch (e) {
+          // PLA-356: Claude is signed out, so nothing was queued: it says why, and he can say he signed in again.
+          if (!(e instanceof ApiError) || e.code !== "CLAUDE_SIGNED_OUT") throw e;
+          toast.error(w.signedOut, {
+            duration: 20_000,
+            action: {
+              label: w.signedInAgain,
+              onClick: () =>
+                run(`pedido-${key}:despertar`, async () => {
+                  await api.ideaDespertar(slug, key, true);
+                  void client.invalidateQueries({ queryKey: ["idea", slug, key] });
+                }),
+            },
+          });
+        }
         void client.invalidateQueries({ queryKey: ["idea", slug, key] });
       }),
     // PLA-I61: an answer to a stop (Me gusta, notes, an option, Deshacer), a note with its pictures, and «seen».

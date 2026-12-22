@@ -80,6 +80,18 @@ function StaleBanner() {
   );
 }
 
+// PLA-356: Claude signed out stops every run of every project: one notice here, with what to do, instead of the same
+// failure on each idea. The server reads it from the runs, so it goes away by itself after the next one that works.
+function SignedOutBanner({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <div className="bi-banner sin-vivo" role="status" data-banner="signed-out">
+      <Ico name="warn" size={15} />
+      <span>{words(SHELL).signedOut}</span>
+    </div>
+  );
+}
+
 // 2.12: "Avisarme cuando me toque" — web push for this device. The tap itself asks for permission
 // (iOS only prompts for a gesture); the item keeps the menu open so the switch shows the result.
 function PushSwitch() {
@@ -188,7 +200,7 @@ export function AppShell() {
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
   const waiting = screenRead.data?.cards.length ?? 0;
   // The Bandeja badge and Máquina's quiet Limpieza count; live changes refresh them.
-  const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api.inbox(), staleTime: 15_000 });
+  const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api.inbox(), staleTime: 15_000, refetchInterval: 60_000 });
   const counts = { inbox: inbox.data?.count ?? 0, chores: inbox.data?.chores ?? 0 };
   // ADR 0008: the Pedir palette, from every screen (⌘K / Ctrl+K, or the header's button). It exists once there is a
   // project to ask; its projects are Inicio's (the same cache), its screens Inicio and the main nav.
@@ -226,6 +238,7 @@ export function AppShell() {
           </div>
           <OfflineBanner />
           <StaleBanner />
+          <SignedOutBanner show={!!inbox.data?.signed_out} />
         </header>
         <main
           data-full-bleed={fullBleed || undefined}

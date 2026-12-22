@@ -521,7 +521,9 @@ export const api = {
   // PLA-I111-2: «Pedir diseño», «Pedir investigación» (needed true) and «No hace falta» (needed false).
   ideaRuta: (slug: string, key: string, input: { stage: "research" | "design"; needed: boolean; text?: string }) =>
     request<{ key: string; stage: string | null; route: string[]; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/ruta`, input),
-  ideaDespertar: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/despertar`),
+  // PLA-356: signedIn, he says Claude's session is back after a CLAUDE_SIGNED_OUT refusal.
+  ideaDespertar: (slug: string, key: string, signedIn = false) =>
+    request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/despertar`, signedIn ? { signed_in: true } : undefined),
   noteTask: (slug: string, key: string, text: string) => request<{ noted: true }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/note`, { text }),
   resendRequest: (slug: string, key: string) => request<{ key: string; wake: "queued" | "busy" | "off" }>("POST", `/company/projects/${encodeURIComponent(slug)}/requests/${encodeURIComponent(key)}/resend`),
   cancelOrder: (slug: string, key: string) => request<{ cancelled: string[] }>("POST", `/company/projects/${encodeURIComponent(slug)}/orders/${encodeURIComponent(key)}/cancel`),
@@ -632,6 +634,8 @@ export type IdeaDetail = OrgPedido & IdeaTools & {
   frames_asked?: boolean;
   unseen: number;
   quiet_since: string | null;
+  // PLA-356
+  fallo?: { summary: string; at: string | null } | null;
   queued?: string | null;
   trail: PedidoTrailItem[];
   pictures: { id: string; url: string; at: string }[];
@@ -731,6 +735,8 @@ export type OrgPedido = {
   // PLA-I61-6: deliveries he has not opened and the newest one (an older server sends neither).
   unseen?: number;
   unseen_stop?: PedidoStop | null;
+  // PLA-356: why its last run failed (null: it did not; an older server sends nothing).
+  fallo?: { summary: string; at: string | null } | null;
 };
 export type OrgLight = "ok" | "needs_owner" | "failed" | "blocked" | "late" | "quiet" | "paused";
 export type OrgLightReason = { text: string; action: { label: string; href: string } | null };
@@ -1119,6 +1125,8 @@ export type FichaIdea = {
   question?: { id: string; text: string } | null;
   // PLA-62: when he last said «Constrúyelo».
   ordered_at?: string | null;
+  // PLA-356: its newest run, when it failed (older servers: absent).
+  fallo?: { summary: string; at: string | null } | null;
 };
 export type FichaLienzo = { key: string; title: string; count: number; thumbs: string[]; unseen: number };
 export type FichaPr = { number: number; title: string; url: string; state: string; ci_state: string | null; task_key: string | null; merged_at: string | null; head_branch: string | null };

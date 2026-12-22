@@ -843,7 +843,11 @@ companyRoutes.post("/projects/:slug/ideas/:key/ruta", async (c) => {
   if (input instanceof Response) return input;
   return send(c, await withDb((db) => ideaRuta(db, c.req.param("slug"), c.req.param("key"), input)));
 });
-companyRoutes.post("/projects/:slug/ideas/:key/despertar", async (c) => send(c, await withDb((db) => ideaDespertar(db, c.req.param("slug"), c.req.param("key")))));
+companyRoutes.post("/projects/:slug/ideas/:key/despertar", async (c) => {
+  // PLA-356: an older screen sends no body. signed_in: he says Claude's session is back.
+  const input = (await c.req.json().catch(() => null)) as { signed_in?: unknown } | null;
+  return send(c, await withDb((db) => ideaDespertar(db, c.req.param("slug"), c.req.param("key"), { signedIn: input?.signed_in === true })));
+});
 // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
 companyRoutes.post("/projects/:slug/ideas/:key/marcos", async (c) => send(c, await withDb((db) => ideaMarcos(db, c.req.param("slug"), c.req.param("key")))));
 companyRoutes.get("/projects/:slug/ideas/:key/frames/:id", async (c) => {

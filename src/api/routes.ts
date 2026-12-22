@@ -30,6 +30,7 @@ import { listDecisions } from "../mcp/decisions.js";
 import { footprintFindings } from "../mcp/footprint-audit.js";
 import { ideaWaits } from "../mcp/ideas.js";
 import { inbox } from "../mcp/inbox.js";
+import { signedOutNow } from "../runner/signed-out-now.js";
 import { auditCounts, fixFinding, projectAudit } from "../mcp/orden.js";
 import { gatingSql } from "../mcp/owner-lines.js";
 import { etapaRow, projectEtapas, tableroOf, zonasRow } from "./etapa.js";
@@ -679,7 +680,8 @@ api.post("/projects/:slug/questions/:id/answer", async (c) => {
 api.get("/inbox", async (c) => {
   const which = c.req.query("project") || "all";
   try {
-    const data = await withDb(async (db) => inbox(db, which === "all" ? "all" : await findProject(db, which)));
+    // PLA-356: Claude signed out stops every project, so the header says it once from here.
+    const data = await withDb(async (db) => ({ ...(await inbox(db, which === "all" ? "all" : await findProject(db, which))), signed_out: await signedOutNow(db) }));
     return c.json(data);
   } catch (e) {
     return errorResponse(c, e);
