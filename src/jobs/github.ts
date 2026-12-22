@@ -540,6 +540,7 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
     // skips that PR (same updated_at, or a 304), so move those tickets from the stored rows. PLA-187: also a Ready or
     // Backlog ticket whose PR merged after its last move, and the In review phases of an initiative whose PR merged.
     summary.merged! += await mergeLateReviews(db, p, cfg.repo);
+    summary.merged! += await followOtherRepos(db, p, cfg.repo, deps);
     // PLA-03: a merged PR whose ticket has not reached In review (and that mergeLateReviews did not move, PLA-187) is
     // said once, never moved.
     summary.drift = await flagStatusDrift(db, p, cfg.repo);
@@ -742,15 +743,52 @@ export async function followMergeNow(db: Db, p: Project, key: string, deps: Gith
   return read.state === "merged";
 }
 
+// PLA-380: the PR a pr_url names when it is not in the project's own repo; null when it is (or is no GitHub PR).
+// trusted: the same owner as the project's repo. A merged PR in a stranger's repo proves nothing about this step.
+export function otherRepoPr(own: string, url: string | null): { repo: string; number: number; trusted: boolean } | null {
+  const m = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/i.exec(url ?? "");
+  if (!m) return null;
+  const repo = `${m[1]}/${m[2]}`;
+  if (repo.toLowerCase() === own.toLowerCase()) return null;
+  return { repo, number: Number(m[3]), trusted: m[1]!.toLowerCase() === own.split("/")[0]!.toLowerCase() };
+}
+
+// PLA-380: the poll reads only the project's own repo, so an In review step whose PR is in another one waited for
+// good. One read per PR; a PR that cannot be read is logged and never stops the poll.
+async function followOtherRepos(db: Db, p: Project, own: string, deps: GithubDeps): Promise<number> {
+  const waiting = await db
+    .select({ key: tasks.key, prUrl: tasks.prUrl })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, p.id), eq(tasks.kind, "ticket"), eq(tasks.status, ST.inReview), sql`${tasks.prUrl} ilike 'https://github.com/%/pull/%'`))
+    .orderBy(tasks.key);
+  const asked = new Set<string>();
+  let merged = 0;
+  for (const { key, prUrl } of waiting) {
+    const other = otherRepoPr(own, prUrl);
+    if (!other?.trusted) continue;
+    const id = `${other.repo.toLowerCase()}#${other.number}`;
+    if (asked.has(id)) continue;
+    asked.add(id);
+    const read = await followMerge(db, p, key, deps);
+    if (read.state === "merged") merged++;
+    else if (read.state === "unreadable") console.error(`[jobs] merge read ${p.slug} ${key}: ${read.why}`);
+  }
+  return merged;
+}
+
 // PLA-I87-3: the same read, saying why the step did not move: no PR to read, GitHub could not be read (no repo, no
 // token, an error), or the PR is not merged. set_task uses it before an agent's Merged or Done on an In review step.
 export type MergeRead = { state: "merged" | "not_merged" | "no_pr" | "unreadable"; why?: string; number?: number; merge_sha?: string | null };
 export async function followMerge(db: Db, p: Project, key: string, deps: GithubDeps): Promise<MergeRead> {
-  const repo = p.settings.github?.repo;
-  if (!repo) return { state: "unreadable", why: "the project has no GitHub repo" };
+  const own = p.settings.github?.repo;
+  if (!own) return { state: "unreadable", why: "the project has no GitHub repo" };
   const t = await findTask(db, p.id, key);
   if (!t || t.kind !== "ticket") return { state: "no_pr" };
-  const [row] = await db
+  // PLA-380: a pr_url in another repo is that repo's PR. Its number means nothing in the project's own repo.
+  const other = otherRepoPr(own, t.prUrl);
+  if (other && !other.trusted) return { state: "unreadable", why: `the PR is in ${other.repo}, which is not this project's owner's`, number: other.number };
+  const repo = other?.repo ?? own;
+  const [row] = other ? [] : await db
     .select({ number: pullRequests.number })
     .from(pullRequests)
     .where(
@@ -762,7 +800,7 @@ export async function followMerge(db: Db, p: Project, key: string, deps: GithubD
     )
     .orderBy(desc(pullRequests.updatedAt))
     .limit(1);
-  const number = row?.number ?? Number(/\/pull\/(\d+)/.exec(t.prUrl ?? "")?.[1] ?? NaN);
+  const number = other?.number ?? row?.number ?? Number(/\/pull\/(\d+)/.exec(t.prUrl ?? "")?.[1] ?? NaN);
   if (!Number.isFinite(number)) return { state: "no_pr" };
   const { token } = await githubToken(deps, p.settings.github!);
   if (!token) return { state: "unreadable", why: "no GitHub token", number };
