@@ -31,8 +31,9 @@ could serve only one company goal.
 - **A project goal may sit under several company goals** (`goal_parents`). It counts in the progress of each; a
   total across company goals must count it once. `goals.parent_id` is kept equal to the first of them until a later
   migration drops it, and a `parent_id` with no `goal_parents` row still reads as a link.
-- **Subir / Bajar** swaps a goal with a sibling of the same effective level, the same source of it and the same open
-  or closed state, so a move never crosses what the order puts first.
+- **Subir / Bajar** swaps a goal with the nearest sibling of the same effective level, the same source of it and the
+  same open or closed state, so a move never crosses what the order puts first. A closed goal between two active ones
+  is skipped and keeps its place.
 - **No delete.** `dropped` stays the stored status; the screen calls it Archivada.
 
 ## Consequences

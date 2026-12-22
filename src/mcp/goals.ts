@@ -395,10 +395,10 @@ export async function setGoal(db: Db, input: SetGoalInput, ctx: Ctx): Promise<Go
 export type MoveGoalInput = { id: string; parent_id: string | null; direction: "up" | "down" };
 
 /**
- * Subir / Bajar (ADR 0025): swaps a goal with its neighbour among its siblings, only one with the same effective
- * level, the same source of that level (set or inherited) and the same open or closed state, so a move never
- * crosses what the order puts first. Siblings are the children of parent_id, else the company goals, else the
- * project's goals with no company goal. At either end it changes nothing.
+ * Subir / Bajar (ADR 0025): swaps a goal with the nearest of its siblings that has the same effective level, the
+ * same source of that level (set or inherited) and the same open or closed state. A closed goal between two active
+ * ones is skipped and keeps its place; a move never crosses what the order puts first. Siblings are the children of
+ * parent_id, else the company goals, else the project's goals with no company goal. At either end it changes nothing.
  */
 export async function moveGoal(db: Db, input: MoveGoalInput, ctx: Ctx): Promise<GoalView> {
   const [row] = await db.select({ projectId: goals.projectId }).from(goals).where(eq(goals.id, input.id)).limit(1);
@@ -433,8 +433,10 @@ export async function moveGoal(db: Db, input: MoveGoalInput, ctx: Ctx): Promise<
       return `${eff.priority}|${eff.from === null}|${g.status === "active"}`;
     };
     const at = group.findIndex((g) => g.id === goal.id);
-    const to = at + (input.direction === "up" ? -1 : 1);
-    if (to >= 0 && to < group.length && peer(group[to]!) === peer(goal)) {
+    const step = input.direction === "up" ? -1 : 1;
+    let to = at + step;
+    while (group[to] && peer(group[to]!) !== peer(goal)) to += step;
+    if (group[to]) {
       [group[at], group[to]] = [group[to]!, group[at]!];
       for (const [i, g] of group.entries()) await save(g, i);
     }
