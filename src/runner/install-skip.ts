@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { installScripts } from "../lib/clone-modules.js";
 
 const LOCKS = ["pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "bun.lock", "bun.lockb"];
 const MARK = path.join("node_modules", ".plania-install");
@@ -23,7 +24,11 @@ export function lockHash(dir: string, command: string): string | null {
   const lock = LOCKS.find((f) => existsSync(path.join(dir, f)));
   if (!lock) return null;
   try {
-    return createHash("sha256").update(command.trim()).update("\0").update(lock).update("\0").update(readFileSync(path.join(dir, lock))).digest("hex");
+    const h = createHash("sha256").update(command.trim()).update("\0").update(lock).update("\0").update(readFileSync(path.join(dir, lock)));
+    // PLA-381: the app's install scripts count too: a folder marked before they ran on a clone installs again.
+    const scripts = installScripts(dir);
+    if (scripts.length) h.update("\0").update(JSON.stringify(scripts));
+    return h.digest("hex");
   } catch {
     return null;
   }
