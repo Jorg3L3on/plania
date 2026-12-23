@@ -4,7 +4,8 @@
 // its mini stream (a tick per stage: lit when work waits there, white where an agent works, amber where something
 // waits on the owner); the doors Todo, Equipo, Máquinas, Ajustes with their small counts (Ajustes: the optional
 // settings still to do, lib/ajustes-opcionales.ts); the project's
-// state («En marcha» with Pausar, or «En pausa» with Reanudar, PLA-I77-6). PLA-I3-6: no Pedir here; the bar at the foot is the only one.
+// state («En marcha» with Pausar, or «En pausa» with Reanudar, PLA-I77-6). PLA-I3-6: no Pedir here. PLA-I123-1: the shell's
+// floating button is the only one.
 // Reanudar lives under the sentence (todo.tsx) and Borrar in Ajustes. Words: @/lib/barra.
 // PLA-I3-7: on a phone (corriente.css) back, the switcher and the state share the first row and the doors scroll
 // sideways on a row of their own.

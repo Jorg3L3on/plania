@@ -1,22 +1,31 @@
 // The Pedir palette: one field, from any screen, to ask a project for something or go somewhere (ADR 0008). Its keys,
-// rows and starting project are pure and tested in ui/src/lib/paleta.ts; this file draws them and sends.
+// rows and starting project are pure and tested in ui/src/lib/paleta.ts; this file draws them and sends. PLA-I123-1: it is
+// the app's one Pedir, so it does what the bar at the foot of Proyectos did: a paused project is resumed and asked, a
+// request takes pictures (chosen, pasted or dropped), and «Lo pedido» is one press away.
 //
 // Motion. On a computer it opens with ⌘K many times a day, so it opens and closes with no animation at all, and the
 // chosen row moves with no transition: anything else would make the key feel slow. On a phone it opens from a tap, so
 // it rises as a sheet from the bottom edge (300ms on the drawer curve, 200ms down); reduced motion keeps the fade only.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2Icon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { ProjectMark } from "@/components/plania-mark";
 import { Ico } from "@/components/noche-ico";
+import { IMAGE_TYPES, pastedFiles, pickImages } from "@/components/corriente/images";
 import { Dialog, DialogOverlay, DialogPortal } from "@/components/ui/dialog";
-import { api } from "@/lib/api";
-import { ASK_MAX, modesOf, nextMode, type AskMode } from "@/lib/corriente";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { api, uploadPedidoImages, type AskResult } from "@/lib/api";
+import { ASK_MAX, hrefOf, modesOf, nextMode, pedirPast, pedirPicture, pedirPlaceholder, slashFocuses, type AskMode } from "@/lib/corriente";
 import { askedLine } from "@/lib/edificio";
-import { agrupar, atajo, atajoTexto, esMac, filasDe, mover, paletaWords, proyectoDeRuta, proyectoInicial, type Fila, type Lugar, type ProyectoLista } from "@/lib/paleta";
+import { words } from "@/lib/i18n";
+import { IMAGES_WORDS } from "@/lib/images-words";
+import { isPausedProject, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
+import { PEDIR } from "@/lib/pedir-words";
+import { TODOS_WORDS } from "@/lib/todos-words";
+import { agrupar, atajo, esMac, filasDe, hayBorrador, mover, paletaWords, proyectoDeRuta, proyectoInicial, type Fila, type Lugar, type ProyectoLista } from "@/lib/paleta";
 import { cn } from "@/lib/utils";
 
 // PLA-I2-10: the ask modes in the screen's language (fixed for the page load).
@@ -44,12 +53,20 @@ function guardarUltimo(slug: string) {
   }
 }
 
-/** ⌘K / Ctrl+K anywhere in the app: opens the palette, or closes it; never over another dialog. */
+/** ⌘K / Ctrl+K anywhere in the app: opens the palette, or closes it; never over another dialog. `/` opens it too, when
+ *  no field has the focus (the key the Pedir bar and the project's button had). */
 export function useAtajoPaleta(abierta: boolean, setAbierta: (v: boolean) => void, activo: boolean) {
   useEffect(() => {
     if (!activo) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       const otroDialogo = !!document.querySelector('[role="dialog"]:not([data-paleta]), [role="alertdialog"]');
+      const a = document.activeElement;
+      const campo = a instanceof HTMLElement && a !== document.body ? { tag: a.tagName, editable: a.isContentEditable } : null;
+      if (!abierta && slashFocuses({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey }, campo, otroDialogo)) {
+        e.preventDefault();
+        setAbierta(true);
+        return;
+      }
       const que = atajo({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, mac, { abierta, otroDialogo });
       if (!que) return;
       e.preventDefault();
@@ -60,9 +77,10 @@ export function useAtajoPaleta(abierta: boolean, setAbierta: (v: boolean) => voi
   }, [abierta, setAbierta, activo]);
 }
 
-// Another place that asks (Inicio's sleeping city) opens the shell's one palette with this event.
+// Another place that asks (an empty project, Te toca) opens the shell's one palette with this event. PLA-I123: modo
+// opens it in that mode («Hacer una pregunta» in Preguntar); without it the palette opens in the mode it is in.
 const ABRIR = "plania:paleta-abrir";
-export const abrirPaleta = () => window.dispatchEvent(new Event(ABRIR));
+export const abrirPaleta = (modo?: AskMode) => window.dispatchEvent(new CustomEvent<AskMode | null>(ABRIR, { detail: modo ?? null }));
 export function useAbrirPaleta(setAbierta: (v: boolean) => void, activo: boolean) {
   useEffect(() => {
     if (!activo) return;
@@ -72,44 +90,76 @@ export function useAbrirPaleta(setAbierta: (v: boolean) => void, activo: boolean
   }, [setAbierta, activo]);
 }
 
-/** The header's way in: «Pedir ⌘K» on a computer, the icon alone in a 44px circle on a phone (boards Barra, MovilBarra). */
-export function PaletaBoton({ onAbrir }: { onAbrir: () => void }) {
+/** «Lo pedido» for a project: the Pedir page, with what was asked before and each question's answer. */
+const pedidoHref = (slug: string | null, pregunta?: string) => hrefOf({ view: "pedir", extra: { ...(slug ? { p: slug } : {}), ...(pregunta ? { pregunta } : {}) } });
+
+/** PLA-I123-1 (boards Inicio, InicioMovil): the one way to ask with a pointer, on every screen: a round button at the
+ *  bottom right, its name read aloud and never drawn, and «Lo pedido» beside it. On a phone it sits over the tab bar and
+ *  «Lo pedido» is inside the palette. It hides while a dialog is open (barra-inicio.css), so it covers no sheet.
+ *  borrador: words or pictures wait unsent in the palette; a dot marks it and the name says it. */
+export function PedirFlotante({ onAbrir, proyectos, borrador = false }: { onAbrir: () => void; proyectos: ProyectoLista[]; borrador?: boolean }) {
   const w = paletaWords();
+  const { pathname, search } = useLocation();
+  const slug = proyectoInicial(proyectos.map((p) => p.slug), proyectoDeRuta(pathname, search), leerUltimo());
   return (
-    <button
-      type="button"
-      className="bi-pedir"
-      onClick={onAbrir}
-      aria-label={w.abrir}
-      aria-keyshortcuts={mac ? "Meta+K" : "Control+K"}
-      data-control="paleta-abrir"
-    >
-      <Ico name="pedir" size={15} />
-      <span className="max-sm:sr-only">{w.abrir}</span>
-      <kbd className="bi-kbd max-sm:hidden" aria-hidden>
-        {atajoTexto(mac)}
-      </kbd>
-    </button>
+    <div className="bi-flota" data-pedir-flotante>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Link to={pedidoHref(slug)} className="bi-flota-past" aria-label={pedirPast()} data-control="lo-pedido">
+            <Ico name="historial" size={18} />
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent side="top">{pedirPast()}</TooltipContent>
+      </Tooltip>
+      <button type="button" className="bi-flota-b" onClick={onAbrir} aria-label={borrador ? w.abrirBorrador : w.abrir} aria-haspopup="dialog" aria-keyshortcuts={`${mac ? "Meta+K" : "Control+K"} /`} data-control="paleta-abrir">
+        <Ico name="pedir" size={22} />
+        {borrador ? <span className="bi-flota-dot" aria-hidden data-borrador /> : null}
+      </button>
+    </div>
+  );
+}
+
+/** The request's pictures as thumbs, each with its way out. */
+function Fotos({ fotos, onQuitar, apagadas }: { fotos: File[]; onQuitar: (f: File) => void; apagadas: boolean }) {
+  const w = words(IMAGES_WORDS);
+  const [urls, setUrls] = useState<string[]>([]);
+  useEffect(() => {
+    const next = fotos.map((f) => URL.createObjectURL(f));
+    setUrls(next);
+    return () => next.forEach((u) => URL.revokeObjectURL(u));
+  }, [fotos]);
+  return (
+    <ul className="pl-fotos" aria-label={w.list} data-off={apagadas || undefined}>
+      {fotos.map((f, n) => (
+        <li key={`${f.name}-${n}`}>
+          {urls[n] ? <img src={urls[n]} alt={w.image(n + 1)} /> : null}
+          <button type="button" aria-label={w.remove(n + 1)} onClick={() => onQuitar(f)}>
+            <span aria-hidden>×</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 // A row as the canvas draws it (board Paleta): an icon, the title over its caption, and «Enter» on the chosen one.
-function FilaVista({ f, modo, texto, enviando, nombre, elegida }: { f: Fila; modo: AskMode; texto: string; enviando: boolean; nombre: (slug: string) => string; elegida: boolean }) {
+function FilaVista({ f, modo, texto, enviando, nombre, elegida, enPausa, parada }: { f: Fila; modo: AskMode; texto: string; enviando: boolean; nombre: (slug: string) => string; elegida: boolean; enPausa: (slug: string) => boolean; parada: boolean }) {
   const w = paletaWords();
+  const pw = pedirPickerWords();
   let icono: ReactNode;
   let titulo: ReactNode;
   let pie: ReactNode = null;
   if (f.kind === "pedir") {
     icono = enviando ? <Loader2Icon className="size-4 animate-spin" aria-hidden /> : <Ico name="pedir" size={16} />;
-    titulo = enviando ? w.enviando : modo === "pregunta" ? w.preguntarEn(nombre(f.slug)) : w.pedirEn(nombre(f.slug));
-    pie = f.listo ? <span className="pl-dicho">{texto.trim()}</span> : w.escribe;
+    titulo = enviando ? w.enviando : modo === "pregunta" ? w.preguntarEn(nombre(f.slug)) : resumesOnSend(enPausa(f.slug), modo) ? `${pw.resumeAndAsk} · ${nombre(f.slug)}` : w.pedirEn(nombre(f.slug));
+    pie = parada ? words(TODOS_WORDS).resumeToAsk : f.listo ? <span className="pl-dicho">{texto.trim()}</span> : w.escribe;
   } else if (f.kind === "pantalla") {
     icono = <Ico name="next" size={16} />;
     titulo = f.label;
     pie = w.pagina;
   } else {
     icono = <ProjectMark slug={f.slug} className="size-4 shrink-0" />;
-    titulo = f.title;
+    titulo = f.kind === "destino" ? pw.option(f.title, enPausa(f.slug)) : f.title;
     pie = f.kind === "destino" ? w.usar : w.proyecto;
   }
   return (
@@ -128,7 +178,7 @@ function FilaVista({ f, modo, texto, enviando, nombre, elegida }: { f: Fila; mod
   );
 }
 
-export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: boolean; onAbierta: (v: boolean) => void; proyectos: ProyectoLista[]; pantallas: Lugar[] }) {
+export function Paleta({ abierta, onAbierta, onBorrador, proyectos, pantallas }: { abierta: boolean; onAbierta: (v: boolean) => void; onBorrador?: (v: boolean) => void; proyectos: ProyectoLista[]; pantallas: Lugar[] }) {
   const w = paletaWords();
   const navigate = useNavigate();
   const location = useLocation();
@@ -140,16 +190,50 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
   const [destino, setDestino] = useState<string | null>(null);
   const [activa, setActiva] = useState(0);
   const [enviando, setEnviando] = useState(false);
-  const [fallo, setFallo] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
+  const [fotos, setFotos] = useState<File[]>([]);
+  const elegir = useRef<HTMLInputElement>(null);
+  const p = words(PEDIR);
+  const pw = pedirPickerWords();
+  // Who is paused, and whether the whole company is: the company's own read (the same cache Proyectos fills).
+  const compania = useQuery({ queryKey: ["company"], queryFn: api.company, enabled: abierta, staleTime: 10_000 });
+  const parada = !!compania.data?.company.paused;
+  const enPausa = (slug: string) => {
+    const x = compania.data?.projects.find((y) => y.slug === slug);
+    return !!x && isPausedProject(x);
+  };
 
   // Each opening starts on the screen's project (or the last one asked); an unsent draft stays.
   useEffect(() => {
     if (!abierta) return;
     setDestino(proyectoInicial(proyectos.map((p) => p.slug), proyectoDeRuta(location.pathname, location.search), leerUltimo()));
     setActiva(0);
-    setFallo(false);
+    setFallo(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abierta]);
+
+  // PLA-I123: opened in a mode (abrirPaleta), it keeps the words already there. The mode it had comes back on closing,
+  // unless he wrote or chose a mode meanwhile: a draft for «Hacerlo ya» does not become a question by itself.
+  const modoAntes = useRef<AskMode | null>(null);
+  useEffect(() => {
+    const abre = (e: Event) => {
+      const pedido = (e as CustomEvent<AskMode | null>).detail;
+      if (!pedido) return;
+      modoAntes.current = modo;
+      setModo(pedido);
+    };
+    window.addEventListener(ABRIR, abre);
+    return () => window.removeEventListener(ABRIR, abre);
+  }, [modo]);
+  useEffect(() => {
+    if (abierta || !modoAntes.current) return;
+    setModo(modoAntes.current);
+    modoAntes.current = null;
+  }, [abierta]);
+
+  // PLA-I123: the floating button marks a draft left here.
+  const borrador = hayBorrador(texto, fotos.length);
+  useEffect(() => onBorrador?.(borrador), [borrador, onBorrador]);
 
   // The field grows with the words, as Inicio's did.
   useLayoutEffect(() => {
@@ -164,23 +248,60 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
   const nombre = (slug: string) => proyectos.find((p) => p.slug === slug)?.title ?? slug;
   const linea = MODES.find((m) => m.id === modo)?.line ?? "";
 
+  function anadirFotos(nuevas: File[]) {
+    if (!nuevas.length || enviando) return;
+    const r = pickImages(nuevas, fotos);
+    setFallo(r.error);
+    setFotos(r.files);
+  }
+
+  /** The pictures go once the request has its key. The request is in by then, so a picture that fails is said, not retried. */
+  async function subirFotos(slug: string, r: AskResult): Promise<string> {
+    if (modo === "pregunta" || !fotos.length || !r.key) return "";
+    try {
+      const up = await uploadPedidoImages(slug, r.key, fotos);
+      if (!up.error) return "";
+      const m = up.error.detail.message;
+      return p.picturesLost(fotos.length, typeof m === "string" ? m : p.tryFromRequest);
+    } catch {
+      return p.picturesLost(fotos.length, p.tryFromRequest);
+    }
+  }
+
   async function enviar(slug: string) {
     const dicho = texto.trim();
-    if (!dicho || enviando) return;
+    if (!dicho || enviando || parada) return;
     setEnviando(true);
-    setFallo(false);
+    setFallo(null);
+    // PLA-I92-9: a paused project is resumed first; if that fails nothing is sent and the words stay.
+    if (resumesOnSend(enPausa(slug), modo)) {
+      try {
+        await api.setProjectPaused(slug, false);
+      } catch {
+        setFallo(pw.resumeFailed(nombre(slug)));
+        setEnviando(false);
+        return;
+      }
+    }
     try {
       const r = await api.askProject(slug, { text: dicho, mode: modo });
-      toast(askedLine({ ...r, mode: r.mode ?? modo }, nombre(slug)));
+      const perdidas = await subirFotos(slug, r);
+      const linea = modo === "pregunta" ? p.askedPo(nombre(slug)) : askedLine({ ...r, mode: r.mode ?? modo }, nombre(slug));
+      // PLA-67: a question's toast opens that question, where its answer arrives.
+      toast(linea + perdidas, modo === "pregunta" ? { action: { label: p.seeAnswer, onClick: () => void navigate(pedidoHref(slug, r.consulta)) } } : undefined);
       guardarUltimo(slug);
       setTexto("");
+      setFotos([]);
+      modoAntes.current = null;
       setModo("forma");
       onAbierta(false);
       void queryClient.invalidateQueries({ queryKey: ["project", slug] });
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      void queryClient.invalidateQueries({ queryKey: ["company"] });
+      void queryClient.invalidateQueries({ queryKey: ["consultas", slug] });
     } catch {
       // It stays open with the words, so nothing typed is lost.
-      setFallo(true);
+      setFallo(w.fallo);
     } finally {
       setEnviando(false);
     }
@@ -196,6 +317,8 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
       campo.current?.focus();
       return;
     }
+    // The words found a place to go: they were a search, not a draft.
+    setTexto("");
     onAbierta(false);
     navigate(f.to);
   }
@@ -204,6 +327,7 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Tab" && e.shiftKey) {
       e.preventDefault();
+      modoAntes.current = null;
       setModo((m) => nextMode(m));
       return;
     }
@@ -236,6 +360,15 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
         <DialogOverlay className="bi-pal-velo data-open:animate-none data-closed:animate-none max-sm:data-open:animate-in max-sm:data-open:fade-in-0 max-sm:data-closed:animate-out max-sm:data-closed:fade-out-0 max-sm:duration-200" />
         <DialogPrimitive.Content
           data-paleta
+          onDragOver={(e) => {
+            if (modo !== "pregunta" && Array.from(e.dataTransfer?.types ?? []).includes("Files")) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const soltadas = Array.from(e.dataTransfer?.files ?? []);
+            if (!soltadas.length) return;
+            e.preventDefault();
+            if (modo !== "pregunta") anadirFotos(soltadas);
+          }}
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
@@ -269,7 +402,7 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
                 data-control="paleta-proyecto"
               >
                 <ProjectMark slug={destino} className="size-5 shrink-0" />
-                <span className="truncate">{nombre(destino)}</span>
+                <span className="truncate">{pw.option(nombre(destino), enPausa(destino))}</span>
               </button>
             ) : null}
             <textarea
@@ -278,12 +411,19 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
               value={texto}
               maxLength={ASK_MAX}
               onChange={(e) => {
+                modoAntes.current = null;
                 setTexto(e.target.value);
                 setActiva(0);
-                setFallo(false);
+                setFallo(null);
+              }}
+              onPaste={(e) => {
+                const pegadas = pastedFiles(e.clipboardData);
+                if (!pegadas.length || modo === "pregunta") return;
+                e.preventDefault();
+                anadirFotos(pegadas);
               }}
               onKeyDown={onKey}
-              placeholder={enArroba ? w.placeholderDestino : w.placeholder}
+              placeholder={enArroba ? w.placeholderDestino : pedirPlaceholder(modo)}
               aria-label={w.campo}
               role="combobox"
               aria-expanded={filas.length > 0}
@@ -294,10 +434,35 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
               className="pl-campo"
               data-campo="paleta"
             />
+            {!enArroba && modo !== "pregunta" ? (
+              <button type="button" className="pl-foto" aria-label={pedirPicture()} title={pedirPicture()} disabled={enviando} onClick={() => elegir.current?.click()} data-control="paleta-imagen">
+                <Ico name="imagen" size={18} />
+              </button>
+            ) : null}
+            <input
+              ref={elegir}
+              type="file"
+              accept={IMAGE_TYPES.join(",")}
+              multiple
+              hidden
+              onChange={(e) => {
+                anadirFotos(Array.from(e.target.files ?? []));
+                e.target.value = "";
+                campo.current?.focus();
+              }}
+              data-control="paleta-imagen-input"
+            />
             <kbd className="bi-kbd max-sm:hidden" aria-hidden>
               Esc
             </kbd>
           </div>
+
+          {fotos.length ? (
+            <div className="pl-fotos-fila">
+              <Fotos fotos={fotos} onQuitar={(f) => setFotos((v) => v.filter((x) => x !== f))} apagadas={modo === "pregunta"} />
+              {modo === "pregunta" ? <span className="pl-linea">{p.noPictures}</span> : null}
+            </div>
+          ) : null}
 
           {/* How: the three modes, as La corriente's bar has them. Shift+Tab steps through them from the field. */}
           {!enArroba ? (
@@ -310,6 +475,7 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
                     aria-pressed={modo === m.id}
                     data-mode={m.id}
                     onClick={() => {
+                      modoAntes.current = null;
                       setModo(m.id);
                       campo.current?.focus();
                     }}
@@ -348,13 +514,13 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
                         id={filaId(n)}
                         role="option"
                         aria-selected={n === i}
-                        aria-disabled={f.kind === "pedir" && (!f.listo || enviando) ? true : undefined}
+                        aria-disabled={f.kind === "pedir" && (!f.listo || enviando || parada) ? true : undefined}
                         onMouseMove={() => n !== i && setActiva(n)}
                         onClick={() => activar(f)}
                         className="pl-fila"
                         data-fila={f.kind}
                       >
-                        <FilaVista f={f} modo={modo} texto={texto} enviando={enviando} nombre={nombre} elegida={n === i} />
+                        <FilaVista f={f} modo={modo} texto={texto} enviando={enviando} nombre={nombre} elegida={n === i} enPausa={enPausa} parada={parada} />
                       </div>
                     ))}
                   </div>
@@ -367,9 +533,15 @@ export function Paleta({ abierta, onAbierta, proyectos, pantallas }: { abierta: 
           {fallo ? (
             <p role="alert" className="pl-fallo" data-paleta-fallo>
               <Ico name="warn" size={16} />
-              <span>{w.fallo}</span>
+              <span>{fallo}</span>
             </p>
           ) : null}
+
+          {/* PLA-I123-1: what was asked before, and each answer, for the project chosen above. */}
+          <Link to={pedidoHref(destino)} className="pl-pasado" onClick={() => onAbierta(false)} data-control="paleta-lo-pedido">
+            <Ico name="historial" size={16} />
+            {pedirPast()}
+          </Link>
 
           {/* The keys, on a computer only. */}
           <p className="pl-teclas" aria-hidden>

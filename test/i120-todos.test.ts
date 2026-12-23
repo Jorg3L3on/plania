@@ -12,7 +12,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const lib = await load("lib/todos.ts");
 const ui = await load("components/corriente/stream.tsx");
-const toca = await load("components/corriente/tetoca.tsx");
 const { placeBy } = await load("components/corriente/ancla.tsx");
 const h = React.createElement;
 const html = (el: React.ReactElement) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, el)));
@@ -56,18 +55,14 @@ test("PLA-I120-1: overdue is a day behind his calendar, not the server's; done t
   assert.deepEqual(t.active[0].landed.map((x: J) => x.key), ["FIL-8"]);
 });
 
-test("PLA-I120-1: one count: decisions, things with none and missing goals, the same in the rows, the headline and Te toca", () => {
+test("PLA-I120-1: one count: decisions, things with none and missing goals, the same in the rows and the headline", () => {
   const ps = [project("filmia", { pedidos: [pedido("FIL-IDEA9", "lista")] }), project("micasa", { goal: null, team: [member("po", "product-owner")] }), project("zigzag", { paused: true })];
   const ds = [decision("d1", "filmia", "question", "FIL-4"), decision("d2", "zigzag", "deliverable", "ZIG-2"), decision("d3", "filmia", "pr", null, { state: { action: "aceptar", at: "x", result: {} } })];
   const t = todosOf(ps, { decisions: ds });
   assert.equal(t.waiting, 4);
   assert.deepEqual(t.headline, { now: "Nadie trabaja ahora.", you: "Cuatro cosas te esperan.", why: null });
   assert.equal([...t.active, ...t.paused].flatMap((r: J) => r.items).filter((i: J) => i.kind === "you").length, 4);
-  assert.deepEqual(t.things.map((x: J) => x.item.id), ["filmia:FIL-IDEA9"], "the goal has its own card in Te toca");
-  const company = { projects: ps, brief: null };
-  const page = html(h(toca.TeToca, { company, decisions: ds, focus: null, now: NOW, timeZone: TZ, acts: acts(), links: { entrega: () => "/e", publicar: () => "/p", project: () => "/x", consulta: () => "/c" }, onFocus: () => {}, askTo: "/a", onFijar: () => {}, things: t.things, actOf: () => "ACTO" }));
-  assert.match(page, /data-tetoca="4"/);
-  assert.match(page, /data-cosa="filmia:FIL-IDEA9"[^]*?Ficha FIL-IDEA9[^]*?ACTO/);
+  assert.deepEqual(t.things.map((x: J) => x.item.id), ["filmia:FIL-IDEA9"], "a missing goal is counted apart");
 });
 
 test("PLA-I120-1: all caught up, and who works", () => {

@@ -1,4 +1,4 @@
-// PLA-I114: photos in the Mapa and asking with a photo. Pedir floats only on Panel and Todo (1), a screen's photo opens
+// PLA-I114: photos in the Mapa and asking with a photo. the project's Pedir panel has no button (1), a screen's photo opens
 // big (2), «Pedir un cambio aquí» opens Pedir with the screen's card (3), and the Mapa takes the missing photos (4).
 // Server-rendered with fake data, and the pure parts without a browser.
 import assert from "node:assert/strict";
@@ -33,18 +33,10 @@ const props = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-test("I114-1: the floating Pedir button shows on Panel and Todo only", () => {
-  assert.equal(lib.pedirFlotaShows("panel"), true);
-  assert.equal(lib.pedirFlotaShows("todo"), true);
-  for (const tab of ["mapa", "equipo", "maquinas", "marca", "camino", "ajustes", "hecho", "motores"]) assert.equal(lib.pedirFlotaShows(tab), false, tab);
-  assert.equal(lib.pedirFlotaShows(null), false);
-  // The page passes the tab's answer; without the button the panel still waits hidden, so it can be opened on purpose.
-  const at = pageSrc.indexOf("<PedirFlota");
-  assert.match(pageSrc.slice(at, at + 200), /fab=\{pedirFlotaShows\(at\.tab\)\}/);
-  const off = html(h(flota.PedirFlota, props({ fab: false })));
-  assert.ok(!/class="cor-flota( quiet)?"/.test(off) && !off.includes("data-pedir-flota="), "no button");
-  assert.match(off, /class="cor-portal cor-flota-back[^"]*" hidden=""/);
-  assert.match(html(h(flota.PedirFlota, props())), /<button type="button" class="cor-flota"/);
+test("I114-1: a project's Pedir panel draws no button, on any tab; it waits hidden, to be opened on purpose", () => {
+  const out = html(h(flota.PedirFlota, props()));
+  assert.ok(!/class="cor-flota( quiet)?"/.test(out) && !out.includes("data-pedir-flota="), "no button");
+  assert.match(out, /class="cor-portal cor-flota-back[^"]*" hidden=""/);
 });
 
 // ---- 2: a screen's photo, big

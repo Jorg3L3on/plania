@@ -75,9 +75,6 @@ export const COMPANIA_PARTS = defineWords({
       // PLA-I82-17 (guided test 4): a pause stops runs at once (stopLive); it does not wait for their step.
       `Detenerla para ya ${live === 1 ? "la corrida que está en marcha" : `las ${live} corridas en marcha`}, sin esperar a que terminen su paso, y no arranca nada nuevo en ningún proyecto hasta que la reanudes. No borra nada.`,
     stopCompany: "Detener la compañía",
-    briefToday: "Brief de hoy",
-    lastBrief: "Último brief",
-    briefLink: "Ver el brief completo",
   },
   en: {
     planWindow: "Plan's 5 h window",
@@ -97,9 +94,6 @@ export const COMPANIA_PARTS = defineWords({
     stopLead: (live: number) =>
       `Stopping it stops ${live === 1 ? "the running run" : `the ${live} running runs`} now, without waiting for their step, and starts nothing new in any project until you resume it. Nothing is deleted.`,
     stopCompany: "Stop the company",
-    briefToday: "Today's brief",
-    lastBrief: "Latest brief",
-    briefLink: "See the full brief",
   },
 });
 

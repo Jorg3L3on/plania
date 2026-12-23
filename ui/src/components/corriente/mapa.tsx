@@ -217,6 +217,7 @@ function Lienzo({ p, r, map, open, releer, hrefOf, pedirHref, onPedirAqui }: { p
   // The photo pass's news, told until closed; an error asking for photos is told the same way.
   const [shut, setShut] = useState<string | null>(null);
   const key = newsKey(fotos);
+  const [barRef, barSize] = useSize<HTMLDivElement>();
   const [newsRef, newsSize] = useSize<HTMLDivElement>();
   const news: MapaNews[] = [...(tomar.error ? [{ tone: "red" as const, text: tomar.error }] : []), ...(key && key !== shut ? fotosNews(fotos) : [])];
   const closeNews = () => {
@@ -235,9 +236,15 @@ function Lienzo({ p, r, map, open, releer, hrefOf, pedirHref, onPedirAqui }: { p
       data-mapa={p.slug}
       data-state="map"
       data-cajon={cajon?.kind}
-      style={newsSize?.h ? ({ "--mpn-news-h": `${newsSize.h + 10}px` } as CSSProperties) : undefined}
+      style={
+        {
+          // The bar starts 12px down and leaves 12px under it; one row of chips is the 60px the CSS falls back to.
+          ...(barSize?.h ? { "--mpn-bar": `${barSize.h + 24}px` } : null),
+          ...(newsSize?.h ? { "--mpn-news-h": `${newsSize.h + 10}px` } : null),
+        } as CSSProperties
+      }
     >
-      <div className="mpn-top">
+      <div className="mpn-top" ref={barRef}>
         <div className="mpn-chips" role="group" aria-label={v.chipsLabel}>
           <button type="button" className={cls("mpn-chip", cajon?.kind === "hecha" && "on")} aria-expanded={cajon?.kind === "hecha"} onClick={() => choose("hecha")} data-control="hecha">
             <Layers size={14} aria-hidden />

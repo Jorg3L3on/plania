@@ -262,3 +262,20 @@ test("I86-11: Borrar needs the thing's name and the code the screen shows, then 
   const other = (await get("/api/screen")).cards.find((c: Json) => c.key === plain);
   assert.equal((await post(`/api/screen/delete/${other.id}`, { name: "Ordenar la agenda por hora", code: deleteCode(other.id) })).status, 404);
 });
+
+test("PLA-I123: an idea from Plania Light with no project here counts in waiting and is no card; answered, or in a project, it does not", async () => {
+  const { updateIdeas } = await import("../src/light/state.js");
+  const before = await get("/api/screen");
+  assert.equal(before.waiting, before.cards.length);
+  const idea = (id: string, project_slug: string | null, status = "pending") => ({ id, project_slug, text: "Una idea", source: "screen", created_at: "2026-01-01T00:00:00Z", received_at: "2026-01-01T00:00:00Z", status, plania_key: null, decided_at: status === "pending" ? null : new Date().toISOString(), reported: null });
+  const put = (list: ReturnType<typeof idea>[]) => updateIdeas(db, () => Object.fromEntries(list.map((i) => [i.id, i])) as never);
+  try {
+    await put([idea("a", null), idea("b", "borrado"), idea("c", "micasa"), idea("d", null, "discarded")]);
+    const read = await get("/api/screen");
+    assert.equal(read.cards.length, before.cards.length, "no card in the piles");
+    assert.equal(read.waiting, before.cards.length + 2);
+    assert.equal(read.elsewhere, before.elsewhere + 1, "the one with a project stays in its project");
+  } finally {
+    await put([]);
+  }
+});
