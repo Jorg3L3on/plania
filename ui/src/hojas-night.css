@@ -77,6 +77,9 @@
 .cor-hoja.hn .hn-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cor-hoja.hn .hn-fl { font-size: 13px; font-weight: 500; color: var(--hn-read); }
 .cor-hoja.hn .cor-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; height: 44px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--hn-line); background: rgba(11, 18, 34, 0.5); color: var(--hn-ink); font-family: var(--hn-sans); font-size: 14px; color-scheme: dark; }
+/* ADR 0025: the goal sheets' text box, pickers and level choices, in the same field look. */
+.cor-hoja.hn .hn-field > :is(.cor-textarea, .cor-select) { box-sizing: border-box; width: 100%; min-width: 0; border-radius: 14px; border: 1px solid var(--hn-line); background-color: rgba(11, 18, 34, 0.5); color: var(--hn-ink); font-family: var(--hn-sans); font-size: 14px; color-scheme: dark; }
+.cor-hoja.hn .hn-field > :is(.cor-textarea, .cor-select):focus { border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); outline: none; }
 .cor-hoja.hn .cor-input.cor-mono { font-family: var(--hn-mono); font-size: 13px; }
 .cor-hoja.hn .cor-input:focus { border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); outline: none; }
 .cor-hoja.hn .cor-input[aria-invalid="true"], .cor-hoja.hn .cor-input[aria-invalid="true"]:focus { border-color: rgba(255, 154, 154, 0.6); box-shadow: none; }

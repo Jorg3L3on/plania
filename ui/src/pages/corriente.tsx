@@ -16,6 +16,7 @@ import { MoveButton, PLAN_ASK, type AhoraLinks } from "@/components/corriente/ah
 import { Entrega } from "@/components/corriente/entrega";
 import { Pedir } from "@/components/corriente/pedir";
 import { pedirInitial } from "@/lib/pedir-picker";
+import { Metas } from "@/components/corriente/metas";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
 import { DudaFicha } from "@/components/corriente/ficha-duda";
@@ -690,6 +691,15 @@ export const CorrientePage = () => {
 
   const body = () => {
     if (at.view === "piezas") return <Piezas />;
+    // ADR 0025: ?nueva opens the new-goal sheet (Inicio's «Nueva»).
+    if (at.view === "metas")
+      return (
+        <Metas
+          projects={(company?.projects ?? []).map((p) => ({ slug: p.slug, title: p.title }))}
+          nueva={new URLSearchParams(location.search).has("nueva")}
+          onNuevaDone={() => void navigate(hrefOf({ view: "metas" }), { replace: true })}
+        />
+      );
     if (comp.isError && !company) return at.slug ? <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} /> : <CnReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
     if (!company)
       return at.slug ? (

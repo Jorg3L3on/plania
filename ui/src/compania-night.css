@@ -129,6 +129,7 @@
 /* ---- Te toca: the head, one decision in front on an amber-edged card, the rest waiting in rows, the side cards */
 .cor.cn .cor-tetoca { gap: 40px; padding: 28px 40px 32px; }
 .cor.cn .cor-tetoca-main { gap: 18px; }
+.cor.cn .cor-metas { padding: 28px 40px 32px; }
 .cor.cn .cor-tetoca-main > div:first-child { display: flex; flex-direction: column; gap: 8px; }
 .cor.cn .cor-tetoca-main > div:first-child > .cor-label { font-size: 11.5px; letter-spacing: 0.1em; }
 .cor.cn .cor-tetoca h1 { font-size: 34px; line-height: 1.12; font-weight: 600; letter-spacing: -0.02em; color: var(--cn-ink); }
@@ -545,6 +546,7 @@
 
   /* Te toca: one column; the card at 24 with its picture under the title, the white Aceptar full width */
   .cor.cn .cor-tetoca { flex-direction: column; gap: 20px; padding: 12px 14px 24px; }
+  .cor.cn .cor-metas { padding: 12px 14px 24px; }
   .cor.cn .cor-tetoca-main { gap: 12px; }
   .cor.cn .cor-tetoca h1 { font-size: 28px; }
   .cor.cn .cor-tetoca-main > div:first-child > .cor-label { font-size: 11px; }

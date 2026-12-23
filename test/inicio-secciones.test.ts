@@ -113,9 +113,9 @@ test("La máquina and Metas read the same way: a title, labelled content, the wa
   const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
   const metas = goals.slice(goals.indexOf("export function GoalsHome"), goals.indexOf("function MetaPrincipal"));
   assert.match(bloque, /<h2 id="la-mac-titulo" className="in-h3">\{w\.machine\}<\/h2>/);
-  assert.match(metas, /<h2 id="metas-titulo" className="in-h3">\{w\.goals\}<\/h2>/);
+  assert.match(metas, /<h2 id="metas-titulo" className="in-h3">\{l\.titulo\}<\/h2>/);
   assert.match(bloque, /<Link to="\/machine" className="in-enlace">/);
-  assert.match(metas, /<Link to="\/goals" className="in-enlace">\{w\.seeGoals\}<\/Link>/);
+  assert.match(metas, /<Link to="\/ceo\?v=metas" className="in-enlace">\{w\.seeGoals\}<\/Link>/);
   // Neither card's title links anywhere on its own.
   for (const src of [bloque, metas]) {
     const cabeza = src.slice(src.indexOf("<h2"), src.indexOf("</h2>"));

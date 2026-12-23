@@ -21,8 +21,8 @@ Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned 
 
 ## Todos (PLA-I120)
 
-`/ceo` with no project is Todos: every project on one page. The header holds only its two places, Todos
-and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
+`/ceo` with no project is Todos: every project on one page. The header holds only its three places, Todos,
+Metas (`/ceo?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
 
 - **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
   on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`

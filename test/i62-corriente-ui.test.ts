@@ -71,12 +71,13 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   const head = html(h(header.Head, { view: "corriente" }));
   // PLA-I81-1: the view of every project is «Proyectos»; «Panel» is each project's entry.
   assert.match(head, /aria-current="page"[^>]*>Todos</);
-  // PLA-I123-3: only Todos and Plomería: Te toca and Brief are pages of their own, and the clock, the date and «En vivo»
+  // PLA-I123-3: only Todos, Metas (ADR 0025) and Plomería: Te toca and Brief are pages of their own, and the clock, the date and «En vivo»
   // are gone (the app bar has the live light).
-  assert.deepEqual([...head.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]), [["/ceo", "Todos"], ["/machine", "Plomería"]]);
+  assert.deepEqual([...head.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]), [["/ceo", "Todos"], ["/ceo?v=metas", "Metas"], ["/machine", "Plomería"]]);
   assert.ok(!/te esperan|Pedir|>Proyectos<|En vivo|Detenida|\d{1,2}:\d{2}|cor-count/.test(head), "nothing said twice, no clock");
   assert.ok(!/Plania/.test(head), "the interface never says Plania");
   assert.match(html(h(header.Head, { view: "plomeria" })), /aria-current="page"[^>]*>Plomería</);
+  assert.match(html(h(header.Head, { view: "metas" })), /aria-current="page"[^>]*>Metas</);
   assert.match(html(h(parts.NotYet, { what: "Te toca", to: "/ceo?edificio" })), /href="\/ceo\?edificio"/);
 });
 
