@@ -588,7 +588,21 @@ async function proposalRows(db: Db, since: Date, slugById: Map<string, Project>)
     const p = slugById.get(th.projectId!);
     if (!p) continue;
     const msgs = await db.select().from(threadMessages).where(eq(threadMessages.threadId, th.id)).orderBy(desc(threadMessages.at), desc(threadMessages.id)).limit(40);
-    for (const m of msgs) {
+    // ADR 0025: a level proposal holds its goal until the owner answers (one open per goal, src/mcp/proposals.ts), so it
+    // is read whole: out of the newest messages it would leave the screen and still block the next one.
+    const levels = await db
+      .select()
+      .from(threadMessages)
+      .where(
+        and(
+          eq(threadMessages.threadId, th.id),
+          sql`${threadMessages.proposal}->>'kind' = 'priority'`,
+          sql`(${threadMessages.actionState} is null or (${threadMessages.actionState}->>'at')::timestamptz >= ${since.toISOString()}::timestamptz)`,
+        ),
+      )
+      .orderBy(desc(threadMessages.at), desc(threadMessages.id));
+    const recent = new Set(msgs.map((m) => m.id));
+    for (const m of [...msgs, ...levels.filter((l) => !recent.has(l.id))]) {
       const data = m.proposal;
       if (!data || m.authorRole === "owner") continue;
       if (m.actionState && Date.parse(m.actionState.at) < since.getTime()) continue;

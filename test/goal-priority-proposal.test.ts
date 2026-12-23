@@ -15,6 +15,7 @@ const { seedOrg } = await import("../scripts/seed-org.js");
 const { propose } = await import("../src/mcp/proposals.js");
 const { setGoal } = await import("../src/mcp/goals.js");
 const { webCtx } = await import("../src/mcp/tx.js");
+const { postMessage, projectThread } = await import("../src/runner/threads.js");
 const { ToolError } = await import("../src/mcp/errors.js");
 
 type Json = Record<string, any>;
@@ -116,6 +117,25 @@ test("No changes nothing; a goal gone by the time of Sí is refused and the prop
   assert.equal(((await res.json()) as Json).error, "GOAL_NOT_FOUND");
   assert.equal((await raw.query(`select action_state from thread_messages where id = $1`, [d.id.slice(2)])).rows[0].action_state, null, "still open");
   assert.equal((await act(d.id, { action: "elegir", option: 2 })).status, 200, "No closes it");
+});
+
+test("an unanswered level proposal stays in Te toca however much the team writes after it, and its answer frees the goal", async () => {
+  const title = "Pasarela otra vez Normal";
+  const back = () => ask({ level: "normal", title, reason: "Ya no bloquea los precios." });
+  await back();
+  const [p] = (await raw.query(`select * from projects where slug = 'workia'`)).rows;
+  const ref = { thread: await projectThread(db, p.id), project: p };
+  for (let i = 0; i < 45; i++) await postMessage(db, ref as never, { author: { agent: po, role: "product-owner" }, body: `Avance ${i}.` }, { actor: { agent: po, session_id: "s-po-workia" } });
+  const found = async () => (await decisions()).filter((x) => x.title === title);
+  const [d, ...twice] = await found();
+  assert.ok(d, "still in Te toca past the newest 40 messages");
+  assert.equal(twice.length, 0, "once");
+  assert.deepEqual(d.actions, ["elegir"]);
+  assert.equal(await code(back()), "INVALID_FILTER:goal_id", "it still waits, so no second one");
+  assert.equal((await act(d.id, { action: "elegir", option: 2 })).status, 200);
+  assert.equal((await found())[0]?.state?.action, "elegir", "the answered card stays a day, as any other");
+  assert.equal(await code(back()), "ok", "answered, so the goal takes a new one");
+  assert.equal((await found()).length, 2);
 });
 
 test("the MCP tool takes kind priority; the protocol and the PO's kit say the level is the owner's", async () => {
