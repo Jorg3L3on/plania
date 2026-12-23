@@ -98,7 +98,7 @@ const NIVEL_CLASE = { urgent: "toca", important: "mueve" } as const;
 function NivelChip({ nivel }: { nivel: string }) {
   const mw = metasWords();
   if (nivel !== "urgent" && nivel !== "important") return null;
-  return <span className={cn("in-chip quieto w-fit", NIVEL_CLASE[nivel])} data-nivel={nivel}>{mw.nivel[nivel]}</span>;
+  return <span className={cn("in-chip w-fit", NIVEL_CLASE[nivel])} data-nivel={nivel}>{mw.nivel[nivel]}</span>;
 }
 
 const SEG_CLASE: Record<Segmento, string> = {
