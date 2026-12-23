@@ -114,7 +114,7 @@ export const BAR_DOORS = ["panel", "todo", ...DOORS] as const;
 // PLA-389 (canvas «La barra del proyecto: solo iconos»): from 900 px up each door is an icon in a fixed place inside one
 // capsule centred in the bar; its name and its count are a small label under it on hover and on focus, so nothing moves.
 // A thin line stands before the first setup door. Below 900 px the doors keep their words (a phone has no hover).
-const DOOR_ICON: Record<(typeof BAR_DOORS)[number], CnIconName> = { panel: "orbit", todo: "list", mapa: "map", equipo: "users", maquinas: "monitor", marca: "tag", camino: "rocket", ajustes: "sliders" };
+const DOOR_ICON: Record<(typeof BAR_DOORS)[number], CnIconName> = { panel: "orbit", todo: "list", mapa: "map", equipo: "users", maquinas: "monitor", marca: "tag", camino: "launch", ajustes: "sliders" };
 const FIRST_SETUP_DOOR: Tab = "maquinas";
 
 /** PLA-I3-2: the project view's one bar. */
