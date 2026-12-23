@@ -103,7 +103,6 @@ type Pending =
   | { kind: "confirm"; action: ActionId; target: number | null }
   | { kind: "answer"; target: number | null }
   | { kind: "changes"; target: number | null }
-  | { kind: "wake"; action: ActionId; target: number | null }
   | { kind: "discard" }
   | { kind: "failed"; action: ActionId | IdeaAction; target: number | null; error: string; hint: string; input?: Record<string, unknown> }
   | null;
@@ -242,7 +241,7 @@ function Card(p: CardProps & { light: Light; station: Station }) {
     }
   };
   const press = (a: RowAction) => {
-    if (isWake(a)) return (setText(""), setPending({ kind: "wake", action: a.id, target: a.target }));
+    if (isWake(a)) return void runItem(a.id, a.target); // PLA-390: a wake goes on the first click, no second step
     const how = pressOf(a);
     if (how === "instant") return void runItem(a.id, a.target);
     setText("");
@@ -254,7 +253,6 @@ function Card(p: CardProps & { light: Light; station: Station }) {
   const enter = (): (() => void) | null => {
     if (!canAct && pending?.kind !== "failed") return null;
     if (pending?.kind === "confirm") return () => void runItem(pending.action, pending.target);
-    if (pending?.kind === "wake") return () => void runItem(pending.action, pending.target, pending.action === "give_to_po" && text.trim() ? { note: text.trim() } : undefined);
     if (pending?.kind === "answer") return text.trim() ? () => void runItem("answer", pending.target, { text: text.trim() }) : null;
     if (pending?.kind === "changes") return text.trim() ? () => void runItem("request_changes", pending.target, { text: text.trim() }) : null;
     if (pending?.kind === "failed") return retry;
@@ -466,35 +464,6 @@ function Card(p: CardProps & { light: Light; station: Station }) {
           </div>
         </div>
       );
-    if (pending?.kind === "wake") {
-      const w = actions.find((a) => a.id === pending.action)?.wake;
-      return (
-        <div className="cor-bf-ask" data-brief="wake">
-          <p className="cor-text">
-            <b>{d.verbs[pending.action as DeskAction]}</b>: {pending.action === "start_building" && l?.kind === "initiative" && l.next_phase ? d.buildWhat(l.next_phase.keys) : item!.title}
-          </p>
-          {w && (
-            <p className="cor-bf-cost" data-brief="cost">
-              {[d.wakeCost(w.agent ?? d.roles.po, w.low, w.high), w.company_paused ? d.waitsCompany : w.paused ? d.waitsPaused(name) : w.busy ? d.afterRun(w.agent ?? "") : null].filter(Boolean).join(" · ")}
-            </p>
-          )}
-          {pending.action === "give_to_po" && (
-            <label className="cor-bf-field">
-              <span className="cor-cap">{d.noteForPo}</span>
-              <textarea className="cor-textarea" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={2} data-brief="po-note" />
-            </label>
-          )}
-          <div className="cor-bf-row">
-            <Btn kind="primary" disabled={acting} onClick={() => void runItem(pending.action, pending.target, pending.action === "give_to_po" && text.trim() ? { note: text.trim() } : undefined)} data-act={`wake-${pending.action}`}>
-              {acting ? d.working : `${d.wake} ${w?.agent ?? (pending.action === "give_to_po" ? d.roles.po : d.roles.taller)}`} <kbd>↵</kbd>
-            </Btn>
-            <Btn kind="quiet" onClick={reset} data-act="cancel">
-              {d.cancel}
-            </Btn>
-          </div>
-        </div>
-      );
-    }
     if (!ist) return <p className="cor-bf-note">{d.loading}</p>;
     const buttons = [...own, ...wakes];
     return (
@@ -508,9 +477,10 @@ function Card(p: CardProps & { light: Light; station: Station }) {
           <div className="cor-bf-row" data-brief="actions">
             {buttons.map((a, n) => {
               const w = isWake(a) ? a.wake : null;
-              const sub = w ? (w.company_paused || w.paused ? d.paused : w.busy ? d.working : `${w.low}–${w.high} min`) : null;
+              // PLA-390: what the wake costs, and what it waits for, is the button's tooltip.
+              const cost = w ? [d.wakeCost(w.agent ?? d.roles.po, w.low, w.high), w.company_paused ? d.waitsCompany : w.paused ? d.waitsPaused(name) : w.busy ? d.afterRun(w.agent ?? "") : null].filter(Boolean).join(" · ") : undefined;
               return (
-                <Btn key={`${a.id}-${a.target}`} kind={n === 0 ? "primary" : "secondary"} disabled={!canAct} onClick={() => press(a)} data-act={a.id} title={sub ? `${w?.agent ?? ""} · ${sub}`.replace(/^ · /, "") : undefined}>
+                <Btn key={`${a.id}-${a.target}`} kind={n === 0 ? "primary" : "secondary"} disabled={!canAct} onClick={() => press(a)} data-act={a.id} title={cost}>
                   {d.verbs[a.id as DeskAction]}
                   {n === 0 && <kbd>↵</kbd>}
                 </Btn>

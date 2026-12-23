@@ -239,7 +239,7 @@ test("I63-3: the confirm, the note for Pedir ajuste, the wake's cost line, faile
   const next = { ...p, light: p.d.streams[0].lights.find((l: any) => l.kind === "next") };
   const paused = html(h(card.BriefCard, next));
   assert.match(paused, /data-brief="waiting-paused"[^>]*>En espera: las corridas de Filmia están en pausa/);
-  assert.match(html(h(card.BriefCard, { ...next, initialPending: { kind: "wake", action: "start_now", target: 0 } })), /data-brief="cost"[^>]*>Despierta a taller-filmia · unos 10–25 min · usa tu plan, \$0 · espera a que Filmia tenga corridas/);
+  assert.match(html(h(card.BriefCard, next)), /data-act="start_now"[^>]*title="Despierta a taller-filmia · unos 10–25 min · usa tu plan, \$0 · espera a que Filmia tenga corridas"/); // PLA-390
   const past = html(h(card.BriefCard, { ...p, readOnly: true }));
   assert.match(past, /Un día pasado: solo lectura/);
   assert.doesNotMatch(past, /data-act=/);
