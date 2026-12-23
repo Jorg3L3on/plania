@@ -154,11 +154,11 @@ test("nav (PLA-I123-1): the logo is Inicio; the capsule and the phone's tabs are
   for (const gone of ["/inbox", "/progreso", "/machine", "/pedir"]) assert.equal(header.includes(`href="${gone}"`), false, gone);
   assert.match(header, /data-badge="te-toca"/);
   assert.match(header, /data-badge="brief"/);
-  // Each place is an icon with its accessible name; the word under it is only for the eye.
+  // Each place is an icon with its accessible name; the word that opens beside it is only for the eye (PLA-I124-1).
   assert.match(header, /aria-label="Proyectos"/);
   assert.match(header, /aria-label="Te toca: Tres cosas esperan tu decisión\."/);
   assert.match(header, /aria-label="Brief: 6 cosas del brief de hoy te esperan\."/);
-  assert.equal((header.match(/<span class="bi-place-t" aria-hidden="true">/g) ?? []).length, 3);
+  assert.equal((header.match(/<span class="bi-abre-t" aria-hidden="true">/g) ?? []).length, 3);
   assert.doesNotMatch(html(h(nav.ScreenHeaderNav!, { waiting: 0, brief: 0 })), /data-badge/, "no zero");
   // Where he is, marked once; the brief inside Proyectos is Brief.
   const here = (url: string) => [...at(url, h(nav.ScreenHeaderNav!, { waiting: 0, brief: 0 })).matchAll(/aria-current="page"[^>]*data-nav-place="(\w+)"/g)].map((m) => m[1]);

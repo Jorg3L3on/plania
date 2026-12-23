@@ -9,20 +9,22 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Ico } from "@/components/noche-ico";
 import { words } from "@/lib/i18n";
 import { SHELL } from "@/lib/shell-words";
 
 // The three choices, shared by the header toggle and the phone menu.
-// pills: the «Más» menu's night look (board BarraMas), the three choices as one row of pills with no icons.
+// pills: the «Más» menu's night look (board BarraMas), the three choices as one row of pills. PLA-I124-1: each with its
+// icon, and the row fills the menu; the group's name is its accessible name, not a heading.
 export function ThemeChoices({ pills }: { pills?: boolean } = {}) {
   const { theme = "system", setTheme } = useTheme();
   const w = words(SHELL);
   if (pills) {
     return (
-      <DropdownMenuRadioGroup value={theme} onValueChange={setTheme} className="bi-seg">
-        <DropdownMenuRadioItem value="light" className="bi-seg-b">{w.themeLight}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="dark" className="bi-seg-b">{w.themeDark}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="system" className="bi-seg-b">{w.themeSystem}</DropdownMenuRadioItem>
+      <DropdownMenuRadioGroup value={theme} onValueChange={setTheme} className="bi-seg" aria-label={w.theme}>
+        <DropdownMenuRadioItem value="light" className="bi-seg-b"><Ico name="sun" size={15} /> {w.themeLight}</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="dark" className="bi-seg-b"><Ico name="moon" size={15} /> {w.themeDark}</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="system" className="bi-seg-b"><Ico name="screen" size={15} /> {w.themeSystem}</DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
     );
   }

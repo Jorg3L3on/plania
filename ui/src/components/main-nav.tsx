@@ -27,8 +27,8 @@ export const Logo = () => (
 
 
 // PLA-I123-1 (boards La barra, Inicio en el teléfono): Proyectos · Te toca · Brief. On a computer they are three icons in
-// one capsule; their names show under the capsule while it is hovered or holds the keyboard's focus, over the page, so
-// the capsule never changes size. On a phone they are the tab bar's three tabs, with their names always there.
+// the bar's capsule. PLA-I124-1: a place's name opens beside its icon while it is hovered or holds the keyboard's focus,
+// and the capsule grows to the left. On a phone they are the tab bar's three tabs, with their names always there.
 const SCREEN_ICON: Record<NavPlace, IcoName> = { teToca: "inbox", compania: "folder", brief: "brief" };
 
 export type ScreenCounts = { /** What waits on the owner in Te toca. */ waiting: number; /** What still waits on him in today's brief. */ brief: number };
@@ -55,12 +55,12 @@ const useScreenPlaces = ({ waiting, brief }: ScreenCounts) => {
 export const ScreenHeaderNav = (counts: ScreenCounts) => (
   <nav aria-label={words(PANTALLA_WORDS).navAria} className="bi-nav hidden sm:inline-flex" data-nav="screen">
     {useScreenPlaces(counts).map(({ to, label, place, n, name, current }) => (
-      <Link key={to} to={to} aria-label={name} aria-current={current} className="bi-place" data-nav-place={place}>
+      <Link key={to} to={to} aria-label={name} aria-current={current} className="bi-place bi-abre" data-nav-place={place}>
         <Ico name={SCREEN_ICON[place]} size={17} />
-        <ScreenBadge n={n} place={place} />
-        <span className="bi-place-t" aria-hidden>
+        <span className="bi-abre-t" aria-hidden>
           {label}
         </span>
+        <ScreenBadge n={n} place={place} />
       </Link>
     ))}
   </nav>

@@ -33,44 +33,38 @@
 .bi-logo { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; border-radius: 10px; text-decoration: none; color: var(--bi-ink); }
 .bi-logo > b { font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .bi-p { flex: none; width: 22px; height: 22px; }
-/* The capsule. A place is 44px each way; what lights up is its ::before, and its name hangs under the capsule, over the
-   page and out of the flow, so showing it never moves an icon. The names share one ground (.bi-nav::after), because the
-   page scrolls under them. */
-.bi-nav { position: relative; isolation: isolate; flex: none; align-items: center; gap: 2px; padding: 0 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.045); }
-.bi-place { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 20px; border-radius: 999px; color: var(--bi-mute); font-size: 13.5px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; transition: color 0.2s; }
+/* PLA-I124-1 (canvas «Inicio, mejor», board «Lo que se abre al pasar el cursor»): one capsule holds the three places, the
+   live dot and «…». A place is 44px each way; what lights up is its ::before. Its name is beside its icon, closed, and
+   opens while the place is hovered or holds the keyboard's focus: the capsule sits at the bar's right end, so it grows
+   to the left and nothing else moves. */
+.bi-capsula { display: inline-flex; flex: none; align-items: center; gap: 10px; }
+.bi-nav { flex: none; align-items: center; gap: 2px; }
+.bi-sep { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--bi-line); }
+.bi-place { position: relative; isolation: isolate; display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--bi-mute); font: 500 13.5px/1 var(--bi-font); white-space: nowrap; text-decoration: none; cursor: pointer; transition: color 0.2s; }
 .bi-place::before { content: ""; position: absolute; z-index: -1; inset: 4px 1px; border-radius: 999px; transition: background-color 0.2s; }
 .bi-place > svg { flex: none; }
-.bi-place:hover, .bi-place[aria-current="page"] { color: #ffffff; }
-.bi-place:hover::before { background: rgba(255, 255, 255, 0.07); }
+.bi-place:hover, .bi-place:focus-visible, .bi-place[aria-current="page"], .bi-place[data-state="open"] { color: #ffffff; }
+.bi-place:hover::before, .bi-place:focus-visible::before, .bi-place[data-state="open"]::before { background: rgba(255, 255, 255, 0.08); }
 .bi-place[aria-current="page"]::before { background: rgba(143, 208, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(143, 208, 255, 0.38); }
-.bi-nav::after { content: ""; position: absolute; z-index: -1; top: calc(100% + 5px); left: -10px; right: -10px; height: 26px; box-sizing: border-box; border-radius: 13px; border: 1px solid var(--bi-line); background: rgba(22, 28, 46, 0.96); pointer-events: none; opacity: 0; transform: translateY(-4px); transition: opacity 0.18s, transform 0.18s; }
-.bi-place-t { position: absolute; top: calc(100% + 7px); left: 50%; font-size: 11.5px; font-weight: 600; line-height: 22px; color: var(--bi-text); pointer-events: none; opacity: 0; transform: translate(-50%, -4px); transition: opacity 0.18s, transform 0.18s; }
-.bi-nav:has(:focus-visible)::after { opacity: 1; transform: none; }
-.bi-nav:has(:focus-visible) .bi-place-t { opacity: 1; transform: translate(-50%, 0); }
-@media (hover: hover) {
-  .bi-nav:hover::after { opacity: 1; transform: none; }
-  .bi-nav:hover .bi-place-t { opacity: 1; transform: translate(-50%, 0); }
+/* A name that opens beside its icon: the bar's places, Reanudar, «+», Metas' Nueva, Pedir and Lo pedido share it. */
+.bi-abre-t { max-width: 0; margin-left: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width 0.32s cubic-bezier(0.23, 1, 0.32, 1), margin-left 0.32s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.22s; }
+.bi-abre:focus-visible .bi-abre-t, .bi-abre[data-state="open"] .bi-abre-t { max-width: 160px; margin-left: 8px; opacity: 1; }
+@media (hover: hover) { .bi-abre:hover .bi-abre-t { max-width: 160px; margin-left: 8px; opacity: 1; } }
+.bi-place > .bi-n { margin-left: 7px; }
+@media (min-width: 640px) {
+  .bi-capsula { gap: 2px; padding: 0 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.045); }
+  /* A tablet has no hover and no tab bar: there the three places keep their names in sight. */
+  @media (hover: none) { .bi-nav .bi-abre-t { max-width: none; margin-left: 8px; opacity: 1; } }
 }
-.bi-place:hover .bi-place-t { color: #ffffff; }
-/* A tablet has no hover and no tab bar: there the names stay in sight, beside the icons. */
-@media (hover: none) {
-  .bi-place { padding: 0 14px; }
-  .bi-place-t, .bi-nav:has(:focus-visible) .bi-place-t { position: static; order: 1; opacity: 1; transform: none; font-size: 13px; line-height: 1; color: inherit; }
-  .bi-place > .bi-n { order: 2; }
-  .bi-nav::after { display: none; }
-}
-@media (prefers-reduced-motion: reduce) { .bi-place, .bi-place::before, .bi-place-t, .bi-nav::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bi-place, .bi-place::before, .bi-abre-t { transition: none; } }
 .bi-n { display: inline-flex; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bi-ink); }
 .bi-n.toca { color: var(--bi-amber); }
 .bi-kbd { padding: 1px 6px; border-radius: 6px; border: 1px solid var(--bi-line3); background: none; color: var(--bi-dim); font-family: var(--bi-mono); font-size: 11px; font-weight: 500; line-height: 1.45; }
-.bi-live { display: inline-grid; flex: none; place-items: center; width: 28px; height: 44px; border-radius: 14px; }
-.bi-live-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }
+.bi-live { cursor: default; }
+.bi-live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }
 .bi-live[data-live-state="live"] .bi-live-dot { background: var(--bi-green); box-shadow: 0 0 0 4px rgba(127, 224, 168, 0.14), 0 0 12px rgba(127, 224, 168, 0.55); }
-.bi-ico { display: inline-grid; flex: none; place-items: center; position: relative; box-sizing: border-box; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.05); color: var(--bi-text); cursor: pointer; transition: background-color 0.15s, border-color 0.15s; }
-/* 40px drawn, 44px to press */
-.bi-ico::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; }
-.bi-ico:hover { background: rgba(255, 255, 255, 0.09); }
-.bi-ico[data-state="open"] { border-color: rgba(143, 208, 255, 0.5); }
+.bi-live[data-live-state="offline"] .bi-live-dot { background: var(--bi-red); }
+.bi-live[data-live-state="reconnecting"] .bi-live-dot { background: var(--bi-amber); }
 /* A page's own control in the bar (#shell-actions) keeps its size; the bar only spaces it. */
 
 /* ---- the banners under the bar: no network (red), no live stream (amber) */
@@ -91,7 +85,10 @@
   .bi-bar-in { height: 52px; gap: 10px; padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
   .bi-p { width: 24px; height: 24px; }
   .bi-logo > b { font-size: 15px; font-weight: 700; }
-  .bi-ico { width: 44px; height: 44px; }
+  .bi-live { min-width: 28px; padding: 0; }
+  .bi-mas { width: 44px; padding: 0; border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.05); color: var(--bi-text); }
+  .bi-mas::before { content: none; }
+  .bi-live .bi-abre-t, .bi-mas .bi-abre-t { display: none; }
 }
 /* Space the floating phone tabs take above the safe area: 64px bar + 12px lift. Other sheets read it as
    var(--bi-nav, 57px) (57px was the old flush bar), so set it only while the tabs are drawn. */
@@ -108,16 +105,18 @@
    computer, «Lo pedido» beside it. On a phone it sits over the tab bar, and «Lo pedido» is in the palette. */
 .bi-flota { position: fixed; z-index: 19; right: max(24px, env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .bi-flota > * { pointer-events: auto; }
-.bi-flota-b { position: relative; display: grid; flex: none; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(180deg, #ffffff, #dfe7f7); color: var(--bi-bg); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9); cursor: pointer; }
+.bi-flota-b { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 56px; height: 56px; padding: 0 17px; border: 0; border-radius: 999px; background: linear-gradient(180deg, #ffffff, #dfe7f7); color: var(--bi-bg); font: 600 15px/1 var(--bi-font); white-space: nowrap; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9); cursor: pointer; }
 .bi-flota-b:hover { background: #ffffff; }
 /* a draft waits in the palette */
 .bi-flota-dot { position: absolute; top: 3px; right: 3px; width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--bi-bg); background: var(--bi-amber); }
-.bi-flota-past { display: grid; flex: none; place-items: center; box-sizing: border-box; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--bi-line); background: rgba(22, 28, 46, 0.92); color: var(--bi-mute); transition: background-color 0.2s, color 0.2s; }
+.bi-flota-past { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--bi-line); background: rgba(22, 28, 46, 0.92); color: var(--bi-mute); font: 500 13px/1 var(--bi-font); white-space: nowrap; text-decoration: none; transition: background-color 0.2s, color 0.2s; }
+.bi-flota > * > svg { flex: none; }
 .bi-flota-past:hover { background: #26304a; color: #ffffff; }
 @media (prefers-reduced-motion: reduce) { .bi-flota-past { transition: none; } }
 @media (max-width: 639px) {
   .bi-flota { right: max(14px, env(safe-area-inset-right)); bottom: calc(var(--bi-nav, 76px) + 12px + env(safe-area-inset-bottom)); }
   .bi-flota-past { display: none; }
+  .bi-flota .bi-abre-t { display: none; }
   /* A delivery's decision is a sheet at the foot, --pe-sheet tall (paso-night.css): Pedir rises over it. */
   body:has(.cor .cor-entrega .cor-decide) .bi-flota { bottom: calc(var(--pe-sheet, 0px) + 12px); }
   /* Pages with a control of their own fixed over the tab bar (the Pedir page's send, Equipo's add, Marca's actions):
@@ -135,25 +134,28 @@
 /* It steps aside while something is open over the page: a sheet, a drawer, the project's Pedir panel. */
 body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota-back:not([hidden]), .mpn.open, .ob-box.sheet.open) .bi-flota { visibility: hidden; }
 
-/* ---- «Más»: a floating sheet 300px wide under the «…», radius 20 */
+/* ---- «Más»: a floating sheet 320px wide under the «…», radius 20 (PLA-I124-1, board «El menú Más») */
 .bi-menu {
-  width: 300px; min-width: 300px; box-sizing: border-box; padding: 8px !important; border-radius: 20px !important;
+  width: 320px; min-width: 320px; box-sizing: border-box; padding: 8px !important; border-radius: 20px !important;
   border: 1px solid var(--bi-line3) !important; background: var(--bi-float) !important; box-shadow: var(--bi-float-shadow) !important;
   color: var(--bi-text) !important; font-family: var(--bi-font); display: flex; flex-direction: column; gap: 2px; --tw-ring-shadow: 0 0 #0000;
 }
-.bi-menu [data-slot="dropdown-menu-item"] { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 10px; font-size: 14px; line-height: 1.3; color: var(--bi-text); cursor: pointer; }
+.bi-menu [data-slot="dropdown-menu-item"] { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 10px; border-radius: 12px; font-size: 14px; line-height: 1.3; color: var(--bi-text); cursor: pointer; transition: background-color 0.15s; }
 .bi-menu [data-slot="dropdown-menu-item"].flex-wrap { padding-top: 4px; padding-bottom: 4px; row-gap: 2px; }
-.bi-menu [data-slot="dropdown-menu-item"] > svg { flex: none; width: 15px; height: 15px; color: var(--bi-mute); }
+.bi-menu [data-slot="dropdown-menu-item"] > svg { flex: none; width: 16px; height: 16px; color: var(--bi-mute); }
 .bi-menu [data-slot="dropdown-menu-item"][data-highlighted] { background: rgba(255, 255, 255, 0.06); color: var(--bi-ink); }
-.bi-menu [data-slot="dropdown-menu-item"][data-disabled] { opacity: 0.55; }
-.bi-menu [data-slot="dropdown-menu-separator"] { height: 1px; margin: 2px 0; background: var(--bi-line2); }
-.bi-menu [data-slot="dropdown-menu-label"] { padding: 6px 10px 2px; font-family: var(--bi-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bi-dim); }
-.bi-menu .bi-menu-hint, .bi-menu [data-slot="dropdown-menu-item"] > .basis-full { flex-basis: 100%; padding-left: 25px; font-size: 12px; line-height: 1.35; color: var(--bi-dim); }
-/* The switches: 40 × 24, a blue thumb when on */
-.bi-menu [data-slot="switch"] { flex: none; width: 40px; height: 24px; padding: 2px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.06); }
-.bi-menu [data-slot="switch"] [data-slot="switch-thumb"] { width: 18px; height: 18px; background: var(--bi-mute); transform: none; translate: none; transition: transform 0.15s; }
-.bi-menu [data-slot="switch"][data-state="checked"] { border-color: rgba(143, 208, 255, 0.5); background: rgba(143, 208, 255, 0.25); }
-.bi-menu [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] { background: var(--bi-blue); transform: translateX(16px); }
+.bi-menu [data-slot="dropdown-menu-item"][data-disabled] { opacity: 0.6; }
+.bi-menu [data-slot="dropdown-menu-separator"] { height: 1px; margin: 6px 10px; background: var(--bi-line2); }
+.bi-menu .bi-menu-hint, .bi-menu [data-slot="dropdown-menu-item"] > .basis-full { flex-basis: 100%; padding-left: 28px; font-size: 12px; line-height: 1.35; color: var(--bi-dim); }
+/* A count with its words: amber when it waits on the owner, quiet otherwise */
+.bi-chip { flex: none; display: grid; place-items: center; height: 22px; box-sizing: border-box; padding: 0 8px; border-radius: 11px; background: rgba(255, 255, 255, 0.08); color: var(--bi-soft); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bi-chip.toca { background: rgba(255, 196, 107, 0.14); color: var(--bi-amber); }
+/* The switch: 44 × 26, a 20px thumb that stays inside the track; blue track and white thumb when on */
+.bi-sw { flex: none; position: relative; width: 44px; height: 26px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--bi-line3); background: rgba(255, 255, 255, 0.08); transition: background-color 0.2s, border-color 0.2s; }
+.bi-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--bi-mute); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); transition: transform 0.24s cubic-bezier(0.23, 1, 0.32, 1), background-color 0.2s; }
+.bi-sw[data-on] { border-color: rgba(143, 208, 255, 0.65); background: rgba(143, 208, 255, 0.34); }
+.bi-sw[data-on]::after { transform: translateX(18px); background: #ffffff; }
+@media (prefers-reduced-motion: reduce) { .bi-sw, .bi-sw::after { transition: none; } }
 /* The theme as three pills in one group */
 .bi-seg { display: inline-flex; flex: none; align-self: flex-start; gap: 2px; padding: 3px; margin: 0 10px 6px; border-radius: 999px; border: 1px solid var(--bi-line); background: rgba(11, 18, 34, 0.4); }
 .bi-seg-b, .bi-menu .bi-seg-b[data-slot="dropdown-menu-radio-item"] { display: inline-flex; align-items: center; justify-content: center; height: 30px; min-height: 0; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--bi-mute); font: 500 13px/1 var(--bi-font); white-space: nowrap; cursor: pointer; }
@@ -161,10 +163,13 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
 .bi-seg .bi-seg-b[data-highlighted], .bi-seg .bi-seg-b:hover { color: var(--bi-ink); }
 .bi-seg .bi-seg-b[data-state="checked"][data-highlighted] { background: rgba(143, 208, 255, 0.22); }
 .bi-menu .bi-seg-b [data-slot="dropdown-menu-radio-item-indicator"] { display: none; }
+/* In the menu the pills fill the row, each with its icon */
+.bi-menu .bi-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: stretch; margin: 6px 10px; }
+.bi-menu .bi-seg-b[data-slot="dropdown-menu-radio-item"] { gap: 6px; height: 38px; padding: 0 6px; }
+.bi-menu .bi-seg-b > svg { flex: none; }
 @media (max-width: 639px) {
-  .bi-menu { width: min(300px, calc(100vw - 28px)); min-width: 0; }
-  .bi-menu [data-slot="dropdown-menu-item"] { min-height: 44px; }
-  .bi-menu .bi-seg-b[data-slot="dropdown-menu-radio-item"] { height: 38px; }
+  .bi-menu { width: min(320px, calc(100vw - 28px)); min-width: 0; }
+  .bi-menu .bi-seg-b[data-slot="dropdown-menu-radio-item"] { height: 40px; }
 }
 
 /* ---- the toasts the bar and the palette raise: a pill at the foot's middle, the canvas's float */
@@ -283,28 +288,46 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
 .in-tres { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(240px, 300px); grid-template-areas: "lista centro lado"; gap: 32px 40px; align-items: start; }
 .in-tres > .in-lista { grid-area: lista; }
 .in-medio { grid-area: centro; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: calc(100svh - 170px); }
-.in-lado { grid-area: lado; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.in-lado { grid-area: lado; display: flex; flex-direction: column; gap: 30px; min-width: 0; padding-top: 4px; }
 /* A narrow column: each label over its value, and 44px targets */
 .in-lado .in-fila { flex-direction: column; align-items: stretch; gap: 2px; }
 .in-lado .in-fila > dt { width: auto; }
 .in-lado .in-enlace { min-height: 44px; margin: -6px 0; }
-.in-lado .in-b { height: 44px; }
 .in-lado .in-metas-pie .in-enlace { align-self: center; margin: 0; }
 
-/* ---- La máquina: labelled rows */
-.in-maquina, .in-metas { padding: 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.in-visto { font-family: var(--bi-mono); font-size: 11.5px; color: var(--bi-mute); white-space: nowrap; }
+/* ---- Metas and La máquina (PLA-I124-1): no box, a kicker and what matters; the rest opens in place */
+.in-maquina, .in-metas { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.in-maquina { gap: 2px; }
+.in-lado .in-kicker { font-size: 11px; letter-spacing: 0.12em; color: #9aa6bb; }
+/* What opens while its block is pointed at or holds the focus; where there is no hover it is simply there. */
+.in-mas { max-height: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: max-height 0.32s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.22s, visibility 0s 0.32s; }
+.in-abre:focus-within .in-mas { max-height: var(--in-mas, 520px); opacity: 1; visibility: visible; transition-delay: 0s; }
+@media (hover: hover) { .in-abre:hover .in-mas { max-height: var(--in-mas, 520px); opacity: 1; visibility: visible; transition-delay: 0s; } }
+@media (hover: none) { .in-mas { max-height: none; opacity: 1; visibility: visible; } }
+@media (prefers-reduced-motion: reduce) { .in-mas { transition: none; } }
+.in-visto { padding-top: 8px; font-family: var(--bi-mono); font-size: 11.5px; color: var(--bi-mute); white-space: nowrap; }
+.in-puertos { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+.in-puertos > li { display: contents; }
+.in-puertos > li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-puertos > li > span:first-child { font-family: var(--bi-mono); font-size: 12.5px; line-height: 1.6; color: var(--bi-soft); }
+.in-puertos > li > span:last-child { color: var(--bi-mute); }
+/* A quiet round control whose name opens beside its icon: «+» under the projects, Metas' «Nueva», and «?» */
+.in-qi { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: var(--bi-mute); font: 500 13px/1 var(--bi-font); white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color 0.2s, color 0.2s; }
+.in-qi > svg { flex: none; }
+.in-qi:focus-visible, .in-qi[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07); color: #ffffff; }
+@media (hover: hover) { .in-qi:hover { background: rgba(255, 255, 255, 0.07); color: #ffffff; } }
+@media (prefers-reduced-motion: reduce) { .in-qi { transition: none; } }
 .in-filas { display: flex; flex-direction: column; }
 .in-fila { display: flex; align-items: baseline; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 8px 0; border-bottom: 1px solid var(--bi-line2); }
 .in-fila > dt { flex: none; width: 116px; font-family: var(--bi-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bi-dim); white-space: nowrap; }
 .in-fila > dd { flex: 1; min-width: 0; font-size: 13.5px; color: var(--bi-text); }
 
-/* ---- Metas, under La máquina */
+/* ---- Metas, over La máquina */
 .in-meta { display: flex; flex-direction: column; gap: 10px; }
 .in-meta-titulo { font-size: 19px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; color: var(--bi-ink); text-wrap: balance; }
 .in-meta-por { font-size: 13.5px; line-height: 1.45; color: var(--bi-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .in-meta-cifra { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.in-meta-pct { font-size: 30px; line-height: 1; font-weight: 600; letter-spacing: -0.02em; color: var(--bi-ink); }
+.in-meta-pct { font-size: 40px; line-height: 1; font-weight: 300; letter-spacing: -0.03em; color: var(--bi-ink); }
 .in-meta-det { font-size: 12.5px; color: var(--bi-dim); }
 .in-segs { display: flex; gap: 3px; }
 .in-seg { flex: 1; min-width: 4px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); transition: background-color 300ms ease; }
@@ -319,7 +342,8 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
 .in-metas-pct { flex: none; color: var(--bi-mute); font-variant-numeric: tabular-nums; }
 .in-metas-mas { font-size: 12px; color: var(--bi-dim); }
 .in-metas-nada { font-size: 13.5px; color: var(--bi-mute); }
-.in-metas-pie { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.in-metas-pie { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-right: -13px; }
+.in-segs-ley.in-mas { --in-mas: 60px; }
 
 .in-barra { display: block; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .in-barra > span { display: block; height: 100%; background: var(--bi-green); transform-origin: left; transition: transform 500ms cubic-bezier(0.23, 1, 0.32, 1); }
@@ -342,51 +366,73 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
 .in-proy-t { min-width: 0; }
 .in-proy-t > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; }
 .in-proy-t > b { font-size: 14px; font-weight: 600; color: var(--bi-ink); }
-.in-proy-t > span { font-size: 12.5px; color: var(--bi-mute); }
-.in-proy.toca .in-proy-t > span { color: var(--bi-amber-ink); }
+.in-proy-e { display: grid; font-size: 12.5px; color: var(--bi-mute); }
+.in-proy-e > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 0.18s; }
+.in-proy-l { opacity: 0; color: var(--bi-soft); }
+/* A row being pointed at reads its most important stage where its state was, and its bars stand a little taller */
+@media (hover: hover) {
+  .in-proy.lee:hover .in-proy-e > span:first-child { opacity: 0; }
+  .in-proy.lee:hover .in-proy-l { opacity: 1; }
+  .in-proy:hover .in-barras > i { height: 17px; }
+}
+.in-proy.toca .in-proy-e > span:first-child { color: var(--bi-amber-ink); }
 .in-marca { flex: none; width: 26px; height: 26px; border-radius: 7px; }
 .in-proy.pausa:not(.toca) .in-marca { opacity: 0.65; }
 .in-page svg.in-marca .pm-frame { x: 0; y: 0; width: 100px; height: 100px; rx: 28.5px; fill: #fff; stroke: none; }
 .in-page svg.in-marca .pm-letter { display: none; }
 .in-page svg.in-marca .pm-letter-ink { display: inline; }
-.in-barras { flex: none; display: inline-flex; align-items: center; gap: 3px; }
-.in-barras > i, .in-clave i { flex: none; width: 3px; height: 13px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); transition: background-color 300ms ease; }
+.in-barras { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 17px; }
+.in-barras > i, .in-clave i { flex: none; width: 3px; height: 13px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); transition: background-color 300ms ease, height 0.2s; }
 .in-page i.hay { background: rgba(255, 255, 255, 0.5); }
 .in-page i.agente { background: #ffffff; box-shadow: 0 0 6px rgba(255, 255, 255, 0.45); }
 .in-page i.toca { background: var(--bi-amber); }
 /* Reanudar: a 30px disc in a 44px target, shown on hover or focus of its row, always where there is no hover */
-.in-reanudar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -7px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bi-text); cursor: pointer; opacity: 0; transition: opacity 0.18s ease; }
-.in-reanudar > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(255, 255, 255, 0.08); transition: background-color 0.15s; }
-.in-reanudar:hover > span { background: rgba(255, 255, 255, 0.16); }
+/* Reanudar: out of the row at rest, so a paused project's bars line up with the others; it comes in when the row is
+   pointed at or focused and opens its name when it is itself. Where there is no hover it is always there. */
+.in-reanudar { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; min-width: 0; max-width: 0; height: 30px; margin-left: -10px; padding: 0; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--bi-text); font: 500 12.5px/1 var(--bi-font); white-space: nowrap; cursor: pointer; opacity: 0; transition: max-width 0.32s cubic-bezier(0.23, 1, 0.32, 1), min-width 0.32s cubic-bezier(0.23, 1, 0.32, 1), margin-left 0.32s cubic-bezier(0.23, 1, 0.32, 1), padding 0.32s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.2s, background-color 0.15s; }
+.in-reanudar > svg { flex: none; }
+.in-reanudar .bi-abre-t, .in-reanudar:focus-visible .bi-abre-t { margin-left: 0; }
+.in-reanudar:focus-visible .bi-abre-t { margin-left: 6px; }
 .in-reanudar:disabled { cursor: default; }
-.in-proy:hover .in-reanudar, .in-proy:focus-within .in-reanudar { opacity: 1; }
-.in-proy:hover .in-reanudar:disabled, .in-proy:focus-within .in-reanudar:disabled { opacity: 0.45; }
-@media (hover: none) { .in-reanudar { opacity: 1; } }
-.in-agregar { display: grid; place-items: center; align-self: flex-start; width: 44px; height: 44px; margin: -12px 0 -12px -14px; border-radius: 50%; color: var(--bi-mute); text-decoration: none; transition: background-color 0.2s, color 0.2s; }
-.in-agregar:hover { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
-.in-clave { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; line-height: 1.3; color: #8f9bb0; }
+.in-proy:focus-within .in-reanudar { min-width: 30px; max-width: 140px; margin-left: 0; padding: 0 8px; opacity: 1; }
+.in-proy:focus-within .in-reanudar:disabled { opacity: 0.45; }
+@media (hover: hover) {
+  .in-proy:hover .in-reanudar { min-width: 30px; max-width: 140px; margin-left: 0; padding: 0 8px; opacity: 1; }
+  .in-proy:hover .in-reanudar:disabled { opacity: 0.45; }
+  .in-reanudar:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+  .in-reanudar.bi-abre:hover .bi-abre-t { margin-left: 6px; }
+}
+/* A finger has no hover: Reanudar is always there, 44px to press */
+@media (hover: none) { .in-reanudar { min-width: 44px; max-width: 44px; height: 44px; margin: 0 -7px; padding: 0; opacity: 1; background: none; } }
+/* Under the list: «+» and «?»; the key of the bars opens on a line of its own while «?» is pointed at, focused or pressed */
+.in-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: -14px 0 0 -13px; }
+.in-clave { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 0; margin-top: 0; padding-left: 13px; overflow: hidden; opacity: 0; visibility: hidden; font-size: 11.5px; line-height: 1.3; color: #8f9bb0; transition: max-height 0.3s cubic-bezier(0.23, 1, 0.32, 1), margin-top 0.3s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.22s, visibility 0s 0.3s; }
+.in-clave[data-abierta], .in-ayuda:focus-visible ~ .in-clave { max-height: 60px; margin-top: 6px; opacity: 1; visibility: visible; transition-delay: 0s; }
+@media (hover: hover) { .in-ayuda:hover ~ .in-clave { max-height: 60px; margin-top: 6px; opacity: 1; visibility: visible; transition-delay: 0s; } }
 .in-clave > li { display: inline-flex; align-items: center; gap: 6px; }
-
-@media (prefers-reduced-motion: reduce) { .in-proy, .in-barras > i, .in-reanudar, .in-reanudar > span, .in-agregar, .in-via { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .in-proy, .in-proy-e > span, .in-barras > i, .in-reanudar, .in-clave, .in-via { transition: none; } }
 
 /* ---- the centre card: the greeting, the state of things and the two ways on */
-.in-centro { display: flex; flex-direction: column; gap: 20px; box-sizing: border-box; width: 100%; max-width: 640px; padding: 34px; border-radius: 30px; border: 1px solid var(--bi-line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.04)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 80px rgba(3, 7, 16, 0.35); }
+.in-centro { display: flex; flex-direction: column; gap: 26px; box-sizing: border-box; width: 100%; max-width: 680px; padding: 40px; border-radius: 30px; border: 1px solid var(--bi-line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.04)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 80px rgba(3, 7, 16, 0.35); }
 .in-centro .in-kicker { font-size: 11.5px; letter-spacing: 0.14em; color: var(--bi-mute); }
+.in-centro .in-cabeza { gap: 10px; }
+.in-centro .in-cabeza > h1 { text-wrap: balance; }
 .in-centro .in-resumen { font-size: 15.5px; line-height: 1.5; color: var(--bi-soft); }
 .in-vias { display: flex; flex-direction: column; gap: 10px; }
-.in-via { display: flex; align-items: center; gap: 14px; box-sizing: border-box; min-height: 60px; padding: 8px 16px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); color: var(--bi-ink); text-decoration: none; transition: background-color 0.15s, border-color 0.15s; }
+.in-via { display: flex; align-items: center; gap: 14px; box-sizing: border-box; min-height: 64px; padding: 10px 16px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); color: var(--bi-ink); text-decoration: none; transition: background-color 0.15s, border-color 0.15s; }
 .in-via:hover { border-color: rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.07); }
+.in-via-m { flex: none; width: 36px; height: 36px; border-radius: 10px; }
+.in-via-t > span { display: flex; align-items: center; gap: 8px; }
+.in-via-vivo { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14); animation: in-vivo 1.8s ease-in-out infinite; }
+@keyframes in-vivo { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .in-via-vivo { animation: none; } }
+.in-via[data-via="trabaja"] .in-via-t > span { color: var(--bi-mute); }
 .in-via-i { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 196, 107, 0.14); color: var(--bi-amber); }
 .in-via-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .in-via-t > b { font-size: 15px; font-weight: 600; }
 .in-via-t > span { font-size: 13.5px; color: var(--bi-soft); }
-.in-via-n { font-size: 20px; font-weight: 300; color: var(--bi-amber); }
 .in-via > svg { flex: none; color: var(--bi-mute); }
 /* Nothing there: quiet, still a link (the text keeps its contrast) */
-.in-via.nada { background: none; }
-.in-via.nada .in-via-i { background: rgba(255, 255, 255, 0.06); color: var(--bi-mute); }
-.in-via.nada .in-via-t > b { font-weight: 500; color: var(--bi-soft); }
-.in-via.nada .in-via-t > span { color: var(--bi-mute); }
 
 /* ---- the first delivery (board InicioPrimera) */
 .in-guia { display: flex; flex-direction: column; gap: 4px; padding: 22px 24px; border-color: rgba(143, 208, 255, 0.35); }
@@ -431,7 +477,6 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
   .in-centro { padding: 22px; }
   .in-centro .in-cabeza { gap: 8px; }
   .in-lista { padding: 0 10px; }
-  .in-maquina, .in-metas { padding: 16px; }
   .in-fila > dt { width: 96px; }
   .in-b { min-height: 44px; height: 44px; }
   .in-b.sm { height: 44px; padding: 0 16px; }

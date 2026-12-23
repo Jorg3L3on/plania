@@ -30,7 +30,7 @@ test("Inicio draws the line, not the board; «Nueva» and «Ver metas» open Met
   const home = src.slice(src.indexOf("export function GoalsHome"), src.indexOf("const SEG_CLASE"));
   assert.match(home, /metasLinea\(goals\)/);
   assert.match(home, /\{l\.titulo\}/, "the card says it sums the company's goals");
-  assert.match(home, /<Link to="\/ceo\?v=metas&nueva" className="in-b sm" data-control="metas-nueva">/);
+  assert.match(home, /<Link to="\/ceo\?v=metas&nueva" className="in-qi bi-abre" aria-label=\{l\.nueva\} data-control="metas-nueva">/);
   assert.match(home, /<Link to="\/ceo\?v=metas" className="in-enlace">/);
   assert.doesNotMatch(src, /GoalDialog/);
 });
@@ -54,9 +54,9 @@ test("the wide panel lists the first three active company goals in the board's o
 
 test("La máquina and Metas share Inicio's right column; it goes under the card, then under the projects, as the screen narrows", () => {
   const home = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
-  // The side column holds both, machine first, so on a phone the machine comes before the goals.
+  // The side column holds both, the goals first (PLA-I124-1), so on a phone the goals come before the machine.
   const lado = home.slice(home.indexOf('<div className="in-lado">'));
-  assert.ok(lado.indexOf("<LaMaquina") > 0 && lado.indexOf("<LaMaquina") < lado.indexOf("<GoalsHome"));
+  assert.ok(lado.indexOf("<GoalsHome") > 0 && lado.indexOf("<GoalsHome") < lado.indexOf("<LaMaquina"));
   const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
   // The main goal, then the others' list.
   assert.match(src, /<div className="in-meta" data-meta-principal>/);

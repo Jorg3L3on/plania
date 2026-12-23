@@ -1,7 +1,8 @@
 // PLA-I123-2 (canvas «Inicio», approved 2026-12-22): what Inicio says, apart from the markup. The left list has one row
 // per project: its state in a few words and its seven stages, read from the same lane the strip inside a project draws
 // (lib/corriente-stream.ts), so a bar means the same in both. The centre card has one line on the state of things and
-// two rows, Te toca and Brief. Pure: test/inicio-lista.test.ts calls it with fixtures.
+// two rows, Te toca and Brief. PLA-I124-1: the card's headline is the state and its rows name what waits (centroDe).
+// Pure: test/inicio-lista.test.ts calls it with fixtures.
 import type { Decision } from "./api";
 import { COLUMNS, STREAM_WORDS, columnName, type Column, type Lane } from "./corriente-stream";
 import { HOME_LIST, HOME_PAGE } from "./home-words";
@@ -25,7 +26,17 @@ export type FilaProyecto = {
   barras: { col: Column; barra: Barra }[];
   /** The bars in words: «Lista: hay trabajo; Revisión: te espera». */
   lectura: string;
+  /** PLA-I124-1: decisions that wait on the owner here, and whether an agent works here now. */
+  espera: number;
+  trabaja: boolean;
+  /** No stage holds anything: the row draws no bars. */
+  sinBarras: boolean;
+  /** The stage that matters most, in words, for a row being pointed at: «Diseño: te espera · +3». Null with no bars. */
+  destacada: string | null;
 };
+
+// What a pointed row reads first: what waits on him, then where an agent works, then work on the way.
+const PESO: Record<Barra, number> = { toca: 3, agente: 2, hay: 1, nada: 0 };
 
 // The stream's sentences end in a period; a row's state line does not.
 const sinPunto = (s: string) => s.replace(/\.$/, "");
@@ -59,10 +70,31 @@ export function filasDe(lanes: Lane[], rows: TodoRow[], language: Language = get
   const filas = lanes.map((l): FilaProyecto => {
     const row = bySlug.get(l.slug);
     const barras = COLUMNS.map((col) => ({ col, barra: barraDe(l, col) }));
-    const lectura = barras.flatMap(({ col, barra }) => (barra === "nada" ? [] : [`${columnName(col, language)}: ${w.bar[barra]}`])).join("; ");
-    return { slug: l.slug, title: l.title, paused: l.paused, toca: l.you.length > 0 || !!row?.items.some((i) => i.goal), estado: estadoDe(l, row, language), barras, lectura: lectura || w.noBars };
+    const llenas = barras.flatMap((b) => (b.barra === "nada" ? [] : [{ col: b.col, barra: b.barra }]));
+    const lectura = llenas.map(({ col, barra }) => `${columnName(col, language)}: ${w.bar[barra]}`).join("; ");
+    // The first of the heaviest: the lane's own order breaks a tie.
+    const top = llenas.reduce<(typeof llenas)[number] | null>((a, b) => (a && PESO[a.barra] >= PESO[b.barra] ? a : b), null);
+    const destacada = top ? `${columnName(top.col, language)}: ${w.bar[top.barra]}${llenas.length > 1 ? ` · +${llenas.length - 1}` : ""}` : null;
+    return {
+      slug: l.slug,
+      title: l.title,
+      paused: l.paused,
+      toca: l.you.length > 0 || !!row?.items.some((i) => i.goal),
+      estado: estadoDe(l, row, language),
+      barras,
+      lectura: lectura || w.noBars,
+      espera: l.you.length,
+      trabaja: l.agents.length > 0,
+      sinBarras: !llenas.length,
+      destacada,
+    };
   });
-  return { activos: filas.filter((f) => !f.paused), pausa: filas.filter((f) => f.paused) };
+  // PLA-I124-1: inside each group, what waits on him comes first; the rest keep the lanes' order.
+  const grupo = (paused: boolean) => {
+    const g = filas.filter((f) => f.paused === paused);
+    return [...g.filter((f) => f.toca), ...g.filter((f) => !f.toca)];
+  };
+  return { activos: grupo(false), pausa: grupo(true) };
 }
 
 const numero = (n: number, language: Language) => words(TETOCA_WORDS, language).numbers[n] ?? String(n);
@@ -79,23 +111,41 @@ export function fraseBrief(n: number, hayLineas: boolean, language: Language = g
   return n === 0 ? (hayLineas ? w.briefQuiet : w.briefNone) : w.briefWaits(numero(n, language), n);
 }
 
-/**
- * The line under the greeting: who works now, then what waits on him. teToca and brief are the top bar's counts, null
- * while unknown: then the line says only who works. It says that nothing waits only when no count and no project says
- * otherwise.
- */
-export function lineaEstado(i: { lanes: Lane[]; companyPaused: boolean; teToca: number | null; brief: number | null }, language: Language = getLanguage()): string {
+/** Who works now, in one sentence: one agent with its project, «Dos agentes trabajando.», «Nadie trabaja ahora.» */
+function quienTrabaja(i: { lanes: Lane[]; companyPaused: boolean }, language: Language = getLanguage()): string {
   const s = words(STREAM_WORDS, language);
   const trabajan = i.lanes.flatMap((l) => l.agents.map((a) => ({ seat: a.seat, title: l.title })));
-  const libre = i.teToca === 0 && i.brief === 0 && !i.lanes.some((l) => l.you.length > 0);
-  if (!i.companyPaused && !trabajan.length && libre) return words(TODOS_WORDS, language).allGoodWhy;
   const uno = trabajan[0];
-  const quien = i.companyPaused
+  return i.companyPaused
     ? s.companyStopped
     : !uno
       ? s.nobodyWorks
       : trabajan.length === 1
         ? words(HOME_PAGE, language).worksIn(uno.seat, uno.title)
         : s.agentsWorking(s.num[trabajan.length] ?? String(trabajan.length), trabajan.length);
-  return i.teToca || libre ? `${quien} ${fraseTeToca(i.teToca ?? 0, language)}` : quien;
+}
+
+/** A row of Inicio's card: a project that waits on him or where an agent works, Te toca as a whole, or today's brief. */
+export type FilaCentro =
+  | { tipo: "espera" | "trabaja"; slug: string; title: string; frase: string; /** A decision waits here: the row opens Te toca, where it is taken. */ decide: boolean }
+  | { tipo: "te-toca" | "brief"; frase: string };
+
+/**
+ * PLA-I124-1 (canvas «Inicio, mejor»): Inicio's card. The headline is the state of things, said only when it is known
+ * and true: what waits in Te toca, else that nothing waits, else what waits in the brief; null leaves the greeting as
+ * the headline. Under it, who works. The rows name what waits: each project with a decision or a goal to set, Te toca
+ * itself when what waits belongs to no listed project, and the brief when it has lines waiting. With nothing waiting,
+ * the rows are the projects where an agent works.
+ */
+export function centroDe(
+  i: { lanes: Lane[]; filas: FilaProyecto[]; companyPaused: boolean; teToca: number | null; brief: number | null; briefLineas: boolean },
+  language: Language = getLanguage(),
+): { titular: string | null; quien: string; filas: FilaCentro[] } {
+  const libre = i.teToca === 0 && i.brief === 0 && !i.filas.some((f) => f.toca);
+  const titular = i.teToca ? fraseTeToca(i.teToca, language) : libre ? fraseTeToca(0, language) : i.teToca === 0 && i.brief ? fraseBrief(i.brief, i.briefLineas, language) : null;
+  const filas: FilaCentro[] = i.filas.filter((f) => f.toca).map((f) => ({ tipo: "espera", slug: f.slug, title: f.title, frase: f.estado, decide: f.espera > 0 }));
+  if (i.teToca && !i.filas.some((f) => f.espera > 0)) filas.unshift({ tipo: "te-toca", frase: fraseTeToca(i.teToca, language) });
+  if (i.brief) filas.push({ tipo: "brief", frase: fraseBrief(i.brief, i.briefLineas, language) });
+  if (!filas.length) for (const f of i.filas) if (f.trabaja && !f.paused) filas.push({ tipo: "trabaja", slug: f.slug, title: f.title, frase: f.estado, decide: false });
+  return { titular, quien: quienTrabaja(i, language), filas };
 }

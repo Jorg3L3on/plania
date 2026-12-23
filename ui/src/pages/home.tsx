@@ -26,7 +26,7 @@ import { lanesOf } from "@/lib/corriente-stream";
 import { liveServersOf } from "@/lib/home";
 import { HOME_PAGE } from "@/lib/home-words";
 import { words } from "@/lib/i18n";
-import { filasDe, lineaEstado } from "@/lib/inicio-lista";
+import { centroDe, filasDe } from "@/lib/inicio-lista";
 import { maquinaEnUso, modoDe, seccionesDe } from "@/lib/inicio-secciones";
 import { keepRead, lastRead } from "@/lib/last-read";
 import { listedProjects } from "@/lib/proyectos-visibles";
@@ -167,14 +167,15 @@ export function HomePage() {
       {modo !== "bienvenida" ? (
         <div className="in-tres">
           <div className="in-medio">
-            <Centro linea={lineaEstado({ lanes, companyPaused, teToca, brief })} teToca={teToca} brief={brief} briefLineas={briefLineas} />
+            <Centro {...centroDe({ lanes, filas: [...filas.activos, ...filas.pausa], companyPaused, teToca, brief, briefLineas })} />
           </div>
           <ProyectosLista {...filas} onReanudar={reanudar.mutate} reanudando={reanudar.isPending ? reanudar.variables : null} />
           <div className="in-lado">
-            {ver.maquina ? <LaMaquina machine={machine.data} servers={servers} cifras={ver.cifrasMaquina} nowMs={nowMs} /> : null}
+            {/* PLA-I124-1: the goals first, then the machine; neither is a box. */}
             <Seccion show={ver.metas} id="metas">
               <GoalsHome />
             </Seccion>
+            {ver.maquina ? <LaMaquina machine={machine.data} servers={servers} cifras={ver.cifrasMaquina} nowMs={nowMs} /> : null}
           </div>
         </div>
       ) : null}

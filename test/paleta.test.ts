@@ -136,15 +136,17 @@ const comp = (await import(new URL("../ui/src/components/paleta/paleta.tsx", imp
 const { TooltipProvider } = (await import(new URL("../ui/src/components/ui/tooltip.tsx", import.meta.url).href)) as Record<string, any>;
 const leer = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
 
-test("the floating button: icon only, named Pedir, no key drawn; «Lo pedido» beside it for the screen's project", () => {
+test("the floating button: an icon named Pedir whose name opens beside it, no key drawn; «Lo pedido» beside it for the screen's project", () => {
   const h = React.createElement;
   const out = renderToStaticMarkup(h(MemoryRouter, { initialEntries: ["/ceo?proyecto=micasa"] }, h(TooltipProvider, null, h(comp.PedirFlotante, { onAbrir: () => {}, proyectos }))));
-  assert.match(out, /<button type="button" class="bi-flota-b" aria-label="Pedir"[^>]*><svg[^]*<\/svg><\/button>/);
-  assert.equal(out.replace(/<[^>]+>/g, "").trim(), "", "no visible word and no shortcut");
+  // PLA-I124-1: the names are in the markup, closed until the button is pointed at or focused, and never read twice.
+  assert.match(out, /<button type="button" class="bi-flota-b bi-abre" aria-label="Pedir"[^>]*><svg[^]*<\/svg><span class="bi-abre-t" aria-hidden="true">Pedir<\/span><\/button>/);
+  assert.equal(out.replace(/<[^>]+>/g, "").trim(), "Lo pedidoPedir", "the two names and no shortcut");
   assert.match(out, /href="\/ceo\?v=pedir&amp;p=micasa"[^>]*aria-label="Lo pedido"|aria-label="Lo pedido"[^>]*href="\/ceo\?v=pedir&amp;p=micasa"/);
   const css = leer("barra-inicio.css");
-  assert.match(css, /\.bi-flota-b \{[^}]*width: 56px; height: 56px;/);
-  assert.match(css, /\.bi-flota-past \{[^}]*width: 44px; height: 44px;/);
+  assert.match(css, /\.bi-flota-b \{[^}]*min-width: 56px; height: 56px;/);
+  assert.match(css, /\.bi-flota-past \{[^}]*min-width: 44px; height: 44px;/);
+  assert.match(css, /\.bi-flota \.bi-abre-t \{ display: none; \}/, "a phone keeps the round button");
   assert.match(css, /\.bi-flota \{ right: [^}]*bottom: calc\(var\(--bi-nav, 76px\) \+ 12px/, "over the phone's tab bar");
   // PLA-I123: the pages end clear of it, by one rule of the shell.
   assert.match(css, /\.bi-shell:has\(\.bi-flota\) \{ --bi-libre: 96px; \}/);
@@ -210,15 +212,18 @@ test("one Pedir: the bar at the foot and the project's own button are gone; the 
   assert.match(src, /slashFocuses\(/);
 });
 
-test("the bar: an icon capsule whose names are out of the flow, and a dot that says «En vivo»", () => {
+test("the bar: one capsule whose names open beside their icons, the dot that says «En vivo» and «…» inside it (PLA-I124-1)", () => {
   const css = leer("barra-inicio.css");
   assert.match(css, /\.bi-place \{[^}]*min-width: 44px; height: 44px;/);
-  assert.match(css, /\.bi-place-t \{ position: absolute;/, "a name showing never changes the capsule");
-  assert.match(css, /\.bi-nav:has\(:focus-visible\) \.bi-place-t \{ opacity: 1;/);
-  assert.match(css, /@media \(hover: none\) \{\s*\.bi-place [^]*?position: static;/, "with no hover the names stay in sight");
+  assert.match(css, /\.bi-abre-t \{ max-width: 0; margin-left: 0; opacity: 0; overflow: hidden;/, "a name is closed at rest");
+  assert.match(css, /\.bi-abre:focus-visible \.bi-abre-t, \.bi-abre\[data-state="open"\] \.bi-abre-t \{ max-width: 160px;/);
+  assert.match(css, /@media \(hover: hover\) \{ \.bi-abre:hover \.bi-abre-t \{ max-width: 160px;/, "a finger's tap does not leave a name open");
+  assert.match(css, /@media \(hover: none\) \{ \.bi-nav \.bi-abre-t \{ max-width: none;/, "with no hover the places keep their names in sight");
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.bi-place,/);
   const shell = leer("components/app-shell.tsx");
-  assert.match(shell, /className="bi-live" role="status" aria-label=\{label\} tabIndex=\{0\}/);
-  assert.match(shell, /<TooltipContent>\{tip\}<\/TooltipContent>/);
+  assert.match(shell, /className="bi-place bi-abre bi-live" role="status" aria-label=\{label\} tabIndex=\{0\}/);
+  assert.match(shell, /className="bi-place bi-abre bi-mas" aria-label=\{w\.more\} data-control="mas"/);
+  assert.match(shell, /<div className="bi-capsula">\s*<ScreenHeaderNav[^]*?<LiveIndicator \/>\s*<MoreMenu/);
+  assert.doesNotMatch(shell, /Tooltip/, "nothing in the bar is a tooltip");
   assert.doesNotMatch(shell, /PaletaBoton/);
 });
