@@ -1,48 +1,6 @@
-// PLA-I2-10: the words of Inicio's pieces (components/home/): the city, «Hoy», the machine card, the project
-// tiles and «Te toca». The page shell's own words are in home-words.ts. Pure: no "@/" imports.
+// PLA-I2-10: the words of Inicio's pieces (components/home/): the machine card
+// and «Te toca». The page shell's own words are in home-words.ts. Pure: no "@/" imports.
 import { defineWords } from "./i18n.js";
-
-/** components/home/ciudad.tsx */
-export const HOME_CITY = defineWords({
-  es: {
-    agents: (n: number) => `${n} ${n === 1 ? "agente" : "agentes"}`,
-    awaitsGo: "espera tu go",
-    legend: "Leyenda",
-    done: "hecho",
-    now: "en curso",
-    review: "en revisión",
-    ready: "lista",
-    backlog: "backlog",
-    crane: "grúa = agentes",
-    beam: "haz = te toca",
-    cityLabel: "Las iniciativas en curso y en revisión",
-    loose: (n: number) => `${n} ${n === 1 ? "cosa suelta te espera" : "cosas sueltas te esperan"}`,
-    asleep: "Nada en curso ni en revisión. La ciudad duerme.",
-    asleepHint: "Pide algo y aquí verás levantarse la primera iniciativa.",
-    ofTotal: (closed: number, total: number) => `${closed} de ${total}`,
-    officeLabel: "La ciudad: las iniciativas en curso y en revisión",
-    legendButton: "Qué significa cada color",
-  },
-  en: {
-    agents: (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`,
-    awaitsGo: "waiting for your go",
-    legend: "Legend",
-    done: "done",
-    now: "in progress",
-    review: "in review",
-    ready: "ready",
-    backlog: "backlog",
-    crane: "crane = agents",
-    beam: "beam = your turn",
-    cityLabel: "The initiatives in progress and in review",
-    loose: (n: number) => `${n} ${n === 1 ? "loose thing waits on you" : "loose things wait on you"}`,
-    asleep: "Nothing in progress or in review. The city sleeps.",
-    asleepHint: "Ask for something and the first initiative will rise here.",
-    ofTotal: (closed: number, total: number) => `${closed} of ${total}`,
-    officeLabel: "The city: the initiatives in progress and in review",
-    legendButton: "What each color means",
-  },
-});
 
 /** components/home/parts.tsx */
 export const HOME_PARTS = defineWords({
@@ -61,24 +19,10 @@ export const HOME_PARTS = defineWords({
     kind: { findings: (n: number): string => (n === 1 ? "hallazgo" : "hallazgos"), orphan: (_n: number): string => "sin dueño", stale: (n: number): string => (n === 1 ? "obsoleto" : "obsoletos") },
     seeMachineWarnings: (n: number) => `Ver la máquina, ${n} ${n === 1 ? "aviso" : "avisos"}`,
     seeMachine: "Ver la máquina",
-    port: (port: string, up: string) => (up ? `Puerto ${port} · ${up}` : `Puerto ${port}`),
-    morePorts: (n: number) => `y ${n} más`,
     portsTitle: (n: number) => `${n} ${n === 1 ? "puerto vivo" : "puertos vivos"}`,
     otherPorts: "Sin proyecto",
-    decisions: (n: number) => `${n} ${n === 1 ? "decisión te espera" : "decisiones te esperan"}`,
     onHold: (n: number) => `${n} ${n === 1 ? "iniciativa en pausa" : "iniciativas en pausa"}`,
-    toSort: (n: number) => `${n} ${n === 1 ? "cosa por ordenar" : "cosas por ordenar"}`,
-    toSortTitle: "Lo que encontró la última revisión de Orden",
-    allDone: "Todo hecho",
-    initiativesLeft: (n: number): string => (n === 1 ? "iniciativa por hacer" : "iniciativas por hacer"),
-    tasksDone: (closed: number, total: number) => `${closed} de ${total} tareas hechas`,
     tasksOpen: (n: number): string => (n === 1 ? "tarea abierta" : "tareas abiertas"),
-    moving: (n: number) => `${n} en marcha`,
-    waiting: (n: number) => `${n} ${n === 1 ? "te espera" : "te esperan"}`,
-    still: (n: number) => `${n} ${n === 1 ? "quieto" : "quietos"}`,
-    paused: (n: number) => `${n} en pausa`,
-    upToDate: (n: number) => `${n} al día`,
-    projects: "Proyectos",
   },
   en: {
     machine: "The machine",
@@ -95,24 +39,10 @@ export const HOME_PARTS = defineWords({
     kind: { findings: (n: number): string => (n === 1 ? "finding" : "findings"), orphan: (_n: number): string => "with no owner", stale: (_n: number): string => "stale" },
     seeMachineWarnings: (n: number) => `See the machine, ${n} ${n === 1 ? "warning" : "warnings"}`,
     seeMachine: "See the machine",
-    port: (port: string, up: string) => (up ? `Port ${port} · ${up}` : `Port ${port}`),
-    morePorts: (n: number) => `and ${n} more`,
     portsTitle: (n: number) => `${n} live ${n === 1 ? "port" : "ports"}`,
     otherPorts: "No project",
-    decisions: (n: number) => `${n} ${n === 1 ? "decision waits on you" : "decisions wait on you"}`,
     onHold: (n: number) => `${n} ${n === 1 ? "initiative paused" : "initiatives paused"}`,
-    toSort: (n: number) => `${n} ${n === 1 ? "thing to sort out" : "things to sort out"}`,
-    toSortTitle: "What the last Order review found",
-    allDone: "All done",
-    initiativesLeft: (n: number): string => (n === 1 ? "initiative to do" : "initiatives to do"),
-    tasksDone: (closed: number, total: number) => `${closed} of ${total} tasks done`,
     tasksOpen: (n: number): string => (n === 1 ? "open task" : "open tasks"),
-    moving: (n: number) => `${n} running`,
-    waiting: (n: number) => `${n} ${n === 1 ? "waits on you" : "wait on you"}`,
-    still: (n: number) => `${n} idle`,
-    paused: (n: number) => `${n} paused`,
-    upToDate: (n: number) => `${n} up to date`,
-    projects: "Projects",
   },
 });
 

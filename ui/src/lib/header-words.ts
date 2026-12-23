@@ -7,23 +7,18 @@ export const HEADER_WORDS = defineWords({
     company: "Proyectos",
     // PLA-I81-1: «Panel» is each project's entry now. PLA-373: the view of every project is «Todos», under the title Proyectos.
     corriente: "Todos",
-    tetoca: "Te toca",
     plomeria: "Plomería",
+    // The kicker of the brief's settings sheet.
     brief: "Brief",
     metas: "Metas",
-    live: "En vivo",
-    stopped: "Detenida",
     close: "Cerrar",
   },
   en: {
     company: "Projects",
     corriente: "All",
-    tetoca: "Your turn",
     plomeria: "Plomería",
     brief: "Brief",
     metas: "Goals",
-    live: "Live",
-    stopped: "Stopped",
     close: "Close",
   },
 });

@@ -93,6 +93,12 @@ const PATHS = {
       <path d="m17.7 6.3 1.4-1.4" />
     </>
   ),
+  bell: (
+    <>
+      <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9" />
+      <path d="M10.2 20a2 2 0 0 0 3.6 0" />
+    </>
+  ),
   bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
   folder: <path d="M3 6h7l2 2h9v11H3z" />,
   gear: (

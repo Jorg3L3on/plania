@@ -6,8 +6,6 @@ import { test } from "node:test";
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const lib = await load("lib/edificio.ts");
 const home = await load("lib/home.ts");
-const cityLib = await load("lib/city.ts");
-const await_city = () => cityLib;
 
 type Json = Record<string, any>;
 const NOW = new Date("2026-11-10T18:00:00Z").getTime();
@@ -47,20 +45,3 @@ test("PLA-32 #2: /ceo opens on Oficina unless the address names a floor", () => 
   for (const s of ["?piso=alba", "?piso=alba&nivel=maquinas", "?f=member:taller-alba", "?m=alba:taller", "?plan=alba", "?add=alba", "?decision=d1"]) assert.equal(lib.oficinaOf(s), false, s);
 });
 
-test("PLA-32 #3: cranes come from the same reading: on the ticket's initiative, else the first tower; a tower with a crane stands", () => {
-  const city = await_city();
-  const tower = (key: string, working: boolean, agents: Json[] = []): Json => ({ key, slug: key.split("-")[0]!.toLowerCase(), title: key, working, agents, windows: [], columns: 2 });
-  const districts = [
-    { slug: "mia", title: "Mia", towers: [tower("MIA-I3", true, [{ key: "MIA-I3-9", agent: "claim-only" }]), tower("MIA-I4", false)] },
-    { slug: "lum", title: "Lum", towers: [tower("LUM-I1", true)] },
-    { slug: "cer", title: "Cer", towers: [tower("CER-I1", false)] },
-  ];
-  const out = city.crewCity(districts, [
-    { slug: "mia", agent: "taller-mia", ticket: "MIA-I4-2", title: "Recordatorios" },
-    { slug: "cer", agent: "po-cer", ticket: null, title: null },
-  ]);
-  const by = Object.fromEntries(out.map((d: Json) => [d.slug, d]));
-  assert.deepEqual(by.mia.towers.map((t: Json) => [t.key, t.agents.map((a: Json) => a.agent)]), [["MIA-I3", []], ["MIA-I4", ["taller-mia"]]], "the claim-only crane is gone; MIA-I4 stands with its crane");
-  assert.deepEqual(by.lum.towers.map((t: Json) => t.agents.length), [0], "nobody running, no crane");
-  assert.deepEqual(by.cer.towers.map((t: Json) => [t.key, t.agents.map((a: Json) => a.agent)]), [["CER-I1", ["po-cer"]]], "a run with no ticket stands on the first tower");
-});

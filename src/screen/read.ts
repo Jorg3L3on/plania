@@ -10,6 +10,8 @@
 //   pregunta  any other question that waits for the owner
 // «Pensarlo mejor»'s own card (PLA-I86-5) is not here yet: until it lands its question is a plain «pregunta».
 // Decisions of other kinds (a PO's plan or proposal, a step of his, a lesson) stay in Compañía: `elsewhere` counts them.
+// PLA-I123: an idea from Plania Light that belongs to no project here is no card either (the page shows it under the
+// piles, from the company's read), but it waits on him: `waiting`, the one count of Te toca, is the cards plus these.
 import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, camino, events, projects, questions, sketchRounds, sketches, tasks, whatHappens, type Project } from "../db/schema.js";
@@ -21,6 +23,7 @@ import type { Classification } from "../asking/kinds.js";
 import { prodEnvOf } from "../camino/prod.js";
 import { effectiveConfig } from "../camino/config.js";
 import { lastTurnPass } from "../jobs/turns.js";
+import { LIGHT_IDEA_PREFIX } from "../light/ideas.js";
 import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import { roundView } from "../sketches/round.js";
 import { whatHappensView } from "../sketches/what-happens.js";
@@ -47,13 +50,17 @@ export async function screenRead(db: Db, now = new Date()) {
 
   const cards: ScreenCard[] = [];
   let elsewhere = 0;
+  let looseIdeas = 0;
   const decisions = await decisionsRead(db, now);
   // PLA-303: a delivery that goes into the test copy by itself is no card here (it has no actions left).
   await markAlone(db, decisions, { projects: all, companyPaused: settings.companyPaused });
 
   for (const d of decisions.filter((x) => x.state === null)) {
     const p = d.project ? bySlug.get(d.project) : undefined;
-    if (!p) continue;
+    if (!p) {
+      if (d.id.startsWith(LIGHT_IDEA_PREFIX)) looseIdeas += 1;
+      continue;
+    }
     const base = { project: p.slug, project_title: p.title };
     if (d.kind === "release" && d.release) {
       cards.push({ kind: "publicar", id: d.id, ...base, steps: d.release.tickets.length, undo: await undoFacts(db, p, (d.release.migrations ?? []).length), from: d.release.from, into: d.release.into });
@@ -135,6 +142,7 @@ export async function screenRead(db: Db, now = new Date()) {
     // Each project's mark and colour, as on Inicio (the cards show the logo, never a slug).
     projects: all.map((p) => ({ slug: p.slug, title: p.title })),
     cards,
+    waiting: cards.length + looseIdeas,
     elsewhere,
   };
 }

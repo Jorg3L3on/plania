@@ -146,8 +146,8 @@ and glow are reserved for work that is actually moving and for the one move that
 The system has two rooms, on purpose. **The app shell** (Inicio, a project's page, Bandeja, Ajustes) is a blue-black
 navy with six status lights and a full light theme ("Claro") beside the default dark ("Noche"). **La corriente and
 Compañía** are a near-black room of their own, scoped under `.cor`, with one violet light for live work and amber
-only for what waits on the owner. The city on Inicio and the building in Compañía stay night in both themes: they
-carry the dark tokens themselves.
+only for what waits on the owner. The building in Compañía stays night in both themes: it
+carries the dark tokens itself.
 
 Controls are soft and tactile: rounded, gently lifting on a real hover, sized for a thumb on coarse pointers, so the
 screen feels like an app on the phone as much as a page on the desk.
@@ -181,8 +181,8 @@ Each has a dark-theme fill (the tokens) and, in light, a darker fill plus an `--
 - **Pending Slate** and **Idle Grey** (`status-pending`, `status-idle`): not started, nothing live.
 
 ### Tertiary: the night scenes and the stream
-- **Lit Window** (`lit-window`): a done window in the city: warm, glowing, not green.
-- **Night Sky** (`sky-top` → `sky-mid`): the city and building backdrop, in both themes.
+- **Lit Window** (`lit-window`): a done window: warm, glowing, not green.
+- **Night Sky** (`sky-top` → `sky-mid`): the building's backdrop, in both themes.
 - **Stream Violet** (`stream-violet`, `stream-violet-soft`): La corriente's one light for live work; also its focus ring.
 - **Stream Amber** (`stream-amber`): in La corriente, only what waits on the owner.
 - **Stream Green / Red** (`stream-green`, `stream-red`): done and failed, sparingly.
@@ -304,9 +304,7 @@ ping) and Bandeja's count at right. On phones a bottom tab bar holds the main pl
 the one main button and Pedir.
 
 ### The Night Building (signature)
-Inicio's city is one tower per open initiative; a window per ticket in its status colour; done windows are warm lit
-yellow; a beam sweeps the sky over what waits on the owner; a crane with one light per working agent; a red beacon
-on a roof that is shipping. Compañía is one tower with a floor per project and a window per teammate, lit only while
+Compañía is one tower with a floor per project and a window per teammate, lit only while
 its run is live. The stage board's stations are arched windows that light in the stage colour while someone works
 there. A window changing state eases into its new colour instead of snapping.
 
@@ -318,7 +316,7 @@ two-line title, and a mono key. The open one is outlined in its status colour.
 
 ### Do:
 - **Do** use a status colour only for the state it names, with its `--ink-*` twin for text in light theme.
-- **Do** keep the city and the building night in both themes.
+- **Do** keep the building night in both themes.
 - **Do** reserve orange for the owner's turn and let exactly one thing breathe.
 - **Do** grow controls to touch size on `pointer: coarse` only, and give every hover effect a `(hover: hover)` guard.
 - **Do** stop every animation under `prefers-reduced-motion`.

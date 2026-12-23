@@ -1,7 +1,7 @@
 // PLA-I90 (PLA-IDEA42): a project's Panel, its entry, centred on the work and not on the agents. The open things in
 // orbit (components/orbitas/sistema.tsx) over the whole width, zoomable; «Te toca» as one amber button; a drawer that
-// slides in with a thing's card or the list of what waits on the owner when one is clicked; and the same Pedir bar at
-// the foot as every other door. Every thing comes from
+// slides in with a thing's card or the list of what waits on the owner when one is clicked. Pedir is
+// the shell's floating button (PLA-I123-1). Every thing comes from
 // the list's own read (lib/cosas.ts), so the Panel and the list (Todo) never disagree; the rules are lib/orbitas.ts.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";

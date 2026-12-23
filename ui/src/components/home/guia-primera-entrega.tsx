@@ -93,9 +93,13 @@ export function GuiaPrimeraEntrega({ modo }: { modo: Modo }) {
                               <p>{pedidoSugerido()}</p>
                             </div>
                             <div className="in-paso-botones">
-                              <button type="button" className="in-b sm" disabled={!iniciarAlcanzable} onClick={() => setAbierto(true)} data-control="guia-pedir-sugerido">
-                                {w.guia.pedirSugerido}
-                              </button>
+                              {/* PLA-I123: no «Pedir» of its own here: the floating button is the one. With a project already
+                                  made this step still opens the wizard. */}
+                              {iniciarAlcanzable ? (
+                                <button type="button" className="in-b sm" onClick={() => setAbierto(true)} data-control="guia-iniciar">
+                                  {w.tarjeta.continuar}
+                                </button>
+                              ) : null}
                               <p className="in-paso-texto chico">{consumoLinea(r.est_pct_per_run)}</p>
                             </div>
                           </>

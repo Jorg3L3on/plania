@@ -1,6 +1,6 @@
 // How Inicio is laid out, by how far the company is (GET /api/guia and the projects listed), and which of its sections
-// show. A section that would only show an empty shell waits until it has something to say. The city is not here: it is
-// Inicio's face and always shows, asleep until its first tower. Pure: the page (ui/src/pages/home.tsx) passes the
+// show. A section that would only show an empty shell waits until it has something to say. The card and the
+// projects list are not here: they always show. Pure: the page (ui/src/pages/home.tsx) passes the
 // counts in.
 import { pasosDe, tarjetaDe, type GuiaRead } from "./primera-entrega.js";
 import type { Machine } from "./types.js";

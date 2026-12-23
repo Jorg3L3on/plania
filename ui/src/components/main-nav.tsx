@@ -1,14 +1,14 @@
-// The header's nav: the logo (Inicio) and Proyectos · Te toca; on a phone the two move to a bottom tab bar, so the
+// The header's nav: the logo (Inicio) and Proyectos · Te toca · Brief; on a phone they move to a bottom tab bar, so the
 // header never overflows at 390 px. PLA-373: this is the only screen; the old nav (Compañía · Bandeja · Progreso ·
 // Máquina) and the «Pantalla nueva» switch are gone, and Bandeja, Progreso and Máquina live in the «…» menu.
 // Presentational: the counts come in as props (test/compania-ui.test.ts renders it).
-// The night look (canvas boards Barra and MovilBarra): pills in the bar, a count in its own colour beside the word, and
+// The night look (canvas boards Barra and MovilBarra): a count in its own colour beside its icon, and
 // on a phone a floating tab bar. Styles: barra-inicio.css (bi-).
-import { Link, NavLink } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Cifra } from "@/components/home/cifra";
 import { Ico, type IcoName } from "@/components/noche-ico";
 import { PlaniaMark } from "@/components/plania-mark";
-import { screenNav } from "@/lib/pantalla";
+import { navPlace, screenNav, type NavPlace } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { words } from "@/lib/i18n";
 import { SHELL } from "@/lib/shell-words";
@@ -26,53 +26,58 @@ export const Logo = () => (
 );
 
 
-// PLA-I86-11, PLA-372, PLA-373: the header is Proyectos · Te toca (with its count); the logo still goes to Inicio.
-const SCREEN_ICON: Record<"teToca" | "compania", IcoName> = { teToca: "inbox", compania: "folder" };
+// PLA-I123-1 (boards La barra, Inicio en el teléfono): Proyectos · Te toca · Brief. On a computer they are three icons in
+// one capsule; their names show under the capsule while it is hovered or holds the keyboard's focus, over the page, so
+// the capsule never changes size. On a phone they are the tab bar's three tabs, with their names always there.
+const SCREEN_ICON: Record<NavPlace, IcoName> = { teToca: "inbox", compania: "folder", brief: "brief" };
 
-const ScreenBadge = ({ n, tab }: { n: number; tab?: boolean }) =>
+export type ScreenCounts = { /** What waits on the owner in Te toca. */ waiting: number; /** What still waits on him in today's brief. */ brief: number };
+
+const ScreenBadge = ({ n, place, tab }: { n: number; place: NavPlace; tab?: boolean }) =>
   n > 0 ? (
-    <b className={cn(tab ? "bi-tab-n" : "bi-n", "toca")} data-badge="te-toca">
+    <b className={cn(tab ? "bi-tab-n" : "bi-n", "toca")} data-badge={place === "teToca" ? "te-toca" : place}>
       <Cifra value={n} />
     </b>
   ) : null;
 
-export const ScreenHeaderNav = ({ waiting }: { waiting: number }) => {
-  const nav = screenNav();
+/** The three places with their count, their accessible name and whether the screen is there now. */
+const useScreenPlaces = ({ waiting, brief }: ScreenCounts) => {
   const w = words(PANTALLA_WORDS);
-  return (
-    <nav aria-label={w.navAria} className="bi-nav hidden sm:flex" data-nav="screen">
-      {nav.map(({ to, label, place }) => (
-        <NavLink
-          key={to}
-          to={to}
-          aria-label={place === "teToca" && waiting > 0 ? `${label}: ${w.teTocaCount(waiting)}` : undefined}
-          className="bi-pill"
-          data-nav-place={place}
-        >
-          {label}
-          {place === "teToca" && <ScreenBadge n={waiting} />}
-        </NavLink>
-      ))}
-    </nav>
-  );
+  const { pathname, search } = useLocation();
+  const here = navPlace(pathname, search);
+  return screenNav().map(({ to, label, place }) => {
+    const n = place === "teToca" ? waiting : place === "brief" ? brief : 0;
+    const name = n > 0 ? `${label}: ${place === "brief" ? w.briefCount(n) : w.teTocaCount(n)}` : label;
+    return { to, label, place, n, name, current: here === place ? ("page" as const) : undefined };
+  });
 };
 
-export const ScreenTabBar = ({ waiting }: { waiting: number }) => {
-  const nav = screenNav();
-  const w = words(PANTALLA_WORDS);
-  return (
-    <nav aria-label={w.navAria} data-nav="screen-tabs" className="bi-tabs sm:hidden">
-      <ul className="grid grid-cols-2">
-        {nav.map(({ to, label, place }) => (
-          <li key={to}>
-            <NavLink to={to} className="bi-tab">
-              <Ico name={SCREEN_ICON[place]} size={18} />
-              {label}
-              {place === "teToca" && <ScreenBadge n={waiting} tab />}
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-};
+export const ScreenHeaderNav = (counts: ScreenCounts) => (
+  <nav aria-label={words(PANTALLA_WORDS).navAria} className="bi-nav hidden sm:inline-flex" data-nav="screen">
+    {useScreenPlaces(counts).map(({ to, label, place, n, name, current }) => (
+      <Link key={to} to={to} aria-label={name} aria-current={current} className="bi-place" data-nav-place={place}>
+        <Ico name={SCREEN_ICON[place]} size={17} />
+        <ScreenBadge n={n} place={place} />
+        <span className="bi-place-t" aria-hidden>
+          {label}
+        </span>
+      </Link>
+    ))}
+  </nav>
+);
+
+export const ScreenTabBar = (counts: ScreenCounts) => (
+  <nav aria-label={words(PANTALLA_WORDS).navAria} data-nav="screen-tabs" className="bi-tabs sm:hidden">
+    <ul className="grid grid-cols-3">
+      {useScreenPlaces(counts).map(({ to, label, place, n, name, current }) => (
+        <li key={to}>
+          <Link to={to} aria-label={name} aria-current={current} className="bi-tab" data-nav-place={place}>
+            <Ico name={SCREEN_ICON[place]} size={19} />
+            {label}
+            <ScreenBadge n={n} place={place} tab />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  </nav>
+);

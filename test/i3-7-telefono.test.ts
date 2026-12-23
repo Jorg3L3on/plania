@@ -14,11 +14,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const barra = await load("lib/barra.ts");
 const tramo = await load("lib/tramo.ts");
-const lib = await load("lib/corriente.ts");
 const cosasLib = await load("lib/cosas.ts");
 const todo = await load("components/corriente/todo.tsx");
 const tramos = await load("components/corriente/tramos.tsx");
-const bar = await load("components/corriente/pedir-bar.tsx");
 const strip = await load("components/corriente/strip.tsx");
 const h = React.createElement;
 const html = (el: React.ReactElement, client = new QueryClient()) => renderToStaticMarkup(h(QueryClientProvider, { client }, h(MemoryRouter, { initialEntries: ["/ceo"] }, el)));
@@ -80,9 +78,6 @@ test("I3-7: the phone's words", () => {
   assert.equal(tramo.tramosHechos(ts), 2);
   assert.equal(tramo.tramosCuenta(ts), "2 de 5");
   assert.equal(tramo.tramosAria("Iniciativa FIL-I1", ts), "Ver los pasos de «Iniciativa FIL-I1»: 2 de 5 hechos.");
-  assert.equal(lib.pedirChipAria("forma"), "Cómo: Darle forma");
-  assert.equal(lib.pedirChipAria("pregunta"), "Cómo: Preguntar");
-  assert.equal(lib.PEDIR_MENU, "Cómo pedirlo");
 });
 
 test("I3-7 #1: the bar keeps back, the switcher and the state on one row; the doors and the counts alone scroll sideways", () => {
@@ -171,35 +166,8 @@ test("I3-7 #3: the steps' sheet: the title, «Pasos de la iniciativa · N de M»
   assert.match(night, /\.td-scrim \{ position: absolute; inset: 0; background: rgba\(5, 9, 18, 0\.55\); \}/);
 });
 
-test("I3-7 #4: Pedir is the mode as one chip, the input and a 44 px send with an arrow; paused keeps its sentence", () => {
-  const out = html(h(bar.PedirBar, { projects: [p], fixed: p, onAsk: async () => ({ ok: true }), pedirTo: (s: string) => `/ceo?v=pedir&p=${s}` }));
-  assert.match(out, /<button type="button" class="cor-pedir-chip" aria-haspopup="menu" aria-expanded="false" aria-label="Cómo: Darle forma" data-pedir-chip="forma"><span class="cor-ellipsis">Darle forma<\/span><svg/);
-  assert.ok(!out.includes("data-pedir-menu"), "the menu starts closed");
-  assert.match(out, /aria-label="Pedir" data-pedir-send="true"><span class="cor-pedir-send-t">Pedir<\/span><svg class="cor-pedir-send-i"/);
-  assert.equal((out.match(/data-pedir-send/g) ?? []).length, 1);
-  assert.match(rule(".cor-pedir-modes, .cor-pedir-shell > .cor-pedir-icon, .cor-pedir-shell > .cor-pedir-past, .cor-pedir-key"), /display: none;/);
-  assert.match(rule(".cor-pedir-chip-box"), /display: inline-flex;/);
-  assert.match(rule(".cor-pedir-shell > .cor-btn[data-pedir-send]"), /width: 44px; min-width: 44px; padding: 0;/);
-  assert.match(rule(".cor-pedir-send-t"), /display: none;/);
-  assert.match(rule(".cor-pedir-text"), /font-size: 16px;/);
-  assert.match(css, /\.cor-pedir-chip \{[^}]*min-height: 44px;/);
-  assert.match(css, /\.cor-pedir-mi \{[^}]*min-height: 44px;/);
-  // The menu holds the modes, the picture button and «Lo pedido» (drawn when the chip opens it).
-  const src = readFileSync(new URL("../ui/src/components/corriente/pedir-bar.tsx", import.meta.url), "utf8");
-  const chip = src.slice(src.indexOf("const ModoChip"), src.indexOf("/** The two links to the Pedir page"));
-  // PLA-I2-10: the words come through pedirPicture() / pedirPast(), in the screen's language.
-  for (const s of ['role="menuitemradio"', "{pedirPicture()}", "{pedirPast()}", "stopImmediatePropagation()"]) assert.ok(chip.includes(s), s);
-  // Paused: the one sentence and «Lo pedido», which a phone keeps (under it).
-  const held = html(h(bar.PedirBar, { projects: [project({ paused: true })], fixed: project({ paused: true }), onAsk: async () => ({ ok: true }), pedirTo: (s: string) => `/p/${s}` }));
-  assert.ok(held.includes(lib.pedirHeld("Filmia")) && !/<button|<input/.test(held));
-  assert.match(rule(".cor-pedir-shell.held > .cor-pedir-past"), /display: inline-flex;/);
-  // It stays at the foot of the page, above the tab bar.
-  assert.match(rule(".cor-todo .cor-pedir"), /position: sticky; bottom: calc\(var\(--bi-nav, 57px\) \+ env\(safe-area-inset-bottom\)\);/);
-});
-
 test("I3-7: no hover tooltips on touch; every control on the phone is 44 px or more", () => {
   assert.match(css, /@media \(hover: none\) \{\n  \.cor-tip \{ display: none; \}\n  \.cor-paso:hover i, \.cor-paso\.on i \{ transform: none; \}/);
-  assert.match(rule(".cor-pedir-said a"), /min-height: 44px;/);
   for (const sel of [".cor-cuenta", ".cor-topbar .cor-door"]) assert.match(rule(sel), /(height|min-height): 44px;/, sel);
   // The phone keeps room for the app's tab bar (the .cor rule is unchanged).
   assert.match(css, /@media \(max-width: 639px\) \{\n  \/\* The phone keeps room for the app's tab bar; pages scroll there\. \*\/\n  \.cor \{ height: auto; min-height: calc\(100svh - var\(--cor-shell\) - 4\.5rem\); overflow: visible; \}/);
@@ -221,7 +189,7 @@ test("I3-7: above 639 px the layout does not change: outside the phone rule only
   }
   const selectors = [...rest.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{[^}]*\}/g)].flatMap((m) => m[1]!.split(",").map((s) => s.trim()));
   assert.ok(selectors.length > 20, "the section's rules are read");
-  const NEW = /^cor-(tramos(-\w+)?|tramo(-\w+)?|hoja-x|pulso-line|pedir-chip(-box)?|pedir-menu(-sep)?|pedir-mi|pedir-send-i)$/;
+  const NEW = /^cor-(tramos(-\w+)?|tramo(-\w+)?|hoja-x|pulso-line)$/;
   for (const s of selectors) {
     const classes = [...s.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
     const known = classes.filter((c) => !NEW.test(c) && c !== "vivo" && c !== "toca" && c !== "hecho" && c !== "fila" && c !== "fin" && c !== "row");
@@ -230,5 +198,5 @@ test("I3-7: above 639 px the layout does not change: outside the phone rule only
     assert.ok(known.length === 0 || hoja, `${s} only styles what this phase adds`);
   }
   // And each new piece is not drawn above 639 px.
-  for (const c of ["cor-tramos", "cor-pulso-line", "cor-pedir-chip-box", "cor-pedir-send-i"]) assert.match(rest, new RegExp(`\\.${c} \\{[^}]*display: none;`), c);
+  for (const c of ["cor-tramos", "cor-pulso-line"]) assert.match(rest, new RegExp(`\\.${c} \\{[^}]*display: none;`), c);
 });

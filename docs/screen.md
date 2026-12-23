@@ -7,8 +7,9 @@ PLA-I86-11, from PLA-I86-6's plan and mockup pass 1. Decision record: [ADR 0019]
 PLA-373 made the new screen the only one and removed the switch from the header's «…» menu, along with the old nav
 (Compañía · Bandeja · Progreso · Máquina) and the old phone tab bar. The screen no longer reads the setting:
 
-- the header nav is Proyectos (the Compañía page, `/ceo`, whose own title is Proyectos too) · Te toca (with its count)
-  (`ScreenHeaderNav`, `ScreenTabBar` on the phone); the palette button (⌘K) stays;
+- the header nav is Proyectos (`/ceo`), Te toca and Brief (PLA-I123-1): icons in one capsule, counts beside them, names
+  under them on hover or keyboard focus (`ScreenHeaderNav`); on the phone a tab bar with the names always shown
+  (`ScreenTabBar`). Pedir is not in the bar: the round button at the bottom right (`PedirFlotante`), ⌘K and `/` open it;
 - Bandeja, Progreso and Máquina live in «…» (`data-menu`);
 - `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/ceo?v=pedir`).
 
@@ -20,8 +21,8 @@ Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned 
 
 ## Todos (PLA-I120)
 
-`/ceo` with no project is Todos: every project on one page. The header says each thing once: the places, the live light
-and the clock. It has no page name, no «N te esperan» and no Pedir (the bar at the foot is the one).
+`/ceo` with no project is Todos: every project on one page. The header holds only its three places, Todos,
+Metas (`/ceo?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
 
 - **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
   on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
@@ -29,8 +30,8 @@ and the clock. It has no page name, no «N te esperan» and no Pedir (the bar at
   busy row says «Ver N más», and never hides what waits on the owner or is being worked on.
 - **The path**: a check per stage it went through, a ring per one it skipped: left out by its route, or passed with no
   stage doc (`stagesSkipped`, `src/api/stream-read.ts`). Work that came from no idea starts at Lista.
-- **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline,
-  the header's «Te toca» and that page (`/ceo?v=tetoca`) read it. The app bar's Te toca (`/te-toca`, below) has its own.
+- **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline
+  reads it. The app bar's Te toca (`/te-toca`, below; the old `/ceo?v=tetoca` lands there) has its own.
 - **Hecho hoy**: the server sends what landed in the last 26 h and the screen keeps the owner's own day.
 - **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
   makes. Deliveries still open where they are reviewed.
@@ -48,6 +49,11 @@ time it is read. It keeps no copy:
 | Antes de empezar | «Qué va a pasar» and an open sketch round | the sketches routes |
 | Listo para ver | deliveries of ordinary kinds | `POST /api/company/decisions/:id` |
 | Siempre me pregunta | deliveries of a fixed kind (payments, deleting data, sign-in, releases), Publicar, Deshacer (a release in the last 24 h that can be undone), any other question | the decisions route; Borrar via `POST /api/screen/delete/:id` |
+
+Under the piles, quiet (`te-toca-abajo.tsx`, PLA-I123): the ideas from Plania Light that belong to no project (from
+`GET /api/company`; this read leaves them out) and «Respuestas a tus preguntas», the three newest answers across live
+projects, with secrets covered (`ui/src/lib/redact.ts`). Those ideas count: `waiting` in this read (the cards plus them) is the
+number of the headline, the top bar, the phone's tab and Inicio. `?decision=<id>` opens that card and moves the focus to it.
 
 Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"`).
 
@@ -80,7 +86,7 @@ it restarts no stopped mission and no stopped use.
 
 ## Pedir
 
-La corriente's own `PedirBar`, plus one screenshot with up to six numbered pins, each with a note. The pins travel in
+The Pedir page's own form (`components/corriente/pedir.tsx`), plus one screenshot with up to six numbered pins, each with a note. The pins travel in
 the request's own words (`requestWithPins`), shown as «Lo que le llega al equipo». The picture is attached through the
 request pictures route.
 

@@ -1,7 +1,7 @@
 // PLA-I92-9: Pedir's project picker. It dropped paused projects without a word, so the owner could not tell why one
 // was missing. Now every project is listed, the running ones first and the paused ones marked «pausado»; choosing a
 // paused one turns Pedir into «Reanudar y pedir» (the resume the screen already calls, then the request). Pure, and
-// read by the Pedir page (components/corriente/pedir.tsx) and the Pedir bar (pedir-bar.tsx).
+// read by the Pedir page (components/corriente/pedir.tsx) and the palette (components/paleta/paleta.tsx).
 // No "@/" imports: tests read lib files with node directly.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 

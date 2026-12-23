@@ -1,28 +1,22 @@
-// PLA-I112-1: the floating Pedir of a project. The bar at the foot of the Panel and Todo is gone; a «Pedir» button sits
-// at the bottom right of every project tab and opens a side panel (a sheet from the bottom on a phone) with the Pedir
-// form for the open project: modes, words, pictures, what happens next, past questions and a question's thread. Nothing
-// leaves the project. The form stays mounted while the panel is closed, so a draft survives; the button marks it.
-// `/` opens it (slashFocuses: no field focused, no other dialog open); Esc, the close button or the backdrop close it,
-// and focus goes back to the button. Moving to another place in the app closes it. The panel lives in a portal on
+// PLA-I112-1: Pedir's side panel in a project (a sheet from the bottom on a phone), with the Pedir form for the open
+// project: modes, words, pictures, what happens next, past questions and a question's thread. PLA-I123-1: the app has
+// one floating Pedir, the shell's (paleta.tsx), so this has no button of its own: the Mapa opens it, for a change on one
+// of its screens («Pedir un cambio aquí»). The form stays mounted while the panel is closed, so a draft survives.
+// Esc, the close button or the backdrop close it, and focus goes back to where it was. Moving to another place in the
+// app closes it. The panel lives in a portal on
 // <body> (.cor isolates its stacking, and the app bar would cover the panel's top), like the lightbox.
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
 import type { AskResult, OrgProject } from "@/lib/api";
-import { slashFocuses, type AskInput } from "@/lib/corriente";
+import type { AskInput } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
 import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Pedir } from "./pedir";
 import { Logo } from "./parts";
 
-// The Panel redesign (artboards «Piezas», «Pedir»): the speech bubble with a plus, and a thin ✕.
-const Bubble = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-    <path d="M12 7v6M9 10h6" />
-  </svg>
-);
+// The Panel redesign (artboard «Pedir»): a thin ✕.
 const X = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
     <path d="M18 6 6 18M6 6l12 12" />
@@ -36,8 +30,6 @@ const FOCUSABLE = "a[href], button:not(:disabled), input:not(:disabled), textare
 
 export const PedirFlota = ({
   p,
-  fab = true,
-  primary = true,
   disabled,
   onAsk,
   onPictures,
@@ -48,10 +40,6 @@ export const PedirFlota = ({
   onAqui,
 }: {
   p: OrgProject;
-  /** PLA-I114-1: the floating button (and `/`) only where it covers nothing: a project's Panel and Todo. */
-  fab?: boolean;
-  /** One white button per screen: dark while something in the project waits on the owner (as the bar was). */
-  primary?: boolean;
   disabled?: boolean;
   onAsk: (slug: string, input: AskInput) => Promise<AskResult>;
   onPictures: () => void;
@@ -65,8 +53,6 @@ export const PedirFlota = ({
 }) => {
   const w = words(PEDIR);
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(false);
-  const fabRef = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLElement>(null);
   const location = useLocation();
   // PLA-I114-3: closing the panel also lets go of the screen it was opened for.
@@ -85,24 +71,11 @@ export const PedirFlota = ({
     if (!open) setIzq(false);
   }, [open]);
 
-  // `/` opens the panel from anywhere in the project.
-  useEffect(() => {
-    if (open || !fab) return;
-    const onKey = (e: KeyboardEvent) => {
-      const a = document.activeElement;
-      const active = a instanceof HTMLElement && a !== document.body ? { tag: a.tagName, editable: a.isContentEditable } : null;
-      if (!slashFocuses({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey }, active, !!document.querySelector("[role=dialog]"))) return;
-      e.preventDefault();
-      setOpen(true);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, fab]);
-
-  // Open: the words take focus; Esc closes; Tab stays inside. Closed: focus back on the button.
+  // Open: the words take focus; Esc closes; Tab stays inside. Closed: focus back where it was.
   useEffect(() => {
     if (!open) return;
     const panel = box.current;
+    const from = document.activeElement;
     // The words when Nuevo shows; on «Lo pedido» or a thread, the panel's first control after its close button.
     (panel?.querySelector<HTMLElement>("[data-pedir-area]") ?? panel?.querySelector<HTMLElement>(`[role=tab], ${FOCUSABLE}`))?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -124,7 +97,7 @@ export const PedirFlota = ({
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      fabRef.current?.focus();
+      if (from instanceof HTMLElement && from.isConnected) from.focus();
     };
   }, [open]);
 
@@ -142,21 +115,7 @@ export const PedirFlota = ({
     if (e.target === e.currentTarget) close();
   };
 
-  return (
-    <>
-      {!open && fab && (
-        <button ref={fabRef} type="button" className={`cor-flota${primary ? "" : " quiet"}`} aria-label={draft ? w.flotaDraftAria(p.title) : w.flota(p.title)} onClick={() => setOpen(true)} data-pedir-flota={draft ? "borrador" : ""}>
-          <Bubble />
-          <span className="cor-flota-t">{draft ? w.flotaDraft : w.pedir}</span>
-          {!draft && (
-            <kbd className="cor-flota-key" aria-hidden>
-              /
-            </kbd>
-          )}
-          {draft && <span className="cor-flota-dot" aria-hidden />}
-        </button>
-      )}
-      {portal(
+  return portal(
       <div className={`cor-portal cor-flota-back${izq ? " izq" : ""}`} hidden={!open} onMouseDown={onBack} data-pedir-flota-back>
         <section ref={box} className="cor-flota-panel" role={open ? "dialog" : undefined} aria-modal={open ? true : undefined} aria-labelledby="pedir-flota-t">
           <header className="cor-flota-head">
@@ -177,7 +136,6 @@ export const PedirFlota = ({
             pedidosTo={pedidosTo}
             dudaTo={dudaTo}
             onResume={onResume}
-            onDraft={setDraft}
             panel
             aqui={aqui}
             onQuitar={() => onAqui?.(null)}
@@ -185,7 +143,5 @@ export const PedirFlota = ({
           />
         </section>
       </div>,
-      )}
-    </>
   );
 };

@@ -179,7 +179,6 @@ export const Pedir = ({
   dudaTo,
   onResume,
   panel,
-  onDraft,
   aqui = null,
   onQuitar,
   onSent,
@@ -202,8 +201,6 @@ export const Pedir = ({
   onResume: (slug: string) => Promise<void>;
   /** PLA-I112-1: the floating panel's layout (one project, no picker, tabs). */
   panel?: boolean;
-  /** PLA-I112-1: whether words or pictures wait in the box (the floating button marks a draft). */
-  onDraft?: (has: boolean) => void;
   /** PLA-I114-3: the screen of the Mapa the request is about («Pedir un cambio aquí»): its card, its line, its photo. */
   aqui?: PedirAqui | null;
   onQuitar?: () => void;
@@ -234,8 +231,6 @@ export const Pedir = ({
   useEffect(() => {
     if (unsure) unsureOpt.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [unsure]);
-  const hasDraft = !!text.trim() || files.length > 0;
-  useEffect(() => onDraft?.(hasDraft), [hasDraft, onDraft]);
   const consultas = useQuery({
     queryKey: ["consultas", slug],
     queryFn: () => api.consultas(slug),

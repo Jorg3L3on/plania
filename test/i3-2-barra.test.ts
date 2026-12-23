@@ -56,8 +56,6 @@ test("PLA-I77-6: paused, the head shows no Reanudar and no nudge; the bar resume
   assert.doesNotMatch(page, /reanudar=\{/);
   assert.match(page, /nudge=\{pausaDe\(paused, p\.paused\) === "proyecto" \? undefined : nudge\}/);
   assert.match(page, /primary=\{!p\.paused && c\.grupo === "toca"/);
-  // PLA-I112-1: the floating Pedir keeps the rule: white only while nothing in the project waits on the owner.
-  assert.match(page, /primary=\{!project\.paused && !decisions\.some\(\(d\) => d\.project === project\.slug && pending\(d\)\)\}/);
 });
 
 test("I3-2: Borrar opens from Ajustes (the same ?hoja=borrar sheet), not from the bar", () => {

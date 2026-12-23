@@ -190,8 +190,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-head-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; min-width: 0; }
 .cor-head-name { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .cor-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.cor-clock { display: flex; align-items: center; gap: 8px; margin-right: 8px; font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.06em; color: var(--cor-muted); text-transform: uppercase; white-space: nowrap; }
-.cor-clock b { font-weight: 500; letter-spacing: 0.12em; color: var(--cor-violet-3); }
 
 /* Notices (the company stopped, a section not built yet). */
 .cor-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 10px 32px; border-bottom: 1px solid var(--cor-line); background: rgba(255, 255, 255, 0.02); font-size: 14px; color: var(--cor-body); }
@@ -215,37 +213,8 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 
 /* PLA-I62-2: the stream (board A1). */
 
-.cor-pedir { position: relative; flex: none; padding: 14px 32px; border-top: 1px solid var(--cor-line); background: rgba(5, 5, 7, 0.9); }
-/* PLA-I3-6 «Un solo Pedir»: one 56 px container holding the modes, the input, the links, the key hint and send. */
-.cor-pedir-shell { display: flex; align-items: center; gap: 6px; min-height: 56px; padding: 5px 5px 5px 5px; border-radius: 14px; border: 1px solid var(--cor-line-strong); background: var(--cor-surface); transition: border-color 0.15s, box-shadow 0.15s; }
-.cor-pedir-shell.focused { border-color: rgba(167, 139, 250, 0.6); box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.14); }
-.cor-pedir-shell.held { gap: 14px; padding-left: 18px; border-style: dashed; background: transparent; }
-.cor-pedir-held { flex: 1; min-width: 0; font-size: 14px; color: var(--cor-body); }
-.cor-pedir-pick { min-width: 140px; border-color: transparent; background-color: transparent; }
-.cor-pedir-modes { display: inline-flex; flex: none; gap: 2px; padding-right: 6px; border-right: 1px solid var(--cor-line); }
-.cor-pedir-modes .cor-opt { border-color: transparent; padding: 0 12px; }
-.cor-pedir-modes .cor-opt[aria-pressed="true"] { border-color: rgba(167, 139, 250, 0.6); }
-.cor-pedir-field { position: relative; flex: 1 1 200px; min-width: 0; display: flex; }
-.cor-pedir-text { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--cor-text); font: inherit; font-size: 14px; outline: none; }
-.cor-pedir .cor-pedir-text:focus-visible { outline: none; }
-.cor-pedir-text::placeholder { color: var(--cor-muted); }
-.cor-pedir-said { position: absolute; inset: 0 0 0 10px; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--cor-body); pointer-events: none; }
-.cor-pedir-said:empty { display: none; }
-.cor-pedir-said a { pointer-events: auto; flex: none; }
-.cor-pedir-said .bad { color: var(--cor-red); }
-.cor-pedir-check { flex: none; color: var(--cor-green); }
-.cor-pedir-icon, .cor-pedir-past { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; min-height: 44px; min-width: 44px; padding: 0 10px; border-radius: 10px; color: var(--cor-muted); font-size: 13px; white-space: nowrap; }
-.cor-pedir-icon:hover, .cor-pedir-past:hover { color: var(--cor-text); background: rgba(255, 255, 255, 0.04); }
-.cor-pedir-key { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 6px; border: 1px solid var(--cor-line-strong); font-family: var(--cor-mono); font-size: 11px; color: var(--cor-muted); }
-.cor-pedir-shell > .cor-btn { flex: none; }
 .cor-inline { color: var(--cor-violet-3); text-decoration: underline; text-underline-offset: 3px; }
 .cor-inline:hover { color: var(--cor-violet-4); }
-@media (max-width: 1100px) {
-  .cor-pedir-shell { flex-wrap: wrap; }
-  .cor-pedir-field { flex: 1 1 100%; order: 1; }
-  .cor-pedir-modes { border-right: 0; }
-  .cor-pedir-shell > [data-pedir-picture] { margin-left: auto; }
-}
 
 /* PLA-I62-3: the way back and the projects' chips (board B1). PLA-I3-2: one 56 px bar; the chips live in the switcher's menu. */
 .cor-topbar { position: relative; z-index: 5; display: flex; align-items: center; gap: 0 24px; height: 56px; flex: none; padding: 0 32px; border-bottom: 1px solid var(--cor-line); }
@@ -390,9 +359,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-file { display: flex; flex-direction: column; gap: 8px; }
 .cor-file .cor-input, .cor-file .cor-textarea { width: 100%; font-family: var(--cor-mono); font-size: 12px; }
 .cor-prow-n { flex: none; }
-.cor-pend-row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--cor-line); background: var(--cor-surface); }
-.cor-pend-row .cor-pend-text { flex: 1 1 auto; gap: 2px; }
-.cor-pend-row .cor-pend-title { font-size: 15px; }
 
 .cor-tetoca { display: flex; gap: 44px; padding: 22px 32px 24px; flex: 1; min-height: 0; overflow: auto; }
 .cor-tetoca-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
@@ -496,7 +462,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-last li { display: flex; align-items: center; gap: 12px; min-height: 28px; }
 .cor-last > .cor-label { padding-top: 8px; }
 .cor-last .cor-btn.link { min-height: 32px; margin-top: -2px; }
-
 
 /* PLA-I62-6: Tablero, Paso and Equipo. */
 .cor-board { display: flex; flex-direction: column; min-height: 100%; }
@@ -1022,7 +987,6 @@ a.cor-prrow:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-cosa.ghost { min-height: 96px; margin: 10px -12px 6px; padding: 0 12px; border: 1px dashed rgba(255, 255, 255, 0.18); border-radius: 14px; }
 .cor-cosa.ghost:hover { background: none; }
 .cor-vacio-plan { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; border-top: 1px solid var(--cor-line); }
-.cor-todo .cor-pedir { padding: 10px 32px 12px; }
 /* PLA-I64-6: the Hecho door (PLA-135: Archivo is gone). */
 .cor-pbody:has(.cor-hecho), .cor-pbody:has(.cor-lector) { padding-top: 16px; }
 .cor-door { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 4px; font-size: 13.5px; color: #a9a9b6; border-bottom: 2px solid transparent; }
@@ -2970,15 +2934,6 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 
 /* PLA-I112-1: the floating Pedir of a project (pedir-flota.tsx). The bottom bar is gone; a white pill at the bottom
    right opens a side panel (a sheet from the bottom on a phone) holding the Pedir form in its panel layout. */
-.cor-flota { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 18px; border-radius: 26px; border: 0; background: var(--cor-text); color: var(--cor-bg); font-size: 15px; font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.1); transition: background-color 0.15s, transform 0.15s; }
-.cor-flota:hover { background: #fff; }
-.cor-flota.quiet { background: var(--cor-raised); color: var(--cor-text); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--cor-line-strong); }
-.cor-flota.quiet:hover { background: #1b1b24; }
-.cor-flota.quiet .cor-flota-key { color: var(--cor-muted); border-color: var(--cor-line-strong); }
-.cor-flota:focus-visible { outline: 2px solid var(--cor-violet-2); outline-offset: 3px; }
-.cor-flota[data-pedir-flota="borrador"] { padding-right: 18px; }
-.cor-flota-key { font-family: var(--cor-mono); font-size: 12px; font-weight: 500; color: #3a3a44; border: 1px solid rgba(5, 5, 7, 0.25); border-radius: 6px; padding: 2px 7px; }
-.cor-flota-dot { position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%; background: var(--cor-violet); border: 2px solid var(--cor-bg); }
 .cor-flota-back { position: fixed; inset: 0; z-index: 60; background: rgba(5, 5, 7, 0.55); font-family: var(--cor-sans); font-size: 14px; line-height: 1.45; color-scheme: dark; }
 /* The portal sits outside .cor: the floor's base rules, again for the panel. */
 .cor-flota-back *, .cor-flota-back *::before, .cor-flota-back *::after { box-sizing: border-box; }
@@ -3039,15 +2994,11 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 .cor-pedir-paneltread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px 20px 20px; }
 .cor-pedir-paneltread > .cor-btn.link { align-self: flex-start; }
 @media (max-width: 639px) {
-  /* A round button above the app's tab bar; the panel is a sheet from the bottom. */
-  .cor-flota { right: 16px; bottom: calc(var(--bi-nav, 57px) + 16px + env(safe-area-inset-bottom)); width: 56px; height: 56px; padding: 0; justify-content: center; border-radius: 50%; }
-  .cor-flota[data-pedir-flota="borrador"] { padding: 0; }
-  .cor-flota-t, .cor-flota-key { display: none; }
+  /* The panel is a sheet from the bottom. */
   .cor-flota-panel, .cor-flota-back.izq .cor-flota-panel { top: calc(44px + env(safe-area-inset-top)); left: 0; right: 0; bottom: 0; width: auto; border-radius: 20px 20px 0 0; border-bottom: 0; }
   .cor-pedirpage.panel .cor-pedir-form > .cor-acts { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .cor-pedirpage.panel .cor-pedir-area { font-size: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .cor-flota { transition: none; } }
 
 /* ---- ADR 0025: Metas (/ceo?v=metas), components/corriente/metas.tsx */
 .cor-metas { flex: 1; min-height: 0; overflow: auto; padding: 22px 32px 40px; display: flex; flex-direction: column; gap: 22px; }
@@ -3132,20 +3083,6 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 .cor-tramo svg { flex: none; color: var(--cor-muted); }
 /* The pulse as one small line. */
 .cor-pulso-line { display: none; margin: 0; font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.04em; color: var(--cor-muted); }
-/* Pedir's mode as one chip and its menu (the three modes, the picture button, «Lo pedido»); send's arrow. */
-.cor-pedir-chip-box { position: relative; display: none; flex: none; min-width: 0; }
-.cor-pedir-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 136px; min-height: 44px; padding: 0 10px 0 12px; border: 1px solid rgba(167, 139, 250, 0.6); border-radius: 10px; background: rgba(139, 92, 246, 0.14); color: var(--cor-violet-4); font-size: 13px; font-weight: 500; white-space: nowrap; }
-.cor-pedir-chip svg { flex: none; }
-.cor-pedir-menu { position: absolute; z-index: 20; left: -6px; bottom: calc(100% + 12px); width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; padding: 6px; border-radius: 14px; border: 1px solid var(--cor-line-strong); background: var(--cor-raised); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); }
-.cor-pedir-mi { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--cor-text); font: inherit; text-align: left; }
-.cor-pedir-mi b { font-size: 14px; font-weight: 500; }
-.cor-pedir-mi small { font-size: 12px; line-height: 1.35; color: var(--cor-muted); }
-.cor-pedir-mi[aria-checked="true"] { background: rgba(139, 92, 246, 0.14); }
-.cor-pedir-mi[aria-checked="true"] b { color: var(--cor-violet-4); }
-.cor-pedir-mi.row { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; font-size: 14px; color: var(--cor-body); }
-.cor-pedir-mi.row svg { flex: none; color: var(--cor-muted); }
-.cor-pedir-menu-sep { height: 1px; margin: 6px 4px; background: var(--cor-line); }
-.cor-pedir-send-i { display: none; }
 @media (max-width: 639px) {
   /* The bar: back (its chevron), the switcher and the state on one row; the doors scroll sideways on their own row. */
   .cor-topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "back switch end" "doors doors doors"; align-items: center; column-gap: 6px; height: auto; padding: 6px 16px 0; }
@@ -3198,25 +3135,6 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
   .cor-vacio-plan { flex-direction: column; align-items: flex-start; gap: 12px; }
   /* The steps' sheet stops above the app's tab bar (56 px and its line). */
   .cor-hoja.abajo { margin-bottom: calc(var(--bi-nav, 57px) + env(safe-area-inset-bottom)); }
-  /* Pedir: the mode as one chip, the input, send as an arrow; it stays at the foot, above the tab bar. */
-  .cor-todo .cor-pedir { position: sticky; bottom: calc(var(--bi-nav, 57px) + env(safe-area-inset-bottom)); z-index: 3; padding: 10px 16px; }
-  .cor-pedir-shell { flex-wrap: nowrap; gap: 4px; }
-  .cor-pedir-modes, .cor-pedir-shell > .cor-pedir-icon, .cor-pedir-shell > .cor-pedir-past, .cor-pedir-key { display: none; }
-  .cor-pedir-chip-box { display: inline-flex; }
-  .cor-pedir-field { flex: 1 1 0; order: 0; min-width: 0; }
-  /* 16 px: a phone does not zoom into the field. */
-  .cor-pedir-text { padding: 0 8px; font-size: 16px; }
-  .cor-pedir-shell > .cor-btn[data-pedir-send] { width: 44px; min-width: 44px; padding: 0; }
-  .cor-pedir-send-t { display: none; }
-  .cor-pedir-send-i { display: block; }
-  .cor-pedir-said a { display: inline-flex; align-items: center; min-height: 44px; }
-  /* Paused: the one sentence, «Lo pedido» under it. */
-  .cor-pedir-shell.held { flex-wrap: wrap; row-gap: 0; padding: 8px 6px 4px 16px; }
-  .cor-pedir-held { flex: 1 1 100%; }
-  .cor-pedir-shell.held > .cor-pedir-past { display: inline-flex; margin-left: -10px; }
-  /* The stream's bar keeps its project picker, on a row of its own. */
-  .cor-pedir-shell:has(> .cor-pedir-pick) { flex-wrap: wrap; }
-  .cor-pedir-shell > .cor-pedir-pick { flex: 1 1 100%; }
 }
 /* No hover tooltips on touch: a tap shows no step's tooltip and leaves no step grown. */
 @media (hover: none) {

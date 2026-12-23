@@ -1067,11 +1067,9 @@
   .cor .cor-entrega .cor-decide > .cor-acts .cor-btn.primary { flex: 1.4 1 0; }
   .cor .cor-entrega .cor-decide > .cor-acts .cor-btn.secondary { flex: 1 1 0; }
   .cor .cor-entrega { padding-bottom: calc(var(--pe-sheet, 0px) + 16px); }
-  body:has(.cor .cor-entrega .cor-decide) .cor-flota { bottom: calc(var(--pe-sheet, 0px) + 57px + 12px + env(safe-area-inset-bottom, 0px)) !important; }
   /* The outer bar's phone tabs (barra-inicio.css .bi-tabs) float 12px up and are 64px tall. With them, the sheet runs to
      the screen's foot and keeps room for them inside, so the tabs float over its foot instead of over its buttons. */
   body:has(.bi-tabs) .cor .cor-entrega .cor-entrega-side > .cor-decide { bottom: 0; max-height: calc(70vh + 76px); padding-bottom: calc(14px + 76px + env(safe-area-inset-bottom, 0px)); }
-  body:has(.bi-tabs):has(.cor .cor-entrega .cor-decide) .cor-flota { bottom: calc(var(--pe-sheet, 0px) + 12px) !important; }
   /* Toasts keep the sheets session's look (hojas-night.css); here they only rise above the tabs and the floating Pedir
      (52px), and above the delivery's sheet. */
   body:has(.bi-tabs):has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toaster] { bottom: calc(76px + 12px + 52px + 12px + env(safe-area-inset-bottom, 0px)) !important; }

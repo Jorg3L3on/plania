@@ -1295,9 +1295,6 @@
   "test/pla211-po-code-to-taller.test.ts": {
     "eslint(no-unused-vars)": 1
   },
-  "test/pla31-oficina-city.test.ts": {
-    "eslint(no-unused-vars)": 3
-  },
   "test/pla42-aprobar.test.ts": {
     "eslint(no-unused-vars)": 10
   },
@@ -1433,20 +1430,11 @@
   "ui/src/components/corriente/todo.tsx": {
     "typescript(no-misused-promises)": 1
   },
-  "ui/src/components/goals/goals-board.tsx": {
-    "knip(exports)": 1
-  },
-  "ui/src/components/home/ciudad.tsx": {
-    "knip(exports)": 1
-  },
   "ui/src/components/paleta/paleta.tsx": {
     "typescript(no-floating-promises)": 1
   },
   "ui/src/components/pantalla/te-toca.tsx": {
     "eslint(no-unused-vars)": 1
-  },
-  "ui/src/components/plan/visuals.tsx": {
-    "knip(exports)": 3
   },
   "ui/src/components/plania-mark.tsx": {
     "eslint(no-unused-vars)": 1,
@@ -1549,9 +1537,6 @@
   "ui/src/lib/camino.ts": {
     "knip(exports)": 1
   },
-  "ui/src/lib/city.ts": {
-    "knip(exports)": 2
-  },
   "ui/src/lib/compania.ts": {
     "knip(exports)": 4
   },
@@ -1559,7 +1544,7 @@
     "knip(exports)": 1
   },
   "ui/src/lib/corriente.ts": {
-    "knip(exports)": 9,
+    "knip(exports)": 4,
     "typescript(no-base-to-string)": 1
   },
   "ui/src/lib/cosas.ts": {
@@ -1616,9 +1601,6 @@
   },
   "ui/src/lib/lado.ts": {
     "knip(exports)": 12
-  },
-  "ui/src/lib/lanes.ts": {
-    "knip(exports)": 3
   },
   "ui/src/lib/limites-corrida.ts": {
     "knip(exports)": 3
@@ -1723,7 +1705,7 @@
   "ui/src/pages/corriente.tsx": {
     "eslint(no-unused-vars)": 1,
     "typescript(no-floating-promises)": 8,
-    "typescript(no-misused-promises)": 10
+    "typescript(no-misused-promises)": 9
   },
   "ui/src/pages/login.tsx": {
     "typescript(no-floating-promises)": 1

@@ -82,6 +82,28 @@ const PATHS = {
       <path d="m17.7 6.3 1.4-1.4" />
     </>
   ),
+  // The bar's Brief (board La barra): a small sun with eight short rays.
+  brief: (
+    <>
+      <circle cx="12" cy="12" r="3.6" />
+      <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M6 18l1.4-1.4M16.6 7.4 18 6" />
+    </>
+  ),
+  // «Lo pedido»: a clock turning back.
+  historial: (
+    <>
+      <path d="M4 12a8 8 0 1 0 2.6-5.9L4 8" />
+      <path d="M4 4v4h4" />
+      <path d="M12 8v4l3 2" />
+    </>
+  ),
+  imagen: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="m21 16-5-5-8 8" />
+    </>
+  ),
   plus: (
     <>
       <path d="M12 5v14" />
