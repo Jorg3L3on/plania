@@ -1,0 +1,57 @@
+/* PLA-389 (canvas «La barra del proyecto: solo iconos»): the project's bar from 900 px up. Its doors are icons in fixed
+   places inside one capsule centred in the bar; a door's name and its count are a small label under the icon on hover
+   and on focus, so no door moves; Todo's count and Despliegue's sit on the icon's corner; the open page's name stands
+   beside the project's; the state and its button are one capsule at the right. Below 900 px nothing here applies and
+   the doors keep their words (a phone has no hover). The bar is shared by every look, each scoped by its page
+   (.cor:has(...)), so these rules start at #root to win over all of them from one place. Imported last. */
+.cor-door-i, .cor-door-b, .cor-door-sep, .cor-here, .cor-state-i, .cor-btn-i { display: none; }
+.cor-door-t, .cor-btn-t { display: contents; }
+
+@media (min-width: 900px) {
+  #root .cor-topbar { display: flex; gap: 0 14px; }
+  #root .cor-topbar .cor-switch { flex: 0 1 auto; min-width: 0; max-width: calc(50% - 320px); }
+  #root .cor-topbar .cor-here { display: inline-flex; align-items: center; gap: 12px; flex: none; margin-left: -4px; font-size: 14px; color: #a9b4c8; white-space: nowrap; }
+  #root .cor-topbar .cor-here::before { content: ""; width: 1px; height: 16px; background: rgba(255, 255, 255, 0.18); }
+
+  #root .cor-topbar .cor-doors { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); flex: none; flex-wrap: nowrap; gap: 2px; margin: 0; padding: 3px; overflow: visible; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.045); }
+  #root .cor-topbar .cor-door { position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 36px; min-height: 36px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 999px; color: #c6cfdf; }
+  #root .cor-topbar .cor-door::after { display: none; }
+  #root .cor-topbar .cor-door:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+  #root .cor-topbar .cor-door[aria-current="page"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+  #root .cor-topbar .cor-door-i { display: block; }
+  #root .cor-topbar .cor-door-sep { display: block; flex: none; width: 1px; height: 18px; margin: 0 6px; background: rgba(255, 255, 255, 0.14); }
+
+  /* the label under a door, and under the state's button */
+  #root .cor-topbar :is(.cor-door-t, .cor-btn-t) { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); z-index: 7; display: inline-flex; align-items: center; gap: 9px; height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.14); background: #16223d; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); font-family: var(--cor-sans); font-size: 12.5px; font-weight: 500; color: #fff; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
+  #root .cor-topbar :is(.cor-door, .cor-btn):is(:hover, :focus-visible) > :is(.cor-door-t, .cor-btn-t) { opacity: 1; transition-delay: 0.12s; }
+  #root .cor-topbar .cor-btn-t { left: auto; right: -4px; transform: none; }
+  #root .cor-topbar .cor-door .n { position: static; display: inline-flex; align-items: center; gap: 6px; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; font-family: var(--cor-mono); font-size: 10.5px; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: #a9b4c8; }
+  #root .cor-topbar .cor-door .n.warn { color: #ffc46b; }
+  #root .cor-topbar .cor-door .n.bad { color: #ff9a9a; }
+  #root .cor-topbar .cor-door .n.ok { color: #7fe0a8; }
+  #root .cor-topbar .cor-door .n .cam-dot { display: none; }
+
+  /* a count on the icon's corner: grey when it only informs, amber or red when it waits on the owner */
+  #root .cor-topbar .cor-door-b { position: absolute; top: -3px; right: -1px; display: grid; place-items: center; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #3a4763; box-shadow: 0 0 0 2px #131d35; color: #f4f7fc; font-size: 10.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  #root .cor-topbar .cor-door-b.warn { background: #ffc46b; color: #1a1305; }
+  #root .cor-topbar .cor-door-b.bad { background: #ff9a9a; color: #2a0d0d; }
+
+  /* the state and its button, one capsule */
+  #root .cor-topbar .cor-topbar-end { flex: none; gap: 4px; min-width: 0; margin-left: auto; padding: 3px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.045); }
+  #root .cor-topbar .cor-topbar-state { display: inline-flex; flex: none; flex-wrap: nowrap; align-items: center; gap: 7px; height: 36px; min-width: 0; padding: 0 12px; contain: none; font-family: var(--cor-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #dfe6f2; white-space: nowrap; }
+  #root .cor-topbar .cor-topbar-state:not(:last-child) { padding-right: 8px; }
+  #root .cor-topbar .cor-topbar-state > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #7fe0a8; box-shadow: none; }
+  #root .cor-topbar .cor-topbar-state.off > i { display: none; }
+  #root .cor-topbar .cor-state-i { display: block; flex: none; }
+  #root .cor-topbar .cor-topbar-end > .cor-btn { position: relative; display: grid; place-items: center; flex: none; width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.1); color: #fff; }
+  #root .cor-topbar .cor-topbar-end > .cor-btn:hover { background: rgba(255, 255, 255, 0.18); }
+  #root .cor-topbar .cor-btn-i { display: block; }
+}
+/* a narrow window: the page's name gives its room to the project's */
+@media (min-width: 900px) and (max-width: 1099px) {
+  #root .cor-topbar .cor-here { display: none; }
+  #root .cor-topbar .cor-switch { max-width: calc(50% - 240px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .cor-topbar :is(.cor-door-t, .cor-btn-t) { transition: none; }
+}
