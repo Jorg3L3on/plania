@@ -20,7 +20,8 @@ import type { Ctx } from "../../mcp/tx.js";
 import { ST } from "../../state/status.js";
 import { rolesOf, type CaptureSettings } from "../../captures/settings.js";
 import { defineWords, say } from "../../words.js";
-import { runCapture, type CaptureInput, type CaptureSummary, type ViewPage } from "../../captures/run.js";
+import type { Browser, SavedCookie } from "../../captures/chrome.js";
+import { runCapture, type CaptureDeps, type CaptureInput, type CaptureSummary, type KeptBrowsers, type ViewPage } from "../../captures/run.js";
 import { encender, liveCopyOf, pruebaOf } from "../../captures/prueba.js";
 import { isSignIn, routePattern } from "./photos.js";
 import { onlyRedirects } from "./read/redirect-only.js";
@@ -154,7 +155,7 @@ export async function askTestData(db: Db, slug: string, routes: string[]): Promi
 }
 
 export type FotosDeps = {
-  capture?: (db: Db, input: CaptureInput) => Promise<CaptureSummary>;
+  capture?: (db: Db, input: CaptureInput, deps?: CaptureDeps) => Promise<CaptureSummary>;
   /** The live copy to shoot, or null; started on demand with start. */
   live?: (slug: string) => ReturnType<typeof liveCopyOf>;
   start?: (db: Db, slug: string) => Promise<{ phase: string; error: string | null }>;
@@ -174,6 +175,44 @@ export function setFotosDeps(d: FotosDeps): void {
 const passes = new Map<string, MapaFotos>();
 const running = new Map<string, Promise<void>>();
 
+/** PLA-387: the sign-ins of each project's test copy, kept between rounds and between passes while that copy is up: an app
+ *  that allows few sign-ins in a while (5 in 15 minutes) refused the second pass. In memory only, never stored. */
+type SignIns = { copy: string; state: Map<string, SavedCookie[]>; ever: Set<string> };
+const signIns = new Map<string, SignIns>();
+function signInsOf(slug: string, copy: { base_url: string; checkout: string; started_at?: number }): SignIns {
+  const id = `${copy.checkout} ${copy.base_url} ${copy.started_at ?? ""}`;
+  const had = signIns.get(slug);
+  if (had?.copy === id) return had;
+  const made: SignIns = { copy: id, state: new Map(), ever: new Set() };
+  signIns.set(slug, made);
+  return made;
+}
+/** One pass's browsers: one per account, open from its first round to its last. */
+function passBrowsers(s: SignIns): { kept: KeptBrowsers; close: () => Promise<void> } {
+  const open = new Map<string, Browser>();
+  const signed = new Set<string>();
+  return {
+    kept: {
+      signed,
+      state: s.state,
+      ever: s.ever,
+      browser: async (slot, launch) => {
+        const had = open.get(slot);
+        if (had) return had;
+        const b = await launch();
+        open.set(slot, b);
+        return b;
+      },
+    },
+    close: async () => {
+      const all = [...open.values()];
+      open.clear();
+      signed.clear();
+      await Promise.all(all.map((b) => b.close().catch(() => undefined)));
+    },
+  };
+}
+
 /** The project's photo pass, as the Mapa reads it; null when none ran since Plania started. */
 export const fotosOf = (slug: string): MapaFotos | null => passes.get(slug) ?? null;
 
@@ -186,6 +225,7 @@ export async function fotosSettled(slug: string): Promise<void> {
 export function resetFotos(): void {
   passes.clear();
   running.clear();
+  signIns.clear();
   deps = {};
 }
 
@@ -375,48 +415,55 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
     pass.total += round.filter((x) => x.counts).length;
   }
   let failedRoutes: string[] = [];
-  for (let n = 0; n < MAX_ROUNDS && round.length; n++) {
-    for (const x of round) opened.add(x.route);
-    const views = round.map((x) => x.view);
-    const out = await (deps.capture ?? runCapture)(db, { project: slug, checkout: copy.checkout, base_url: copy.base_url, branch: copy.branch, env: copy.env, views, viewports: ["desktop"], actor: ACTOR });
-    const byKey = new Map(out.stills.map((x) => [x.page, x]));
-    for (const x of out.stills) if (x.status === "ok") found.push(...(x.links ?? []));
-    // Only the screens the pass was asked for count; a page opened for its links is not one of them.
-    const counted = round.filter((x) => x.counts);
-    // PLA-I114-7: a photo that landed on another page (not a sign-in screen) is a screen that only leads there.
-    const leads = (x: (typeof out.stills)[number]) => {
-      const to = x.wrong && x.url ? pathOf(x.url) : null;
-      return !!to && !isSignIn(to);
-    };
-    let redirected = 0;
-    for (const x of counted) {
-      const got = byKey.get(x.view.key);
-      if (!got) continue;
-      if (got.status === "ok") pass.taken++;
-      else if (leads(got)) redirected++;
-      else {
-        pass.failed++;
-        failedRoutes.push(x.route);
-        // PLA-I114-6: each failed screen's reason, as the capture gave it, so the Mapa can say why.
-        pass.failedWhy![x.route] = (got.error ?? "").slice(0, 300);
+  const browsers = passBrowsers(signInsOf(slug, copy));
+  try {
+    for (let n = 0; n < MAX_ROUNDS && round.length; n++) {
+      for (const x of round) opened.add(x.route);
+      const views = round.map((x) => x.view);
+      const out = await (deps.capture ?? runCapture)(db, { project: slug, checkout: copy.checkout, base_url: copy.base_url, branch: copy.branch, env: copy.env, views, viewports: ["desktop"], actor: ACTOR }, { kept: browsers.kept });
+      // A round with no photo at all may be a browser that died: the next one opens its own.
+      if (out.ok === 0 && out.failed > 0) await browsers.close();
+      const byKey = new Map(out.stills.map((x) => [x.page, x]));
+      for (const x of out.stills) if (x.status === "ok") found.push(...(x.links ?? []));
+      // Only the screens the pass was asked for count; a page opened for its links is not one of them.
+      const counted = round.filter((x) => x.counts);
+      // PLA-I114-7: a photo that landed on another page (not a sign-in screen) is a screen that only leads there.
+      const leads = (x: (typeof out.stills)[number]) => {
+        const to = x.wrong && x.url ? pathOf(x.url) : null;
+        return !!to && !isSignIn(to);
+      };
+      let redirected = 0;
+      for (const x of counted) {
+        const got = byKey.get(x.view.key);
+        if (!got) continue;
+        if (got.status === "ok") pass.taken++;
+        else if (leads(got)) redirected++;
+        else {
+          pass.failed++;
+          failedRoutes.push(x.route);
+          // PLA-I114-6: each failed screen's reason, as the capture gave it, so the Mapa can say why.
+          pass.failedWhy![x.route] = (got.error ?? "").slice(0, 300);
+        }
       }
+      pass.redirected = (pass.redirected ?? 0) + redirected;
+      pass.failedRoutes = failedRoutes;
+      // What the links found: the next round photographs those screens, then opens the sources still pending.
+      const next: Shot[] = [];
+      for (const r of pending) {
+        const at = addressFrom(r, found, fixed);
+        if (!at) continue;
+        paths.set(r, at);
+        pending.delete(r);
+        next.push({ route: r, view: viewOf(r, at, capture), counts: !helpers.has(r) });
+      }
+      const nextRoutes = new Set(next.map((x) => x.route));
+      round = [...next, ...sourceShots().filter((x) => !nextRoutes.has(x.route))];
+      if (!round.length) round = fromMemory();
+      pass.total += round.filter((x) => x.counts).length;
+      pass.searching = asked();
     }
-    pass.redirected = (pass.redirected ?? 0) + redirected;
-    pass.failedRoutes = failedRoutes;
-    // What the links found: the next round photographs those screens, then opens the sources still pending.
-    const next: Shot[] = [];
-    for (const r of pending) {
-      const at = addressFrom(r, found, fixed);
-      if (!at) continue;
-      paths.set(r, at);
-      pending.delete(r);
-      next.push({ route: r, view: viewOf(r, at, capture), counts: !helpers.has(r) });
-    }
-    const nextRoutes = new Set(next.map((x) => x.route));
-    round = [...next, ...sourceShots().filter((x) => !nextRoutes.has(x.route))];
-    if (!round.length) round = fromMemory();
-    pass.total += round.filter((x) => x.counts).length;
-    pass.searching = asked();
+  } finally {
+    await browsers.close();
   }
   failedRoutes = [...new Set(failedRoutes)];
   pass.failedRoutes = failedRoutes;
