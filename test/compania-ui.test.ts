@@ -147,10 +147,10 @@ test("limit editor: only the guard is left (PLA-21)", () => {
   assert.equal(/Límite semanal|aviso al 80|código del dueño/i.test(form), false);
 });
 
-test("nav (PLA-I123-1): the logo is Inicio; the capsule and the phone's tabs are Proyectos, Te toca, Brief, with their counts", () => {
+test("nav (PLA-I123-1): the logo is the home page; the capsule and the phone's tabs are Proyectos, Te toca, Brief, with their counts", () => {
   const at = (url: string, el: React.ReactElement) => renderToStaticMarkup(h(MemoryRouter, { initialEntries: [url] }, el));
   const header = html(h(React.Fragment, null, h(nav.Logo!, {}), h(nav.ScreenHeaderNav!, { waiting: 3, brief: 6 })));
-  assert.deepEqual([...header.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/", "/ceo", "/te-toca", "/brief"]);
+  assert.deepEqual([...header.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/", "/", "/te-toca", "/brief"]);
   for (const gone of ["/inbox", "/progreso", "/machine", "/pedir"]) assert.equal(header.includes(`href="${gone}"`), false, gone);
   assert.match(header, /data-badge="te-toca"/);
   assert.match(header, /data-badge="brief"/);
@@ -162,13 +162,14 @@ test("nav (PLA-I123-1): the logo is Inicio; the capsule and the phone's tabs are
   assert.doesNotMatch(html(h(nav.ScreenHeaderNav!, { waiting: 0, brief: 0 })), /data-badge/, "no zero");
   // Where he is, marked once; the brief inside Proyectos is Brief.
   const here = (url: string) => [...at(url, h(nav.ScreenHeaderNav!, { waiting: 0, brief: 0 })).matchAll(/aria-current="page"[^>]*data-nav-place="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(here("/ceo?proyecto=filmia"), ["compania"]);
+  assert.deepEqual(here("/?proyecto=filmia"), ["compania"]);
   assert.deepEqual(here("/te-toca"), ["teToca"]);
   assert.deepEqual(here("/brief"), ["brief"]);
-  assert.deepEqual(here("/ceo?v=brief"), ["brief"]);
-  assert.deepEqual(here("/"), []);
+  assert.deepEqual(here("/?v=brief"), ["brief"]);
+  assert.deepEqual(here("/"), ["compania"], "the home page is Proyectos");
+  assert.deepEqual(here("/machine"), []);
   const tabs = html(h(nav.ScreenTabBar!, { waiting: 3, brief: 6 }));
-  assert.deepEqual([...tabs.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/ceo", "/te-toca", "/brief"]);
+  assert.deepEqual([...tabs.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/", "/te-toca", "/brief"]);
   assert.deepEqual([...tabs.matchAll(/<\/svg>([^<]+)</g)].map((m) => m[1]), ["Proyectos", "Te toca", "Brief"], "the phone shows the names");
   assert.ok(tabs.includes("sm:hidden"));
   assert.ok(tabs.includes("grid-cols-3"));

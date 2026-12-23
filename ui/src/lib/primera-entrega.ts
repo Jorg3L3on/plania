@@ -3,6 +3,7 @@
 // Relative imports only: the server imports this file for the failure words.
 import { arranqueOf, type ArranqueWords } from "./arranque.js";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
+import { SCREEN_PATHS } from "./pantalla.js";
 
 export type PasoEstado = "hecho" | "ahora" | "luego";
 export type PasoId = "maquina" | "proyecto" | "reanudar" | "pedido" | "plan" | "entrega";
@@ -43,6 +44,7 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       intro: "Tres pasos y el equipo se pone a trabajar; luego te toca aprobar su plan y aceptar la entrega. Cada paso se marca solo cuando ya está.",
       ejemplo: "Probar con un ejemplo",
       ejemploTexto: "¿No tienes un repositorio a la mano? El ejemplo es un proyecto sin código: su primer trabajo termina en un documento.",
+      bienvenida: "Te damos la bienvenida a Plania",
       pausa: "Para detener todo en cualquier momento: Pausar la compañía.",
       falloTitulo: "Algo no dejó arrancar al equipo",
       listo: "Listo",
@@ -88,7 +90,7 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       nada: "Cuando el equipo termine, te toca revisarlo y aceptarlo.",
       boton: "Ver la entrega",
     },
-    // The short card on Inicio and the wizard it opens (steps 1 to 4; 5 and 6 wait for the team).
+    // The short card on Proyectos and the wizard it opens (steps 1 to 4; 5 and 6 wait for the team).
     tarjeta: {
       paso: (n: number, total: number) => `Paso ${n} de ${total}`,
       empezar: "Empezar",
@@ -96,7 +98,7 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       esperando: "Ahora le toca al equipo: te avisamos aquí cuando haya algo que ver.",
       maquina: "Falta revisar los requisitos del entorno.",
       verMaquina: "Revisarlos",
-      // With a project on Inicio the guide is one line until the first task goes out.
+      // With a project the guide is one line until the first task goes out.
       lineaPausado: (title: string) => `${title} está en pausa. Inícialo y envíale su primera tarea.`,
       lineaSinTarea: (title: string) => `${title} ya puede trabajar. Envíale su primera tarea.`,
     },
@@ -194,7 +196,7 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       enviada: "Tu tarea va en camino",
       poTrabaja: "El PO ya la está leyendo para armar el plan.",
       poEspera: "El PO la toma en cuanto empiece su próxima corrida.",
-      cierre: "Puedes cerrar: te avisamos en Inicio cuando el plan esté listo para ti.",
+      cierre: "Puedes cerrar: te avisamos en Proyectos cuando el plan esté listo para ti.",
     },
   },
   en: {
@@ -205,6 +207,7 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       intro: "Three steps and the team gets to work; then you approve its plan and accept the delivery. Each step ticks itself once it is done.",
       ejemplo: "Try an example",
       ejemploTexto: "No repository at hand? The example is a project with no code: its first job ends in a document.",
+      bienvenida: "Welcome to Plania",
       pausa: "To stop everything at any moment: Pause the company.",
       falloTitulo: "Something kept the team from starting",
       listo: "Done",
@@ -334,7 +337,7 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       enviada: "Your task is on its way",
       poTrabaja: "The PO is already reading it to put the plan together.",
       poEspera: "The PO picks it up as soon as its next run starts.",
-      cierre: "You can close: we let you know on Inicio when the plan is ready for you.",
+      cierre: "You can close: we let you know on Projects when the plan is ready for you.",
     },
   },
 });
@@ -356,7 +359,7 @@ export function consumoLinea(pct: number, language: Language = getLanguage()): s
   return words(PRIMERA_ENTREGA_WORDS, language).consumo(n);
 }
 
-const ceo = (q = "") => `/ceo${q}`;
+const ceo = (q = "") => `${SCREEN_PATHS.compania}${q}`;
 
 /** The six steps, in order; the first one not done is «ahora». Links go where each thing is done on the screen. */
 export function pasosDe(r: GuiaRead, language: Language = getLanguage()): Paso[] {
@@ -428,7 +431,7 @@ export function aReanudar(r: Pick<GuiaRead, "proyecto" | "company_paused" | "pro
   return { project: r.proyecto && r.project_paused ? r.proyecto.slug : null, company: r.company_paused };
 }
 
-// The wizard on Inicio holds the first four steps of the card in three: its third, «Iniciar», starts the project and
+// The wizard holds the first four steps of the card in three: its third, «Iniciar», starts the project and
 // sends the first task (the card's reanudar and pedido). Plan and delivery wait for the team, so they stay on the card.
 export type PasoAsistente = "maquina" | "proyecto" | "iniciar";
 export const PASOS_ASISTENTE: readonly PasoAsistente[] = ["maquina", "proyecto", "iniciar"];

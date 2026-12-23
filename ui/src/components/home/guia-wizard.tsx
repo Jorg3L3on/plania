@@ -28,7 +28,6 @@ import { META_MAX, NOMBRE_MAX, agregarError, agregarWords, codigoOpciones } from
 import { PASOS_ASISTENTE, aReanudar, alcanzable, asistenteHecho, pasoInicial, pasosDe, pedidoSugerido, primeraEntregaWords, puedeEnviar, puedeSeguir, requisitosFase, type GuiaRead, type PasoAsistente, type RequisitosFase } from "@/lib/primera-entrega";
 import { hueOf, seatName } from "@/lib/corriente";
 import { cn } from "@/lib/utils";
-import styles from "./guia-wizard.module.css";
 
 // PLA-181: the first-delivery wizard, the guide's first four steps in three (requisitos, proyecto, iniciar: start the project and
 // send its first task), after the form-wizard-dialog pattern. A compact, centered stepper whose steps open once the
@@ -37,7 +36,7 @@ import styles from "./guia-wizard.module.css";
 
 // Motion. The wizard is seen a handful of times, so it may take a little care, but never hold the owner up: entrances
 // ease out under 250ms, exits are quicker, and only opacity, transform and a 2px blur move. Reduced motion keeps the
-// fades and drops every movement. Entrances of rows and fields are CSS (guia-wizard.module.css).
+// fades and drops every movement. Entrances of rows and fields are CSS (ui/src/guia-wizard.css, gw-).
 const entra = { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] } as const;
 const sale = { duration: motionTokens.duration.exit, ease: [...motionTokens.ease.standard] } as const;
 const blur = `blur(${motionTokens.blur.subtle}px)`;
@@ -126,7 +125,7 @@ function Stepper({ actual, pasos, onIr, bloqueado }: { actual: number; pasos: Re
   );
 }
 
-/** A sub-step's marker inside a step, the same as Inicio's welcome list: a tick when done, the number otherwise. */
+/** A sub-step's marker inside a step, the same as the welcome's list: a tick when done, the number otherwise. */
 function Marca({ n, estado }: { n: number; estado: "hecho" | "ahora" | "luego" }) {
   return (
     <span
@@ -163,18 +162,18 @@ function PasoRequisitos({ fase, lectura, onReintentar }: { fase: RequisitosFase;
   const falta = leida?.items.filter((i) => i.state === "missing") ?? [];
   return (
     <div className="grid gap-3" data-requisitos data-fase={fase}>
-      {fase === "error" ? <Aviso tono="bad" titulo={w.revisarFallo} accion={reintentar} className={styles.aparece} data-revisar-fallo /> : null}
+      {fase === "error" ? <Aviso tono="bad" titulo={w.revisarFallo} accion={reintentar} className="gw-aparece" data-revisar-fallo /> : null}
       <Tablero fase={fase} lectura={leida} />
       {/* While it runs, how long it takes: the Claude test is the slow part. */}
       {corriendo ? (
-        <p className={cn("flex items-center gap-2 px-1 text-sm text-muted-foreground", styles.aparece)} data-revisando>
+        <p className="flex items-center gap-2 px-1 text-sm text-muted-foreground gw-aparece" data-revisando>
           <Loader2Icon className="size-4 shrink-0 animate-spin" aria-hidden />
           {fase === "revisando" ? w.revisandoPrimera : w.revisandoOtraVez}
         </p>
       ) : null}
       {leida ? (
         // What the reading means and what comes next, then each missing item's fix: the reading lands row by row.
-        <div className={cn("grid gap-2.5", styles.lectura)}>
+        <div className="grid gap-2.5 gw-lectura">
           <p className={cn("flex items-start gap-2 text-sm", falta.length === 0 ? "text-foreground" : "text-muted-foreground")} data-siguiente={falta.length === 0 ? "proyecto" : "arreglar"}>
             {falta.length === 0 ? <CheckIcon className="mt-0.5 size-4 shrink-0 text-ink-done" aria-hidden /> : null}
             {falta.length === 0 ? w.maquinaLista : w.maquinaFalta}
@@ -412,7 +411,7 @@ function PasoProyecto({ r, a, onEjemplo, ejemploBusy }: { r: GuiaRead; a: Return
             </div>
             {/* Keyed by the option, so the hint fades in again when the choice changes. */}
             {opcion ? (
-              <p key={opcion.key} className={cn("text-xs text-pretty text-muted-foreground", styles.aparece)}>
+              <p key={opcion.key} className="text-xs text-pretty text-muted-foreground gw-aparece">
                 {opcion.hint}
               </p>
             ) : null}
@@ -429,7 +428,7 @@ function PasoProyecto({ r, a, onEjemplo, ejemploBusy }: { r: GuiaRead; a: Return
               !a.codigo ? (
                 <p className="-mt-1 text-sm text-muted-foreground">{w.asistente.ubicacionAntes}</p>
               ) : a.codigo === "carpeta" ? (
-                <div key="carpeta" className={cn("grid gap-2", styles.aparece)}>
+                <div key="carpeta" className="grid gap-2 gw-aparece">
                   <Label htmlFor="guia-carpeta" className="sr-only">
                     {h.folder}
                   </Label>
@@ -442,7 +441,7 @@ function PasoProyecto({ r, a, onEjemplo, ejemploBusy }: { r: GuiaRead; a: Return
                   {a.sinVentana ? <p className="text-xs text-muted-foreground">{ag.sinVentana}</p> : null}
                 </div>
               ) : a.codigo === "github" ? (
-                <div key="github" className={cn("grid gap-2", styles.aparece)}>
+                <div key="github" className="grid gap-2 gw-aparece">
                   <Label htmlFor="guia-repo" className="sr-only">
                     {h.githubRepo}
                   </Label>
@@ -450,7 +449,7 @@ function PasoProyecto({ r, a, onEjemplo, ejemploBusy }: { r: GuiaRead; a: Return
                   {a.repo.trim() && !a.code ? <p className="text-xs text-muted-foreground">{ag.repoMal}</p> : null}
                 </div>
               ) : (
-                <div key="ssh" className={cn("grid gap-2", styles.aparece)}>
+                <div key="ssh" className="grid gap-2 gw-aparece">
                   <Label htmlFor="guia-ssh" className="sr-only">
                     {ag.sshLabel}
                   </Label>
@@ -466,7 +465,7 @@ function PasoProyecto({ r, a, onEjemplo, ejemploBusy }: { r: GuiaRead; a: Return
           estados.nombre,
           w.asistente.partes.nombre,
           a.codigo ? (
-            <div className={cn("grid gap-3 sm:grid-cols-[1fr_2fr]", styles.aparece)}>
+            <div className="grid gap-3 sm:grid-cols-[1fr_2fr] gw-aparece">
               <div className="grid gap-2">
                 <Label htmlFor="guia-nombre">{h.name}</Label>
                 <Input id="guia-nombre" value={a.name} maxLength={NOMBRE_MAX} onChange={(e) => a.typeName(e.target.value)} placeholder={h.namePlaceholder} data-campo="nombre" />
@@ -484,19 +483,19 @@ function PasoProyecto({ r, a, onEjemplo, ejemploBusy }: { r: GuiaRead; a: Return
       </ol>
 
       {a.usaGithub && a.github.isPending ? (
-        <p className={cn("flex items-center gap-2 text-xs text-muted-foreground", styles.aparece)} role="status">
+        <p className="flex items-center gap-2 text-xs text-muted-foreground gw-aparece" role="status">
           <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
           {githubAvisoWords().revisando}
         </p>
       ) : null}
       {a.aviso ? (
-        <Aviso tono="owner" titulo={`${githubAvisoWords().titulo} ${a.aviso.por}.`} accion={a.aviso.comando ? <CopyCommand command={a.aviso.comando} /> : undefined} className={styles.aparece} data-github-aviso>
+        <Aviso tono="owner" titulo={`${githubAvisoWords().titulo} ${a.aviso.por}.`} accion={a.aviso.comando ? <CopyCommand command={a.aviso.comando} /> : undefined} className="gw-aparece" data-github-aviso>
           <p>{a.aviso.arregla}</p>
         </Aviso>
       ) : null}
       {a.make.isError ? (
         // A missing working branch is an offer (the foot's button makes it), not a failure.
-        <Aviso tono={a.sinRama ? "info" : "bad"} titulo={a.err ? agregarError(a.err.code, a.err.detail) : agregarError(null)} className={styles.aparece} data-refusal={a.err?.code ?? "red"} />
+        <Aviso tono={a.sinRama ? "info" : "bad"} titulo={a.err ? agregarError(a.err.code, a.err.detail) : agregarError(null)} className="gw-aparece" data-refusal={a.err?.code ?? "red"} />
       ) : null}
 
       <p className="text-xs text-muted-foreground">
@@ -778,7 +777,7 @@ function PasoIniciar(props: { r: GuiaRead; pedido: string; setPedido: (v: string
           <div className="grid min-w-0 gap-2">
             <p className={cn("flex min-h-8 items-center font-display font-bold tracking-tight transition-colors duration-300", !activo && "text-muted-foreground")}>{w.tareaTitulo}</p>
             {activo ? (
-              <div className={cn("grid gap-2", styles.aparece)}>
+              <div className="grid gap-2 gw-aparece">
                 {/* PLA-I88-3: no goal yet: its one sentence comes first, saved with the task (the Panel's «Fijar meta» route). */}
                 {r.sin_meta && (
                   <div className="grid gap-1.5" data-pide-meta>
@@ -877,7 +876,7 @@ export function GuiaWizard({ r, open, onOpenChange }: { r: GuiaRead; open: boole
     },
     onError: (e) => toast.error(e instanceof Error && e.message === META_FALLO ? w.asistente.metaFallo : w.asistente.pedidoFallo),
     // The task is out: the step turns to «Tu tarea va en camino» (the guide's refresh says r.pedido), the owner reads
-    // what comes next and closes when ready. The guide leaves Inicio on its own.
+    // what comes next and closes when ready. The guide leaves the page on its own.
     onSuccess: () => refrescar(),
   });
 
@@ -965,7 +964,7 @@ export function GuiaWizard({ r, open, onOpenChange }: { r: GuiaRead; open: boole
               several fixes) scrolls here; a shorter one fills the height, so my-auto can centre what it holds. */}
           {/* One step at a time: the old one leaves (140ms), the scroller goes back to the top, the new one comes in. */}
           <AnimatePresence mode="wait" initial={false} custom={dir} onExitComplete={() => cuerpo.current?.scrollTo({ top: 0 })}>
-            <motion.div key={id} className={cn("min-h-full", styles.paso)} custom={dir} variants={pasoMotion(reducido)} initial="entra" animate="queda" exit="sale">
+            <motion.div key={id} className="min-h-full gw-paso" custom={dir} variants={pasoMotion(reducido)} initial="entra" animate="queda" exit="sale">
               <div className="flex min-h-full flex-col gap-4" data-paso-alto>
                 {id !== "iniciar" ? (
                   <div className="grid gap-1">

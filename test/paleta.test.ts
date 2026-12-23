@@ -34,11 +34,11 @@ test("the project it starts on: the screen's, else the last asked, else the firs
   assert.equal(proyectoDeRuta("/p/zeep", ""), "zeep");
   assert.equal(proyectoDeRuta("/p/zeep/tareas", "?task=Z-1"), "zeep");
   assert.equal(proyectoDeRuta("/p/caf%C3%A9", ""), "café");
-  assert.equal(proyectoDeRuta("/ceo", "?piso=micasa&nivel=maquinas"), "micasa", "La corriente's floor");
-  assert.equal(proyectoDeRuta("/ceo", "?proyecto=filmia&tab=todo"), "filmia", "a project's own screens");
-  assert.equal(proyectoDeRuta("/ceo", "?v=pedir&p=filmia"), "filmia", "the Pedir page's project");
-  assert.equal(proyectoDeRuta("/ceo", ""), null);
-  assert.equal(proyectoDeRuta("/", "?piso=x"), null);
+  assert.equal(proyectoDeRuta("/", "?piso=micasa&nivel=maquinas"), "micasa", "La corriente's floor");
+  assert.equal(proyectoDeRuta("/", "?proyecto=filmia&tab=todo"), "filmia", "a project's own screens");
+  assert.equal(proyectoDeRuta("/", "?v=pedir&p=filmia"), "filmia", "the Pedir page's project");
+  assert.equal(proyectoDeRuta("/", ""), null);
+  assert.equal(proyectoDeRuta("/te-toca", "?piso=x"), null);
   assert.equal(proyectoDeRuta("/inbox", ""), null);
 
   const slugs = ["a", "b", "c"];
@@ -53,7 +53,7 @@ const proyectos = [
   { slug: "micasa", title: "Mi Casa" },
 ];
 const pantallas = [
-  { to: "/", label: "Inicio" },
+  { to: "/", label: "Proyectos" },
   { to: "/machine", label: "Máquina" },
   { to: "/inbox", label: "Bandeja" },
 ];
@@ -138,11 +138,11 @@ const leer = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.u
 
 test("the floating button: an icon named Pedir whose name opens beside it, no key drawn; «Lo pedido» beside it for the screen's project", () => {
   const h = React.createElement;
-  const out = renderToStaticMarkup(h(MemoryRouter, { initialEntries: ["/ceo?proyecto=micasa"] }, h(TooltipProvider, null, h(comp.PedirFlotante, { onAbrir: () => {}, proyectos }))));
+  const out = renderToStaticMarkup(h(MemoryRouter, { initialEntries: ["/?proyecto=micasa"] }, h(TooltipProvider, null, h(comp.PedirFlotante, { onAbrir: () => {}, proyectos }))));
   // PLA-I124-1: the names are in the markup, closed until the button is pointed at or focused, and never read twice.
   assert.match(out, /<button type="button" class="bi-flota-b bi-abre" aria-label="Pedir"[^>]*><svg[^]*<\/svg><span class="bi-abre-t" aria-hidden="true">Pedir<\/span><\/button>/);
   assert.equal(out.replace(/<[^>]+>/g, "").trim(), "Lo pedidoPedir", "the two names and no shortcut");
-  assert.match(out, /href="\/ceo\?v=pedir&amp;p=micasa"[^>]*aria-label="Lo pedido"|aria-label="Lo pedido"[^>]*href="\/ceo\?v=pedir&amp;p=micasa"/);
+  assert.match(out, /href="\/\?v=pedir&amp;p=micasa"[^>]*aria-label="Lo pedido"|aria-label="Lo pedido"[^>]*href="\/\?v=pedir&amp;p=micasa"/);
   const css = leer("barra-inicio.css");
   assert.match(css, /\.bi-flota-b \{[^}]*min-width: 56px; height: 56px;/);
   assert.match(css, /\.bi-flota-past \{[^}]*min-width: 44px; height: 44px;/);

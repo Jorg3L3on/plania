@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 
-// A count on Inicio that moves only when it changes. Inicio opens many times a day, so nothing plays on load: the new
+// A count that moves only when it changes (the bar's badges, La máquina). The home page opens many times a day, so nothing plays on load: the new
 // value rolls in from below in 200ms and the old one leaves upward, quicker. The grid cell keeps both in one place
 // while they swap. Reduced motion: a plain crossfade.
 export function Cifra({ value, className }: { value: number | string; className?: string }) {

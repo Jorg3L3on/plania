@@ -1,4 +1,4 @@
-// PLA-I120-1: what Todos (/ceo) draws, from the reads the page already has. Pure: test/i120-todos.test.ts calls it with
+// PLA-I120-1: what Todos (/) draws, from the reads the page already has. Pure: test/i120-todos.test.ts calls it with
 // fixtures. One row per project; in it one item per thing (cosasOf, the rule the project's own list uses), each on the
 // column where it stands now, with the path it took to get there:
 //   you    it waits on the owner; it carries its one action

@@ -5,7 +5,7 @@ import { projects, tasks } from "../db/schema.js";
 import { STAGE_DOCS, skippedOf, STAGES, type Stage } from "../mcp/ideas.js";
 import { DONE_LIKE, ST } from "../state/status.js";
 
-// PLA-74: what the stream (/ceo) draws, without the per-project digest: open ideas and open tickets with their title
+// PLA-74: what the stream (/) draws, without the per-project digest: open ideas and open tickets with their title
 // and stage, and how many tickets are in review and done. The full read (GET /api/projects in routes.ts) weighed 1.3 MB and took up to 7 s.
 // "Cancelled" is no status Plania writes today; old rows may still carry it.
 const STREAM_CLOSED = [...DONE_LIKE, ST.wontDo, "Cancelled"];

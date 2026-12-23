@@ -3000,7 +3000,7 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
   .cor-pedirpage.panel .cor-pedir-area { font-size: 16px; }
 }
 
-/* ---- ADR 0025: Metas (/ceo?v=metas), components/corriente/metas.tsx */
+/* ---- ADR 0025: Metas (/?v=metas), components/corriente/metas.tsx */
 .cor-metas { flex: 1; min-height: 0; overflow: auto; padding: 22px 32px 40px; display: flex; flex-direction: column; gap: 22px; }
 /* The page scrolls at full width; its parts keep a column. Named, not "> *": the form's veil is a child here too. */
 .cor-metas > :is(.cor-metas-head, .cor-metas-vacio, .cor-metas-lista, .cor-metas-sueltas) { flex: none; width: 100%; max-width: 980px; }

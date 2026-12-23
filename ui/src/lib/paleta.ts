@@ -3,6 +3,7 @@
 // and its rows, tested without a browser (test/paleta.test.ts). ADR 0008: it is the one Pedir of the app (PLA-I123-1).
 // Pure and relative imports only, so the node tests load it.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
+import { SCREEN_PATHS } from "./pantalla.js";
 
 export const PALETA_WORDS = defineWords({
   es: {
@@ -26,7 +27,6 @@ export const PALETA_WORDS = defineWords({
     enviando: "Enviando…",
     fallo: "No se pudo enviar. Tu texto sigue aquí; inténtalo de nuevo. Si la máquina está dormida, espera a que despierte.",
     teclas: { enter: "Enter envía o abre", flechas: "↑↓ elige", modo: "Shift+Tab cambia el modo", arroba: "@ cambia de proyecto", esc: "Esc cierra" },
-    inicio: "Inicio",
   },
   en: {
     abrir: "Ask",
@@ -48,7 +48,6 @@ export const PALETA_WORDS = defineWords({
     enviando: "Sending…",
     fallo: "Could not send. Your text is still here; try again. If the machine is asleep, wait until it wakes up.",
     teclas: { enter: "Enter sends or opens", flechas: "↑↓ choose", modo: "Shift+Tab changes the mode", arroba: "@ changes the project", esc: "Esc closes" },
-    inicio: "Home",
   },
 });
 
@@ -78,11 +77,11 @@ export function atajo(e: Tecla, mac: boolean, estado: { abierta: boolean; otroDi
 
 // ---- Which project it starts on
 
-/** The project the screen is on: /p/<slug>, or La corriente's (/ceo?proyecto=<slug>; the Pedir page's ?p=, the old ?piso=). */
+/** The project the screen is on: /p/<slug>, or Proyectos' (/?proyecto=<slug>; the Pedir page's ?p=, the old ?piso=). */
 export function proyectoDeRuta(pathname: string, search: string): string | null {
   const p = pathname.match(/^\/p\/([^/?#]+)/);
   if (p) return decodeURIComponent(p[1]!);
-  if (pathname === "/ceo") {
+  if (pathname === SCREEN_PATHS.compania) {
     const q = new URLSearchParams(search);
     return q.get("proyecto") ?? q.get("p") ?? q.get("piso");
   }

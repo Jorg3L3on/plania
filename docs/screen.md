@@ -7,11 +7,13 @@ PLA-I86-11, from PLA-I86-6's plan and mockup pass 1. Decision record: [ADR 0019]
 PLA-373 made the new screen the only one and removed the switch from the header's «…» menu, along with the old nav
 (Compañía · Bandeja · Progreso · Máquina) and the old phone tab bar. The screen no longer reads the setting:
 
-- the header nav is Proyectos (`/ceo`), Te toca and Brief (PLA-I123-1): icons in one capsule, counts beside them, names
+- the header nav is Proyectos (`/`, the home page), Te toca and Brief (PLA-I123-1): icons in one capsule, counts beside them, names
   under them on hover or keyboard focus (`ScreenHeaderNav`); on the phone a tab bar with the names always shown
   (`ScreenTabBar`). Pedir is not in the bar: the round button at the bottom right (`PedirFlotante`), ⌘K and `/` open it;
 - Bandeja, Progreso and Máquina live in «…» (`data-menu`);
-- `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/ceo?v=pedir`).
+- `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/?v=pedir`).
+- `/ceo`, the page's address before it became the home, and `/corriente` redirect to `/` with their search and hash, so
+  saved links and the notices already sent still open the same thing. The old home page (Inicio) is gone.
 
 The server still keeps `owner_profile.screen` (migration 0091) and `GET|PUT /api/screen/setting`: auto-accept reads
 it (`src/api/auto-accept.ts`, a delivery at «al final» gets the product bot's verdict when it is `'nueva'`). The screen
@@ -21,8 +23,8 @@ Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned 
 
 ## Todos (PLA-I120)
 
-`/ceo` with no project is Todos: every project on one page. The header holds only its three places, Todos,
-Metas (`/ceo?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
+`/` with no project is Todos, the home page: every project on one page. The header holds only its three places, Todos,
+Metas (`/?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
 
 - **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
   on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
@@ -31,13 +33,20 @@ Metas (`/ceo?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I12
 - **The path**: a check per stage it went through, a ring per one it skipped: left out by its route, or passed with no
   stage doc (`stagesSkipped`, `src/api/stream-read.ts`). Work that came from no idea starts at Lista.
 - **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline
-  reads it. The app bar's Te toca (`/te-toca`, below; the old `/ceo?v=tetoca` lands there) has its own.
+  reads it. The app bar's Te toca (`/te-toca`, below; the old `/?v=tetoca` lands there) has its own.
 - **Hecho hoy**: the server sends what landed in the last 26 h and the screen keeps the owner's own day.
 - **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
   makes. Deliveries still open where they are reviewed.
 - **Stopped**: the headline and one «Reanudar la compañía»; nothing can be started, questions can be answered.
+- **La máquina** (`components/home/la-maquina.tsx`): a strip on the right of the headline, above «Agregar proyecto», with
+  the live ports (two by name, then how many more), the databases with the worktrees' size, Orden, and the count of
+  warnings. It only informs: no link and no button. It sits under «Reanudar la compañía» while the company is stopped, and
+  after the projects on a phone. The machine's own page is Plomería.
+- **The first delivery** (`components/home/guia-primera-entrega.tsx`, `ui/src/lib/inicio-secciones.ts`): with no project
+  the guide is the page, under its own welcome; with one it is a line above the headline until the first task goes out.
 
-Styles: `ui/src/todos.css` (`tds-*`; `td-*` is the project's own list). Tests: `test/i120-todos.test.ts`.
+Styles: `ui/src/todos.css` (`tds-*`; `td-*` is the project's own list). Tests: `test/i120-todos.test.ts`,
+`test/inicio-secciones.test.ts` (the guide and La máquina).
 
 ## Te toca
 
@@ -53,7 +62,7 @@ time it is read. It keeps no copy:
 Under the piles, quiet (`te-toca-abajo.tsx`, PLA-I123): the ideas from Plania Light that belong to no project (from
 `GET /api/company`; this read leaves them out) and «Respuestas a tus preguntas», the three newest answers across live
 projects, with secrets covered (`ui/src/lib/redact.ts`). Those ideas count: `waiting` in this read (the cards plus them) is the
-number of the headline, the top bar, the phone's tab and Inicio. `?decision=<id>` opens that card and moves the focus to it.
+number of the headline, the top bar, and the phone's tab. `?decision=<id>` opens that card and moves the focus to it.
 
 Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"`).
 

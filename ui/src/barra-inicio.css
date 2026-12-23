@@ -1,10 +1,10 @@
-/* The outer bar, its «Más» menu, the live pill, the palette and Inicio in the night look (canvas boards Barra, BarraMas,
-   BarraSinConexion, MovilBarra, Paleta, PaletaNada, Inicio, InicioPrimera, InicioDuerme, MovilInicio).
+/* The outer bar, its «Más» menu, the live pill, the palette and the first-delivery guide in the night look (canvas boards
+   Barra, BarraMas, BarraSinConexion, MovilBarra, Paleta, PaletaNada, InicioPrimera).
    Navy ground with three glows, glass cards with radius 18, floating sheets with radius 28, one white button per view,
    amber for what waits on the owner, violet for work in progress, Geist and Geist Mono. Every rule is scoped to the
-   shell (.bi-shell), to the floating pieces' own classes (.bi-menu, .bi-pal, .bi-toast) or to Inicio's root (.in-page). */
+   shell (.bi-shell), to the floating pieces' own classes (.bi-menu, .bi-pal, .bi-toast) or to the guide's (in-). */
 
-.bi-shell, .bi-menu, .bi-pal, .in-page {
+.bi-shell, .bi-menu, .bi-pal {
   --bi-bg: #0b1222; --bi-ink: #f4f7fc; --bi-text: #dfe6f2; --bi-soft: #c6cfdf; --bi-mute: #a9b4c8; --bi-dim: #8b97ad;
   --bi-blue: #8fd0ff; --bi-amber: #ffc46b; --bi-amber-ink: #ffdca6; --bi-violet: #a78bfa; --bi-green: #7fe0a8; --bi-red: #ff9a9a;
   --bi-line: rgba(255, 255, 255, 0.1); --bi-line2: rgba(255, 255, 255, 0.06); --bi-line3: rgba(255, 255, 255, 0.16);
@@ -242,19 +242,11 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
   .bi-pal .pl-linea { flex-basis: 100%; padding: 0 4px; }
 }
 
-/* ======== Inicio (boards Inicio, InicioPrimera, InicioDuerme, MovilInicio) ======== */
-/* 1200px wide, 40px under the bar on a computer (the shell's main gives 20 of them), 18px between blocks */
-.in-page { display: flex; flex-direction: column; gap: 18px; max-width: 1200px; margin: 0 auto; padding-top: 20px; color: var(--bi-text); font-family: var(--bi-font); font-size: 14px; line-height: 1.45; }
-.in-page :focus-visible { outline: 2px solid var(--bi-blue); outline-offset: 2px; }
-.in-page h1, .in-page h2, .in-page h3, .in-page p, .in-page ul, .in-page ol, .in-page dl, .in-page dd { margin: 0; }
-.in-page ul, .in-page ol { padding: 0; list-style: none; }
-.in-kicker { font-family: var(--bi-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bi-dim); white-space: nowrap; }
-.in-cabeza { display: flex; flex-direction: column; gap: 6px; }
-.in-cabeza > h1 { font-size: 34px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; color: var(--bi-ink); }
-.in-resumen { font-size: 15px; line-height: 1.45; color: var(--bi-mute); }
+/* ======== The first-delivery guide, on Proyectos (components/home/guia-primera-entrega.tsx; board InicioPrimera) ======== */
+/* With no project it is the page: its welcome, then the card, 1200px wide in the middle */
+.in-bienvenida { display: flex; flex-direction: column; gap: 18px; box-sizing: border-box; width: 100%; min-width: 0; max-width: 1200px; margin: 0 auto; }
+.in-bienvenida > h1 { font-size: 34px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; color: var(--bi-ink); text-wrap: balance; }
 .in-card { box-sizing: border-box; border-radius: 18px; border: 1px solid var(--bi-line); background: var(--bi-card); }
-.in-card-cabeza { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.in-h3 { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--bi-ink); }
 .in-enlace { display: inline-flex; align-items: center; align-self: flex-start; min-height: 24px; font-size: 13px; font-weight: 500; color: var(--bi-blue); text-decoration: none; white-space: nowrap; }
 .in-enlace:hover { color: #bfe4ff; }
 
@@ -276,163 +268,6 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
 .in-aviso.ambar > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bi-amber); box-shadow: 0 0 0 3px color-mix(in srgb, #ffc46b 18%, transparent); }
 .in-aviso-sub { display: block; font-size: 12.5px; color: var(--bi-soft); }
 .in-aviso .in-enlace { margin-right: 6px; align-self: center; }
-
-/* Loading: the rows of the list and the card's two */
-.in-skel { display: block; border-radius: 10px; background: rgba(255, 255, 255, 0.07); }
-.in-skel.fila { height: 48px; }
-.in-skel.via { height: 60px; border-radius: 18px; }
-
-/* ---- the page's three columns: the projects, the card, the machine and the goals (board Inicio). The card sits in the
-   middle of the first screenful, however long the list is. */
-.in-page.tres { max-width: none; }
-.in-tres { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(240px, 300px); grid-template-areas: "lista centro lado"; gap: 32px 40px; align-items: start; }
-.in-tres > .in-lista { grid-area: lista; }
-.in-medio { grid-area: centro; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: calc(100svh - 170px); }
-.in-lado { grid-area: lado; display: flex; flex-direction: column; gap: 30px; min-width: 0; padding-top: 4px; }
-/* A narrow column: each label over its value, and 44px targets */
-.in-lado .in-fila { flex-direction: column; align-items: stretch; gap: 2px; }
-.in-lado .in-fila > dt { width: auto; }
-.in-lado .in-enlace { min-height: 44px; margin: -6px 0; }
-.in-lado .in-metas-pie .in-enlace { align-self: center; margin: 0; }
-
-/* ---- Metas and La máquina (PLA-I124-1): no box, a kicker and what matters; the rest opens in place */
-.in-maquina, .in-metas { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.in-maquina { gap: 2px; }
-.in-lado .in-kicker { font-size: 11px; letter-spacing: 0.12em; color: #9aa6bb; }
-/* What opens while its block is pointed at or holds the focus; where there is no hover it is simply there. */
-.in-mas { max-height: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: max-height 0.32s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.22s, visibility 0s 0.32s; }
-.in-abre:focus-within .in-mas { max-height: var(--in-mas, 520px); opacity: 1; visibility: visible; transition-delay: 0s; }
-@media (hover: hover) { .in-abre:hover .in-mas { max-height: var(--in-mas, 520px); opacity: 1; visibility: visible; transition-delay: 0s; } }
-@media (hover: none) { .in-mas { max-height: none; opacity: 1; visibility: visible; } }
-@media (prefers-reduced-motion: reduce) { .in-mas { transition: none; } }
-.in-visto { padding-top: 8px; font-family: var(--bi-mono); font-size: 11.5px; color: var(--bi-mute); white-space: nowrap; }
-.in-puertos { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; font-variant-numeric: tabular-nums; }
-.in-puertos > li { display: contents; }
-.in-puertos > li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.in-puertos > li > span:first-child { font-family: var(--bi-mono); font-size: 12.5px; line-height: 1.6; color: var(--bi-soft); }
-.in-puertos > li > span:last-child { color: var(--bi-mute); }
-/* A quiet round control whose name opens beside its icon: «+» under the projects, Metas' «Nueva», and «?» */
-.in-qi { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: var(--bi-mute); font: 500 13px/1 var(--bi-font); white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color 0.2s, color 0.2s; }
-.in-qi > svg { flex: none; }
-.in-qi:focus-visible, .in-qi[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07); color: #ffffff; }
-@media (hover: hover) { .in-qi:hover { background: rgba(255, 255, 255, 0.07); color: #ffffff; } }
-@media (prefers-reduced-motion: reduce) { .in-qi { transition: none; } }
-.in-filas { display: flex; flex-direction: column; }
-.in-fila { display: flex; align-items: baseline; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 8px 0; border-bottom: 1px solid var(--bi-line2); }
-.in-fila > dt { flex: none; width: 116px; font-family: var(--bi-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bi-dim); white-space: nowrap; }
-.in-fila > dd { flex: 1; min-width: 0; font-size: 13.5px; color: var(--bi-text); }
-
-/* ---- Metas, over La máquina */
-.in-meta { display: flex; flex-direction: column; gap: 10px; }
-.in-meta-titulo { font-size: 19px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; color: var(--bi-ink); text-wrap: balance; }
-.in-meta-por { font-size: 13.5px; line-height: 1.45; color: var(--bi-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.in-meta-cifra { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.in-meta-pct { font-size: 40px; line-height: 1; font-weight: 300; letter-spacing: -0.03em; color: var(--bi-ink); }
-.in-meta-det { font-size: 12.5px; color: var(--bi-dim); }
-.in-segs { display: flex; gap: 3px; }
-.in-seg { flex: 1; min-width: 4px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); transition: background-color 300ms ease; }
-.in-seg.hecha { background: var(--bi-green); }
-.in-seg.curso { background: var(--bi-violet); }
-.in-seg.luego { background: transparent; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.22); }
-.in-seg.mini { flex: none; width: 12px; height: 8px; border-radius: 2px; }
-.in-segs-ley { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--bi-soft); }
-.in-segs-ley > span { display: inline-flex; align-items: center; gap: 6px; }
-.in-metas-resto { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--bi-line2); font-size: 13.5px; }
-.in-metas-resto > li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.in-metas-pct { flex: none; color: var(--bi-mute); font-variant-numeric: tabular-nums; }
-.in-metas-mas { font-size: 12px; color: var(--bi-dim); }
-.in-metas-nada { font-size: 13.5px; color: var(--bi-mute); }
-.in-metas-pie { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-right: -13px; }
-.in-segs-ley.in-mas { --in-mas: 60px; }
-
-.in-barra { display: block; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
-.in-barra > span { display: block; height: 100%; background: var(--bi-green); transform-origin: left; transition: transform 500ms cubic-bezier(0.23, 1, 0.32, 1); }
-@media (prefers-reduced-motion: reduce) { .in-barra > span { transition: none; } }
-/* ADR 0025: a goal's level, amber for Urgente and violet for Importante, as in Metas */
-.in-chip { display: inline-flex; flex: none; align-items: center; height: 24px; box-sizing: border-box; padding: 0 10px; border-radius: 999px; border: 1px solid var(--bi-line); font-size: 12px; font-weight: 500; white-space: nowrap; }
-.in-chip.toca { border-color: color-mix(in srgb, #ffc46b 40%, transparent); background: color-mix(in srgb, #ffc46b 10%, transparent); color: color-mix(in srgb, #ffc46b 60%, #ffffff); }
-.in-chip.mueve { border-color: color-mix(in srgb, #a78bfa 40%, transparent); background: color-mix(in srgb, #a78bfa 10%, transparent); color: color-mix(in srgb, #a78bfa 60%, #ffffff); }
-
-/* ---- the projects (board Inicio, left): an unboxed list, each with its seven stage bars */
-.in-lista { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
-.in-grupo { display: flex; flex-direction: column; gap: 10px; }
-.in-grupo-t { display: flex; justify-content: space-between; font-family: var(--bi-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: #9aa6bb; }
-.in-grupo-t > span { color: var(--bi-text); }
-.in-grupo > ul { display: flex; flex-direction: column; gap: 6px; }
-.in-proy { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0 -10px; padding: 0 10px; border-radius: 14px; transition: background-color 0.15s; }
-.in-proy:hover { background: rgba(255, 255, 255, 0.04); }
-.in-proy.toca { background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px rgba(255, 196, 107, 0.28); }
-.in-proy > a { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 11px; border-radius: 10px; color: inherit; text-decoration: none; }
-.in-proy-t { min-width: 0; }
-.in-proy-t > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; }
-.in-proy-t > b { font-size: 14px; font-weight: 600; color: var(--bi-ink); }
-.in-proy-e { display: grid; font-size: 12.5px; color: var(--bi-mute); }
-.in-proy-e > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 0.18s; }
-.in-proy-l { opacity: 0; color: var(--bi-soft); }
-/* A row being pointed at reads its most important stage where its state was, and its bars stand a little taller */
-@media (hover: hover) {
-  .in-proy.lee:hover .in-proy-e > span:first-child { opacity: 0; }
-  .in-proy.lee:hover .in-proy-l { opacity: 1; }
-  .in-proy:hover .in-barras > i { height: 17px; }
-}
-.in-proy.toca .in-proy-e > span:first-child { color: var(--bi-amber-ink); }
-.in-marca { flex: none; width: 26px; height: 26px; border-radius: 7px; }
-.in-proy.pausa:not(.toca) .in-marca { opacity: 0.65; }
-.in-page svg.in-marca .pm-frame { x: 0; y: 0; width: 100px; height: 100px; rx: 28.5px; fill: #fff; stroke: none; }
-.in-page svg.in-marca .pm-letter { display: none; }
-.in-page svg.in-marca .pm-letter-ink { display: inline; }
-.in-barras { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 17px; }
-.in-barras > i, .in-clave i { flex: none; width: 3px; height: 13px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); transition: background-color 300ms ease, height 0.2s; }
-.in-page i.hay { background: rgba(255, 255, 255, 0.5); }
-.in-page i.agente { background: #ffffff; box-shadow: 0 0 6px rgba(255, 255, 255, 0.45); }
-.in-page i.toca { background: var(--bi-amber); }
-/* Reanudar: a 30px disc in a 44px target, shown on hover or focus of its row, always where there is no hover */
-/* Reanudar: out of the row at rest, so a paused project's bars line up with the others; it comes in when the row is
-   pointed at or focused and opens its name when it is itself. Where there is no hover it is always there. */
-.in-reanudar { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; min-width: 0; max-width: 0; height: 30px; margin-left: -10px; padding: 0; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--bi-text); font: 500 12.5px/1 var(--bi-font); white-space: nowrap; cursor: pointer; opacity: 0; transition: max-width 0.32s cubic-bezier(0.23, 1, 0.32, 1), min-width 0.32s cubic-bezier(0.23, 1, 0.32, 1), margin-left 0.32s cubic-bezier(0.23, 1, 0.32, 1), padding 0.32s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.2s, background-color 0.15s; }
-.in-reanudar > svg { flex: none; }
-.in-reanudar .bi-abre-t, .in-reanudar:focus-visible .bi-abre-t { margin-left: 0; }
-.in-reanudar:focus-visible .bi-abre-t { margin-left: 6px; }
-.in-reanudar:disabled { cursor: default; }
-.in-proy:focus-within .in-reanudar { min-width: 30px; max-width: 140px; margin-left: 0; padding: 0 8px; opacity: 1; }
-.in-proy:focus-within .in-reanudar:disabled { opacity: 0.45; }
-@media (hover: hover) {
-  .in-proy:hover .in-reanudar { min-width: 30px; max-width: 140px; margin-left: 0; padding: 0 8px; opacity: 1; }
-  .in-proy:hover .in-reanudar:disabled { opacity: 0.45; }
-  .in-reanudar:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
-  .in-reanudar.bi-abre:hover .bi-abre-t { margin-left: 6px; }
-}
-/* A finger has no hover: Reanudar is always there, 44px to press */
-@media (hover: none) { .in-reanudar { min-width: 44px; max-width: 44px; height: 44px; margin: 0 -7px; padding: 0; opacity: 1; background: none; } }
-/* Under the list: «+» and «?»; the key of the bars opens on a line of its own while «?» is pointed at, focused or pressed */
-.in-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: -14px 0 0 -13px; }
-.in-clave { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 0; margin-top: 0; padding-left: 13px; overflow: hidden; opacity: 0; visibility: hidden; font-size: 11.5px; line-height: 1.3; color: #8f9bb0; transition: max-height 0.3s cubic-bezier(0.23, 1, 0.32, 1), margin-top 0.3s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.22s, visibility 0s 0.3s; }
-.in-clave[data-abierta], .in-ayuda:focus-visible ~ .in-clave { max-height: 60px; margin-top: 6px; opacity: 1; visibility: visible; transition-delay: 0s; }
-@media (hover: hover) { .in-ayuda:hover ~ .in-clave { max-height: 60px; margin-top: 6px; opacity: 1; visibility: visible; transition-delay: 0s; } }
-.in-clave > li { display: inline-flex; align-items: center; gap: 6px; }
-@media (prefers-reduced-motion: reduce) { .in-proy, .in-proy-e > span, .in-barras > i, .in-reanudar, .in-clave, .in-via { transition: none; } }
-
-/* ---- the centre card: the greeting, the state of things and the two ways on */
-.in-centro { display: flex; flex-direction: column; gap: 26px; box-sizing: border-box; width: 100%; max-width: 680px; padding: 40px; border-radius: 30px; border: 1px solid var(--bi-line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.04)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 80px rgba(3, 7, 16, 0.35); }
-.in-centro .in-kicker { font-size: 11.5px; letter-spacing: 0.14em; color: var(--bi-mute); }
-.in-centro .in-cabeza { gap: 10px; }
-.in-centro .in-cabeza > h1 { text-wrap: balance; }
-.in-centro .in-resumen { font-size: 15.5px; line-height: 1.5; color: var(--bi-soft); }
-.in-vias { display: flex; flex-direction: column; gap: 10px; }
-.in-via { display: flex; align-items: center; gap: 14px; box-sizing: border-box; min-height: 64px; padding: 10px 16px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); color: var(--bi-ink); text-decoration: none; transition: background-color 0.15s, border-color 0.15s; }
-.in-via:hover { border-color: rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.07); }
-.in-via-m { flex: none; width: 36px; height: 36px; border-radius: 10px; }
-.in-via-t > span { display: flex; align-items: center; gap: 8px; }
-.in-via-vivo { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14); animation: in-vivo 1.8s ease-in-out infinite; }
-@keyframes in-vivo { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .in-via-vivo { animation: none; } }
-.in-via[data-via="trabaja"] .in-via-t > span { color: var(--bi-mute); }
-.in-via-i { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 196, 107, 0.14); color: var(--bi-amber); }
-.in-via-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.in-via-t > b { font-size: 15px; font-weight: 600; }
-.in-via-t > span { font-size: 13.5px; color: var(--bi-soft); }
-.in-via > svg { flex: none; color: var(--bi-mute); }
-/* Nothing there: quiet, still a link (the text keeps its contrast) */
 
 /* ---- the first delivery (board InicioPrimera) */
 .in-guia { display: flex; flex-direction: column; gap: 4px; padding: 22px 24px; border-color: rgba(143, 208, 255, 0.35); }
@@ -456,28 +291,10 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
 .in-guia-pausa > a { color: inherit; text-decoration: none; }
 .in-guia-pausa > a:hover { color: var(--bi-ink); text-decoration: underline; text-underline-offset: 3px; }
 [data-guia] > .in-aviso + .in-aviso, [data-guia="bienvenida"] > .in-aviso { margin-top: 18px; }
-
-/* ---- a tablet: the machine and the goals go under the card */
-@media (max-width: 1179px) {
-  .in-tres { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); grid-template-areas: "lista centro" "lista lado"; grid-template-rows: auto 1fr; }
-  .in-medio { min-height: 0; }
-}
-/* ---- one column (board InicioMovil): the card, the projects, then the machine and the goals */
-@media (max-width: 859px) {
-  .in-tres { grid-template-columns: minmax(0, 1fr); grid-template-areas: "centro" "lista" "lado"; grid-template-rows: none; gap: 24px; }
-  .in-centro { max-width: none; }
-}
-/* ---- the phone (boards MovilInicio, InicioMovil): 14px in, 12px between blocks, 44px targets */
+/* ---- the phone: 44px targets */
 @media (max-width: 639px) {
-  .in-page { gap: 12px; padding-top: 0; }
-  .in-cabeza { gap: 12px; }
-  .in-cabeza > h1 { font-size: 28px; line-height: 1.15; letter-spacing: 0; }
-  .in-resumen { font-size: 13px; }
-  .in-lado { gap: 12px; }
-  .in-centro { padding: 22px; }
-  .in-centro .in-cabeza { gap: 8px; }
-  .in-lista { padding: 0 10px; }
-  .in-fila > dt { width: 96px; }
+  .in-bienvenida { gap: 12px; }
+  .in-bienvenida > h1 { font-size: 28px; line-height: 1.15; letter-spacing: 0; }
   .in-b { min-height: 44px; height: 44px; }
   .in-b.sm { height: 44px; padding: 0 16px; }
   .in-enlace { min-height: 44px; }

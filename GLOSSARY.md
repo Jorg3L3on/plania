@@ -115,7 +115,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 
 | Word | Meaning |
 |---|---|
-| Inicio | The home screen: every project at a glance, what waits on the owner, what the Mac is running. |
+| Proyectos | The home screen: every project's work by stage, what waits on the owner, what the Mac is running. |
 | La corriente | The company screen: every project's work as a stream, by stage. |
 | Compañía | The company view, where the threads and the teams are. |
 | Piso (floor) | One project's level in the company view. |

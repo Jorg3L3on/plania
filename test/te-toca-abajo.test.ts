@@ -40,7 +40,7 @@ test("the three newest answers across the live projects, each linking to its que
     quieto: [consulta("f", "¿De un proyecto en pausa?", "2026-01-09T00:00:00Z")],
   });
   assert.deepEqual([...out.matchAll(/data-respuesta="(\w)"/g)].map((m) => m[1]), ["d", "a", "e"]);
-  assert.match(out, /href="\/ceo\?v=pedir&amp;p=casa&amp;pregunta=d"/);
+  assert.match(out, /href="\/\?v=pedir&amp;p=casa&amp;pregunta=d"/);
   assert.match(out, /Respuestas a tus preguntas/);
   assert.doesNotMatch(out, /Hunter2|clave=abc/);
   assert.match(out, /data-control="hacer-pregunta"[^>]*>Hacer una pregunta</);

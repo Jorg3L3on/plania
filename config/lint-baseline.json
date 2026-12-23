@@ -1586,12 +1586,6 @@
   "ui/src/lib/hojas-words.ts": {
     "typescript(no-useless-default-assignment)": 1
   },
-  "ui/src/lib/home-pieces-words.ts": {
-    "knip(exports)": 1
-  },
-  "ui/src/lib/home.ts": {
-    "knip(exports)": 3
-  },
   "ui/src/lib/i18n.ts": {
     "knip(exports)": 2
   },

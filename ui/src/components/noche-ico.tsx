@@ -1,5 +1,5 @@
 // The night look's line icons, drawn as the canvas draws them (24 × 24, a 2px round stroke in currentColor), for the
-// outer bar, the palette and Inicio. Decorative: every one is aria-hidden; the control around it carries the name.
+// outer bar, the palette and the first-delivery guide. Decorative: every one is aria-hidden; the control around it carries the name.
 import type { CSSProperties } from "react";
 
 const PATHS = {
@@ -104,12 +104,6 @@ const PATHS = {
       <path d="m21 16-5-5-8 8" />
     </>
   ),
-  plus: (
-    <>
-      <path d="M12 5v14" />
-      <path d="M5 12h14" />
-    </>
-  ),
   user: (
     <>
       <circle cx="12" cy="8" r="4" />
@@ -135,14 +129,6 @@ const PATHS = {
     <>
       <rect x="3" y="4" width="18" height="13" rx="2" />
       <path d="M8 21h8M12 17v4" />
-    </>
-  ),
-  // «Cómo leer las barras», under Inicio's projects.
-  help: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9.6 9.2a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.8" />
-      <path d="M12 16.8v.1" />
     </>
   ),
   play: <path d="M8 5v14l11-7z" />,

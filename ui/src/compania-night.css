@@ -1,5 +1,5 @@
 /* The canvas «Compañía redesign» (boards Main, Proyectos…, TeToca…, Pedir…, Asistente…, Brief…, Movil…): the company-level
-   views at /ceo (no project chosen) in the night look. Navy with three soft glows, Geist and Geist Mono, pill buttons and
+   views at / (Proyectos, no project chosen) in the night look. Navy with three soft glows, Geist and Geist Mono, pill buttons and
    chips, glass cards (18 px), floating sheets (28 px). Blue #8fd0ff is what is chosen, amber what waits on the owner,
    violet work in progress, green done, red only outlined. One white button per view.
    Everything is scoped under .cor.cn, the class pages/corriente.tsx gives the root when no project is open. The shared
@@ -113,7 +113,7 @@
    all, and the mark and chevron only draw in the night look. */
 
 /* ---- loading: each view's shape in faint glass (ProyectosLeyendo, TeTocaLeyendo, PedirLeyendo) */
-.cn-empty-co { padding-top: 178px; }
+.cn-empty-co { padding-top: 150px; }
 .cn-load { flex: 1; min-height: 0; display: flex; padding: 28px 40px 0; }
 .cn-load-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cn-load-card { display: block; box-sizing: border-box; border-radius: 18px; border: 1px solid var(--cn-line); background: var(--cn-card); }

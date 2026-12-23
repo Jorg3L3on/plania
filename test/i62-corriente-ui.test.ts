@@ -36,18 +36,21 @@ test("I62-1: the address round-trips views, projects, tabs and what a tab has op
   assert.equal(lib.verOf("pr:abc"), null);
   assert.equal(lib.verOf("nada:1"), null);
   assert.equal(lib.searchOf({ view: "corriente" }), "");
-  assert.equal(lib.hrefOf({ slug: "micasa" }), "/ceo?proyecto=micasa");
+  assert.equal(lib.hrefOf({ slug: "micasa" }), "/?proyecto=micasa");
+  // A link that only changes the page's search stays on it; every other page's address starts with "/" too.
+  for (const href of ["/", "/?proyecto=micasa", "/?v=metas"]) assert.equal(lib.staysHome(href), true, href);
+  for (const href of ["/te-toca", "/brief?dia=2026-11-16", "/machine"]) assert.equal(lib.staysHome(href), false, href);
 });
 
 test("I62-1: a part not drawn yet links to its place in the building with the right parameters", () => {
-  assert.equal(lib.legacyHref({}), "/ceo");
+  assert.equal(lib.legacyHref({}), "/");
   // PLA-379: the Asistente page is gone; its address opens Pedir.
   assert.equal(lib.atOf("?v=asistente").view, "pedir");
-  assert.equal(lib.legacyHref({ slug: "filmia", tab: "todo" }), "/ceo?piso=filmia");
-  assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "paso", key: "FIL-42" } }), "/ceo?piso=filmia&f=step%3AFIL-42");
-  assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "entrega", id: "d1" } }), "/ceo?piso=filmia&decision=d1");
-  assert.equal(lib.legacyHref({ slug: "filmia", tab: "maquinas" }), "/ceo?piso=filmia&nivel=maquinas");
-  assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "maq", what: "base" } }), "/ceo?piso=filmia&nivel=maquinas&f=maq%3Abase");
+  assert.equal(lib.legacyHref({ slug: "filmia", tab: "todo" }), "/?piso=filmia");
+  assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "paso", key: "FIL-42" } }), "/?piso=filmia&f=step%3AFIL-42");
+  assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "entrega", id: "d1" } }), "/?piso=filmia&decision=d1");
+  assert.equal(lib.legacyHref({ slug: "filmia", tab: "maquinas" }), "/?piso=filmia&nivel=maquinas");
+  assert.equal(lib.legacyHref({ slug: "filmia", ver: { kind: "maq", what: "base" } }), "/?piso=filmia&nivel=maquinas&f=maq%3Abase");
 });
 
 test("I62-1: words, counts and the clock", () => {
@@ -73,12 +76,12 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   assert.match(head, /aria-current="page"[^>]*>Todos</);
   // PLA-I123-3: only Todos, Metas (ADR 0025) and Plomería: Te toca and Brief are pages of their own, and the clock, the date and «En vivo»
   // are gone (the app bar has the live light).
-  assert.deepEqual([...head.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]), [["/ceo", "Todos"], ["/ceo?v=metas", "Metas"], ["/machine", "Plomería"]]);
+  assert.deepEqual([...head.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]), [["/", "Todos"], ["/?v=metas", "Metas"], ["/machine", "Plomería"]]);
   assert.ok(!/te esperan|Pedir|>Proyectos<|En vivo|Detenida|\d{1,2}:\d{2}|cor-count/.test(head), "nothing said twice, no clock");
   assert.ok(!/Plania/.test(head), "the interface never says Plania");
   assert.match(html(h(header.Head, { view: "plomeria" })), /aria-current="page"[^>]*>Plomería</);
   assert.match(html(h(header.Head, { view: "metas" })), /aria-current="page"[^>]*>Metas</);
-  assert.match(html(h(parts.NotYet, { what: "Te toca", to: "/ceo?edificio" })), /href="\/ceo\?edificio"/);
+  assert.match(html(h(parts.NotYet, { what: "Te toca", to: "/?edificio" })), /href="\/\?edificio"/);
 });
 
 test("I62-1: the tokens are scoped under .cor, buttons are 44px with radius 10, and reduced motion stops every animation", () => {
@@ -447,11 +450,14 @@ test("I62-9: each old building address opens its screen in La corriente", async 
   assert.equal(ceo.ownAddress("?p=filmia"), false);
 });
 
-test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone, and the .city- rules with Inicio's city (PLA-I123-2; PLA-I63-5 retired .bc-; the old project page took .sb-/.ahl- with it)", () => {
+test("I62-9: the home page is La corriente (/ceo and /corriente redirect to it); the building's code and .edi- rules are gone, and the .city- rules with Inicio's city (PLA-I123-2; PLA-I63-5 retired .bc-; the old project page took .sb-/.ahl- with it)", () => {
   const app = readFileSync(new URL("../ui/src/App.tsx", import.meta.url), "utf8");
   const ceo = readFileSync(new URL("../ui/src/pages/ceo.tsx", import.meta.url), "utf8");
   const index = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
-  assert.match(app, /path="\/ceo"/);
+  assert.match(app, /<Route index element=\{<CeoPage \/>\} \/>/);
+  // Its old addresses still land on it, with what they carry (a saved link, the brief's notice).
+  for (const old of ["ceo", "corriente"]) assert.ok(app.includes(`<Route path="/${old}" element={<OldHomeRedirect />} />`), old);
+  assert.match(ceo, /<Navigate to=\{`\$\{HOME\}\$\{search\}\$\{hash\}`\} replace \/>/);
   assert.match(ceo, /<CorrientePage \/>/);
   assert.doesNotMatch(ceo, /edificio\//);
   assert.doesNotMatch(index, /\.edi-/);

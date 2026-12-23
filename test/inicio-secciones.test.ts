@@ -1,12 +1,17 @@
-// Inicio's sections by the first-delivery guide's stage (ui/src/lib/inicio-secciones.ts): while the wizard runs the
-// page is the guide and whatever already holds something; once the guide is gone every section shows as before.
-// Pure, no database.
+// How the home page (Proyectos) opens by the first-delivery guide's stage (ui/src/lib/inicio-secciones.ts), and La
+// máquina's strip beside its headline (components/home/la-maquina.tsx), rendered to HTML. No database.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { maquinaEnUso, modoDe, seccionesDe } from "../ui/src/lib/inicio-secciones.js";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { maquinaEnUso, modoDe } from "../ui/src/lib/inicio-secciones.js";
 import type { GuiaRead } from "../ui/src/lib/primera-entrega.js";
 import type { Machine } from "../ui/src/lib/types.js";
+
+(globalThis as { React?: unknown }).React = React;
+type J = Record<string, any>;
+const ui = (await import(new URL("../ui/src/components/home/la-maquina.tsx", import.meta.url).href)) as J;
 
 const guia: GuiaRead = {
   visible: true,
@@ -35,20 +40,6 @@ test("mode: no project is the welcome, a project before its first task is the st
   assert.equal(modoDe(undefined, 0), "normal", "a failed /api/guia never hides an established owner's page");
 });
 
-test("sections: the welcome is the guide alone; La máquina and Metas come with the first project", () => {
-  const base = { proyectos: 1, metas: 0, maquinaEnUso: false };
-  assert.deepEqual(seccionesDe({ ...base, modo: "arranque" }), { metas: true, maquina: true, cifrasMaquina: false });
-  assert.deepEqual(seccionesDe({ ...base, modo: "normal" }), { metas: true, maquina: true, cifrasMaquina: false });
-  // Whatever already holds something shows.
-  const lleno = seccionesDe({ ...base, modo: "arranque", metas: 1, maquinaEnUso: true });
-  assert.deepEqual([lleno.metas, lleno.maquina, lleno.cifrasMaquina], [true, true, true]);
-  // The welcome: no project block, no empty goals; goals the owner already has still show.
-  assert.deepEqual(seccionesDe({ ...base, modo: "bienvenida", proyectos: 0 }), { metas: false, maquina: false, cifrasMaquina: false });
-  assert.equal(seccionesDe({ ...base, modo: "bienvenida", proyectos: 0, metas: 2 }).metas, true);
-  // No project and no guide: goals as Inicio always had them.
-  assert.deepEqual(seccionesDe({ ...base, modo: "normal", proyectos: 0, metas: null }), { metas: true, maquina: false, cifrasMaquina: false });
-});
-
 test("machine: in use once it runs, stores or found anything", () => {
   const m = (over: Partial<Machine["totals"]> = {}, findings = 0): Machine =>
     ({ machine: "mac", totals: { servers: 0, databases: 0, worktree_kb: 0, orphan: 0, stale: 0, ...over }, findings: Array.from({ length: findings }, () => ({ code: "x", key: null, detail: "", fix_hint: "" })), items: [] }) as Machine;
@@ -60,27 +51,22 @@ test("machine: in use once it runs, stores or found anything", () => {
   assert.equal(maquinaEnUso(m({}, 1), 0), true);
 });
 
-test("the page reads the rules", () => {
-  const src = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
-  assert.match(src, /seccionesDe\(\{/);
-  assert.match(src, /<Seccion show=\{ver\.metas\} id="metas"/);
-  // Pedir left Inicio for the palette (ADR 0008).
-  assert.doesNotMatch(src, /PedirHome/);
-  // Same cache as the card: no request of its own.
-  assert.match(src, /queryKey: \["guia"\]/);
-});
-
 test("the guide takes the page's mode: the welcome leads with no project, a line until the first task; the wizard stays mounted", () => {
   const card = readFileSync(new URL("../ui/src/components/home/guia-primera-entrega.tsx", import.meta.url), "utf8");
-  const page = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../ui/src/pages/corriente.tsx", import.meta.url), "utf8");
   assert.match(page, /const modo = modoDe\(guia\.data, listed\.length\);/);
-  assert.match(page, /<GuiaPrimeraEntrega modo=\{modo\} \/>/);
+  assert.match(page, /guia=\{<GuiaPrimeraEntrega modo=\{modo\} \/>\}/);
+  assert.match(page, /bienvenida=\{modo === "bienvenida"\}/);
+  // With no project the page waits for the guide; with one it never does. Only the page of every project reads it.
+  assert.match(page, /if \(!listed\.length && guia\.isPending\) return <CnLoading/);
+  assert.match(page, /queryKey: \["guia"\][^\n]*enabled: enTodos/);
   assert.match(card, /\{modo === "bienvenida" \? \(\s*<motion\.section key="bienvenida"/);
   assert.match(card, /\) : modo === "arranque" && r\.proyecto \? \(\s*<motion\.div key="linea"/);
-  // The page's greeting is its one h1 (board InicioPrimera); the guide is a card under it, the example makes a first
-  // project in one press.
+  // The welcome is the page's one h1 (board InicioPrimera), only with no project; the guide is a card under it, the
+  // example makes a first project in one press.
   assert.match(card, /<h2 id="guia-titulo" className="in-guia-titulo">/);
-  assert.doesNotMatch(card, /<h1/);
+  assert.equal(card.match(/<h1/g)?.length, 1);
+  assert.match(card, /data-guia="bienvenida"[^>]*>\s*<h1>\{w\.guia\.bienvenida\}<\/h1>/);
   assert.match(card, /mutationFn: api\.guiaEjemplo/);
   // PLA-I123: no Pedir of its own: the floating button is the one.
   assert.doesNotMatch(card, /pedirSugerido|guia-pedir/);
@@ -90,40 +76,24 @@ test("the guide takes the page's mode: the welcome leads with no project, a line
   assert.ok(card.indexOf("<GuiaWizard") > card.lastIndexOf("</AnimatePresence>"));
 });
 
-test("La máquina is labelled rows on Inicio's right, under the goals (canvas «Inicio, mejor», PLA-I124-1)", () => {
-  const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
-  const page = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
-  assert.match(bloque, /<dl className="in-filas">/);
-  assert.match(bloque, /data-fila="puertos"/);
-  // The audit's warning: one row with each kind's count, the first finding as its title; the total rides on
-  // «Ver la máquina». Nothing in the card opens on its own.
-  assert.match(bloque, /data-fila="orden" role="status" title=\{avisos\?\.primero\?\.detail\} data-aviso-maquina/);
-  assert.doesNotMatch(bloque, /<button/);
-  assert.equal(bloque.match(/to="\/machine"/g)?.length, 1, "one way to the machine");
-  assert.match(bloque, /\{warn > 0 \? w\.seeMachineWarnings\(warn\) : w\.seeMachine\}/);
-  // The page's order is a phone's: the card, the projects, the goals, the machine.
-  const orden = ["<Centro", "<ProyectosLista", "<Seccion show={ver.metas}", "<LaMaquina"].map((t) => page.indexOf(t));
-  assert.ok(orden.every((n, k) => n > 0 && (k === 0 || n > orden[k - 1]!)), String(orden));
-});
-
-test("La máquina and Metas read the same way: a title, labelled content, the way in at the foot", () => {
-  const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
-  const goals = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
-  const metas = goals.slice(goals.indexOf("export function GoalsHome"), goals.indexOf("function MetaPrincipal"));
-  // PLA-I124-1: neither is a box; each is its name in small capitals over its content.
-  assert.match(bloque, /<h2 id="la-mac-titulo" className="in-kicker">\{w\.machine\}<\/h2>/);
-  assert.match(metas, /<h2 id="metas-titulo" className="in-kicker">\{l\.titulo\}<\/h2>/);
-  assert.doesNotMatch(bloque + metas, /in-card/);
-  // What is not needed at rest opens in place: the machine's rows, the segments' key.
-  assert.match(bloque, /className="in-maquina in-abre"[^]*<div className="in-mas">\s*<dl className="in-filas">/);
-  assert.match(goals, /className="in-segs-ley in-mas"/);
-  assert.match(bloque, /<Link to="\/machine" className="in-enlace">/);
-  assert.match(metas, /<Link to="\/ceo\?v=metas" className="in-enlace">\{w\.seeGoals\}<\/Link>/);
-  // Neither card's title links anywhere on its own.
-  for (const src of [bloque, metas]) {
-    const cabeza = src.slice(src.indexOf("<h2"), src.indexOf("</h2>"));
-    assert.doesNotMatch(cabeza, /<Link/);
-  }
+test("La máquina's strip informs and leads nowhere: ports, databases, Orden and the count of warnings, with nothing to press", () => {
+  const item = (over: J) => ({ kind: "server", state: "live", project: null, repo: null, locator: "", details: {}, first_seen_at: null, last_seen_at: "2026-12-23T15:00:00Z", ...over });
+  const maquina = (over: J = {}) => ({ machine: "mac", totals: { servers: 0, databases: 12, worktree_kb: 0, orphan: 9, stale: 0 }, findings: [], items: [item({ kind: "database", state: "live" })], ...over });
+  const nowMs = Date.parse("2026-12-23T15:00:20Z");
+  const draw = (props: J) => renderToStaticMarkup(React.createElement(ui.MaquinaFranja, { nowMs, ...props }));
+  const texto = (out: string) => out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const out = draw({ machine: maquina() });
+  assert.equal(texto(out), "La máquina 9 avisos vista hace un momento Puertos vivos Ningún puerto vivo Bases 12 bases de datos 0 MB en worktrees Orden 9 sin dueño");
+  assert.doesNotMatch(out, /<a |<button|href=|tabindex/i);
+  // Two ports by name, then how many more: the strip stays short over the projects.
+  const cuatro = [3069, 3074, 5173, 8080].map((port) => item({ project: "zigzag", details: { port }, first_seen_at: "2026-12-23T13:00:00Z" }));
+  const puertos = draw({ machine: maquina({ items: cuatro }) });
+  assert.match(texto(puertos), /Puertos vivos :3069 zigzag 2 h :3074 zigzag 2 h y 2 más Bases/);
+  assert.match(puertos, /title=":5173 zigzag · :8080 zigzag"/);
+  // Nothing found and nothing stored: no row of zeros and no Orden.
+  const vacia = texto(draw({ machine: maquina({ totals: { servers: 0, databases: 0, worktree_kb: 0, orphan: 0, stale: 0 }, items: [] }) }));
+  assert.equal(vacia, "La máquina Puertos vivos Ningún puerto vivo");
+  // Before it is read it claims nothing; when it cannot be read it says so.
+  assert.equal(texto(draw({ machine: undefined })), "La máquina");
+  assert.equal(texto(draw({ machine: undefined, failed: true })), "La máquina No se pudo leer la máquina.");
 });

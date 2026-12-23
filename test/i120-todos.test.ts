@@ -1,4 +1,4 @@
-// PLA-I120: Todos (/ceo). The rows, the paths, what is overdue, what landed today and the one count of what waits on the
+// PLA-I120: Todos (/, the home page). The rows, the paths, what is overdue, what landed today and the one count of what waits on the
 // owner are pure (ui/src/lib/todos.ts); the page is rendered to HTML. Looks were checked in a browser at 1440 and 390.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -122,6 +122,24 @@ test("PLA-I120-2: the page draws the panel, one amber action per waiting thing, 
   assert.match(out, /data-row="workia"[^]*?Nada en camino\. Pídele algo abajo\./);
   assert.match(out, /data-paused="zigzag"[^]*?>Revisar<[^]*?aria-label="Reanudar Zigzag"/);
   assert.ok(!/Plania|Hoy \/ Después/.test(out));
+});
+
+test("the home page's slots: the guide first, La máquina beside the headline under Reanudar; with no project the guide is the page", () => {
+  const slots = { guia: h("i", { id: "guia" }), maquina: h("i", { id: "maquina" }) };
+  const out = page(todosOf([project("filmia")], { companyPaused: true }), { ...slots, stopped: { busy: false, onResume: () => {} } });
+  const orden = ['id="guia"', "data-headline", 'data-control="reanudar-compania"', 'id="maquina"', 'data-control="nuevo-proyecto"', 'data-row="filmia"'].map((t) => out.indexOf(t));
+  assert.ok(orden.every((n, k) => n > 0 && (k === 0 || n > orden[k - 1]!)), String(orden));
+  const nada = todosOf([]);
+  const bienvenida = page(nada, { ...slots, bienvenida: true });
+  assert.match(bienvenida, /id="guia"/);
+  assert.doesNotMatch(bienvenida, /data-headline|id="maquina"|nuevo-proyecto/);
+  // No project and no guide to show: the empty state with its one button.
+  const vacio = page(nada, slots);
+  assert.match(vacio, /cn-empty-co[^]*data-control="nuevo-proyecto"/);
+  assert.doesNotMatch(vacio, /id="maquina"|data-headline/);
+  // The guide's wizard is open while the first project lands: both shapes of the page keep it in one place.
+  const src = readFileSync(new URL("../ui/src/components/corriente/stream.tsx", import.meta.url), "utf8");
+  assert.equal(src.match(/<div key="todos" className="tds-page"[^>]*>\s*\{guia\}/g)?.length, 2);
 });
 
 test("PLA-I120-2: one press runs today's call; a ready step starts exactly that step", () => {

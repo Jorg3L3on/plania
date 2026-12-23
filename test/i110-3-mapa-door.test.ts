@@ -185,7 +185,7 @@ describe("the door shows how the app is built, nothing else", () => {
     const at = corr.atOf(href.slice(href.indexOf("?")));
     assert.equal(at.tab, "mapa");
     assert.deepEqual(at.ver, { kind: "pantalla", route: "/producto/[id]" });
-    assert.equal(corr.atOf(corr.linkTo({ slug: "tienda", tab: "mapa", ver: null }).split("/ceo")[1]!).tab, "mapa");
+    assert.equal(corr.atOf(corr.linkTo({ slug: "tienda", tab: "mapa", ver: null }).slice(1)).tab, "mapa");
   });
 });
 

@@ -51,7 +51,7 @@ test("I67-1 #1 (PLA-I71-2): the old page's address opens the chart with that sea
   assert.equal(at.tab, "equipo");
   assert.ok(isBuilt(at));
   assert.deepEqual(escFrom(at), { slug: "tienda", tab: "equipo" });
-  assert.equal(hrefOf({ slug: "tienda", ver: { kind: "miembro", agent: "taller-tienda" }, extra: { ficha: "motor" } }), "/ceo?proyecto=tienda&t=equipo&ver=miembro%3Ataller-tienda&ficha=motor");
+  assert.equal(hrefOf({ slug: "tienda", ver: { kind: "miembro", agent: "taller-tienda" }, extra: { ficha: "motor" } }), "/?proyecto=tienda&t=equipo&ver=miembro%3Ataller-tienda&ficha=motor");
   assert.match(legacyHref(at), /member%3Ataller-tienda/);
 });
 

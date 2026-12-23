@@ -4,7 +4,7 @@
 //
 // Where each part comes from:
 //   projects, initiatives, ideas, running agents, activity: this file's own reads, each naming its columns.
-//   rail, Te toca (PLA-368: decisions and the orbits' other Te toca things), the two home lines, totals: what the stream (/ceo) draws, from the same reads and the same pure
+//   rail, Te toca (PLA-368: decisions and the orbits' other Te toca things), the two home lines, totals: what the stream (/) draws, from the same reads and the same pure
 //   functions the screen uses (companyRead, streamRead, decisionsRead, laneOf, headlineOf, totalsOf), so Light shows
 //   what Plania shows. Only the named fields of their results are copied out.
 import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";

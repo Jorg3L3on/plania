@@ -201,7 +201,7 @@ const cardProps = (over: Record<string, any> = {}) => {
   }, ideas: {} };
   const list = city.stations(data, st);
   const d = delta.deltaOf({ list, w: 1440, h: 650 });
-  return { light: d.streams[0].lights.find((l: any) => l.kind === "toca"), station: list[0], data, state: st, local: {}, language: "es", readOnly: false, acting: false, position: [1, 3], onStep: () => {}, onAct: async () => ({}), onHandled: () => {}, onUndo: async () => {}, ideaCost: () => ({ bots: 1, low: 10, high: 25 }), plans: new Map(), links: { paso: (s: string, k: string) => `/ceo?proyecto=${s}&ver=paso:${k}`, idea: (s: string, k: string) => `/ceo?proyecto=${s}&ver=idea:${k}` }, ...over, d };
+  return { light: d.streams[0].lights.find((l: any) => l.kind === "toca"), station: list[0], data, state: st, local: {}, language: "es", readOnly: false, acting: false, position: [1, 3], onStep: () => {}, onAct: async () => ({}), onHandled: () => {}, onUndo: async () => {}, ideaCost: () => ({ bots: 1, low: 10, high: 25 }), plans: new Map(), links: { paso: (s: string, k: string) => `/?proyecto=${s}&ver=paso:${k}`, idea: (s: string, k: string) => `/?proyecto=${s}&ver=idea:${k}` }, ...over, d };
 };
 
 test("I63-3: La corriente's words over the brief's (both languages); the old /brief keeps its own", () => {
@@ -227,7 +227,7 @@ test("I63-3: a delivery's card: evidence, one white button (Aceptar ↵), Pedir 
   assert.match(out, /data-act="request_changes"[^>]*>Pedir ajuste/);
   assert.match(out, /data-act="later"[^>]*>Después <kbd>L<\/kbd>/);
   assert.match(out, /data-act="dismiss"[^>]*>No aplica <kbd>X<\/kbd>/);
-  assert.match(out, /data-see="K-1" href="\/ceo\?proyecto=filmia&amp;ver=paso:K-1"/);
+  assert.match(out, /data-see="K-1" href="\/\?proyecto=filmia&amp;ver=paso:K-1"/);
   assert.match(out, /En la mano · 1 de 3/);
 });
 
@@ -316,11 +316,12 @@ test("I63-5, PLA-I123-3: /brief draws the brief; the links the server already se
   const app = readFileSync(new URL("../ui/src/App.tsx", import.meta.url), "utf8");
   assert.match(app, /<Route path=\{BRIEF_PATH\} element=\{<BriefPage \/>\} \/>/);
   assert.equal(lib.BRIEF_PATH, "/brief");
+  assert.match(app, /<Route path="\/ceo" element=\{<OldHomeRedirect \/>\} \/>/);
   const org = readFileSync(new URL("../src/api/company-org.ts", import.meta.url), "utf8");
   assert.match(org, /link: "\/ceo\?v=brief" \} : null/);
   assert.match(readFileSync(new URL("../src/brief/pipeline.ts", import.meta.url), "utf8"), /link: "\/ceo\?v=brief"/);
   const shell = readFileSync(new URL("../ui/src/components/app-shell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /fullBleed = \["\/ceo", "\/machine", SCREEN_PATHS\.brief, SCREEN_PATHS\.teToca\]/);
+  assert.match(shell, /fullBleed = \[SCREEN_PATHS\.compania, "\/machine", SCREEN_PATHS\.brief, SCREEN_PATHS\.teToca\]/);
   assert.equal(existsSync(new URL("../ui/src/components/brief/city.tsx", import.meta.url)), false);
 });
 

@@ -1,11 +1,9 @@
-// ADR 0025: the screen's goal rules, without a browser: Metas on Compañía (lib/metas.ts), Inicio's totals
-// (lib/metas-linea.ts), the delete sheet's goal rows (lib/borrar.ts) and where the places link.
+// ADR 0025: the screen's goal rules, without a browser: Metas (lib/metas.ts), the delete sheet's goal rows (lib/borrar.ts) and where the places link.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { borrarMetas } from "../ui/src/lib/borrar.js";
-import { metasLinea, metasPrincipales } from "../ui/src/lib/metas-linea.js";
-import { METAS_WORDS, desglosePorProyecto, iniciativasAbiertas, metasDeProyecto, puedeMover, vistaMetas, type MetaVista } from "../ui/src/lib/metas.js";
+import { METAS_WORDS, iniciativasAbiertas, metasDeProyecto, porcentaje, puedeMover, vistaMetas, type MetaVista } from "../ui/src/lib/metas.js";
 
 const meta = (id: string, over: Partial<MetaVista> = {}): MetaVista => ({
   id,
@@ -76,21 +74,10 @@ test("a project's goals once each, active first; open initiatives; each project'
   assert.deepEqual(metasDeProyecto(GOALS, "tienda").map((g) => g.id), ["catalogo", "credenciales", "pasarela"]);
   assert.deepEqual(metasDeProyecto(GOALS, "app").map((g) => g.id), ["suelta", "archivada"]);
   assert.equal(iniciativasAbiertas(meta("x", { initiatives: [{ key: "A", title: "A", status: "Done" }, { key: "B", title: "B", status: "Active" }, { key: "C", title: "C", status: "Won't do" }, { key: "D", title: "D", status: "Planning" }] })), 2);
-  const nombres: Record<string, string> = { tienda: "Tienda", infra: "Infra" };
-  assert.deepEqual(desglosePorProyecto(desplegar, (s) => nombres[s] ?? s), [
-    { project: "tienda", label: "Tienda", pct: 50 },
-    { project: "infra", label: "Infra", pct: 75 },
-  ]);
 });
 
-test("Inicio's total counts a shared project goal once, and its list puts urgent company goals first", () => {
-  // desplegar (4/6) and vender (1/4) both hold catalogo's 1/2; counted once: catalogo 1/2 + servidor 3/4 + pasarela 0/2.
-  assert.deepEqual(metasLinea(GOALS), { hay: true, activas: 2, done: 4, total: 8 });
-  const lista = metasPrincipales([
-    { id: "a", title: "A", position: 0, project: null, status: "active", priority: "normal", progress: { done: 0, total: 0 } },
-    { id: "b", title: "B", position: 1, project: null, status: "active", priority: "urgent", progress: { done: 0, total: 0 } },
-  ]).lista;
-  assert.deepEqual(lista.map((g) => g.id), ["b", "a"]);
+test("a goal's share never reads 100 with work left, nor 0 once something is done", () => {
+  assert.deepEqual([porcentaje(14, 22), porcentaje(0, 5), porcentaje(1, 300), porcentaje(299, 300), porcentaje(4, 4), porcentaje(0, 0)], [64, 0, 1, 99, 100, 0]);
 });
 
 test("the delete sheet names the project's goals and the company goals whose progress changes", () => {
@@ -115,7 +102,7 @@ test("Metas is a Compañía view with a header tab; /goals and the project's Met
   const header = readFileSync(new URL("../ui/src/components/corriente/header.tsx", import.meta.url), "utf8");
   assert.match(header, /hrefOf\(\{ view: "metas" \}\)/);
   const compania = readFileSync(new URL("../ui/src/lib/compania.ts", import.meta.url), "utf8");
-  assert.match(compania, /"\/goals": "\/ceo\?v=metas"/);
+  assert.match(compania, /"\/goals": "\/\?v=metas"/);
   // PLA-I123-1: the floating button never covers the last goal.
   assert.match(readFileSync(new URL("../ui/src/barra-inicio.css", import.meta.url), "utf8"), /\.bi-shell:has\(\.bi-flota\) main :is\([^{]*\.cor-metas,/);
   const hojas = readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8");

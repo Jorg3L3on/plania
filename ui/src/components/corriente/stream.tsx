@@ -4,7 +4,7 @@
 // skipped). Amber waits on him and carries its one action; violet is being worked on; red is overdue; green is what was
 // done today. Paused projects sit in one strip. What each row holds is lib/todos.ts; this file only draws it.
 // A phone (todos.css) gets the same rows in its own shape: seven bars and what waits on him.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { OrgProject } from "@/lib/api";
 import { COLUMNS, columnName, type Column } from "@/lib/corriente-stream";
@@ -309,6 +309,9 @@ export const Stream = ({
   onGoal,
   resuming,
   stopped,
+  maquina,
+  guia,
+  bienvenida = false,
 }: {
   todos: Todos;
   projects: OrgProject[];
@@ -323,27 +326,40 @@ export const Stream = ({
   resuming: string | null;
   /** The company is stopped: its one button resumes it. */
   stopped?: { busy: boolean; onResume: () => void } | null;
+  /** La máquina's strip, on the right of the headline (on a phone, after the projects). */
+  maquina?: ReactNode;
+  /** The first-delivery guide, first in the page. It keeps its place in the tree whatever the page shows under it, so its
+   *  wizard stays open while the first project lands. */
+  guia?: ReactNode;
+  /** No project yet and the guide leads: it is the whole page. */
+  bienvenida?: boolean;
 }) => {
   const w = words(TODOS_WORDS);
   const sw = words(STREAM_WORDS);
   const [opened, setOpened] = useState<Opened | null>(null);
   const { active, paused, headline } = todos;
-  // ProyectosVacio: no project yet is one centred state with the page's one white button.
-  if (!active.length && !paused.length && onNew)
+  if (bienvenida || (!active.length && !paused.length && onNew))
     return (
-        <div className="cn-page-state cn-empty-co">
-          <CnState
-            icon="folder"
-            title={sw.noProjects}
-            text={sw.noProjectsWhy}
-            actions={
-              <Btn kind="primary" className="big" onClick={onNew} data-control={NEW_PROJECT_CONTROL}>
-                <CnIcon name="plus" size={15} />
-                {plusless(sw.newProject)}
-              </Btn>
-            }
-          />
-        </div>
+      // The same key as the page below: the guide (and its open wizard) stays the same element when the first project lands.
+      <div key="todos" className="tds-page">
+        {guia}
+        {/* ProyectosVacio: no project yet and no guide is one centred state with the page's one white button. */}
+        {!bienvenida && (
+          <div className="cn-page-state cn-empty-co">
+            <CnState
+              icon="folder"
+              title={sw.noProjects}
+              text={sw.noProjectsWhy}
+              actions={
+                <Btn kind="primary" className="big" onClick={onNew} data-control={NEW_PROJECT_CONTROL}>
+                  <CnIcon name="plus" size={15} />
+                  {plusless(sw.newProject)}
+                </Btn>
+              }
+            />
+          </div>
+        )}
+      </div>
     );
   const hands: Hands = { acts, links, onGoal, opened, onOpen: (o) => setOpened((was) => (was?.anchor === o.anchor ? null : o)) };
   const busyCols = new Set(active.flatMap((r) => r.lines.flat().map((i) => i.col)));
@@ -355,7 +371,8 @@ export const Stream = ({
   const strip = paused.map((r) => <PausedRow key={r.slug} row={r} links={links} onResume={onResume} resuming={resuming} />);
   return (
     <>
-      <div className="tds-page" data-todos={active.length}>
+      <div key="todos" className="tds-page" data-todos={active.length}>
+        {guia}
         <section className="tds-hero" aria-label={sw.now}>
           <div>
             <h1 data-headline>
@@ -369,11 +386,16 @@ export const Stream = ({
             </h1>
             {headline.why && <p>{headline.why}</p>}
           </div>
-          {stopped && (
-            <Btn kind="primary" className="big" disabled={stopped.busy} onClick={stopped.onResume} data-control="reanudar-compania">
-              <CnIcon name="play" size={15} />
-              {stopped.busy ? sw.resuming : w.resumeCompany}
-            </Btn>
+          {(stopped || maquina) && (
+            <div className="tds-side">
+              {stopped && (
+                <Btn kind="primary" className="big" disabled={stopped.busy} onClick={stopped.onResume} data-control="reanudar-compania">
+                  <CnIcon name="play" size={15} />
+                  {stopped.busy ? sw.resuming : w.resumeCompany}
+                </Btn>
+              )}
+              {maquina}
+            </div>
           )}
         </section>
 
