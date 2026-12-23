@@ -66,3 +66,4 @@ The files, rules and tests that hold the decision in place.
 | [0022](0022-an-initiative-is-one-branch-and-one-pull-request.md) | An initiative the runner builds is one branch and one pull request; a step is a run of commits, accepting it merges nothing |
 | [0023](0023-the-builder-sees-the-screen-it-changes.md) | The builder sees the screen it changes (`look`, its own browser); a visual item closes with photos and never stops a step |
 | [0024](0024-independent-steps-of-an-initiative-are-built-side-by-side.md) | The steps of an initiative that do not depend on each other are built side by side, each in its own folder, and Plania joins each onto the initiative's one branch at delivery (amends 0022) |
+| [0025](0025-goal-priority.md) | Goals have a level the owner sets, and one order names each project's main goal |

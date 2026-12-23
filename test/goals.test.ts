@@ -58,7 +58,7 @@ describe("goals", () => {
     );
     assert.deepEqual(
       cols.rows.map((r) => r.column_name),
-      ["created_at", "id", "parent_id", "position", "project_id", "status", "target_on", "title", "updated_at", "why"],
+      ["created_at", "id", "parent_id", "position", "priority", "project_id", "status", "target_on", "title", "updated_at", "why"],
     );
     const goal = await raw.query<{ id: string }>("insert into goals (title, why) values ('Suelta', 'nadie la pide') returning id");
     const project = await raw.query<{ id: string }>("select id from projects where slug = 'workia'");
