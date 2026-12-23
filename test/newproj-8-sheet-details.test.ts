@@ -1,5 +1,5 @@
-// NEWPROJ-8: details of the sheet «Nuevo proyecto». The inputs stop where the route does (40 and 280), the route takes
-// a name and a goal at exactly those lengths, a click on the dimmed background keeps typed text, and the screen's
+// NEWPROJ-8: details of «Agregar un proyecto» (once the sheet «Nuevo proyecto»). The inputs stop where the route does (40 and 280), the route takes
+// a name and a goal at exactly those lengths, a press outside keeps typed text, and the screen's
 // NewProjectResult is the server's NewProject. Throwaway DB and kit; no code location is checked (no_code).
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ useTestEnv();
 const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { NEW_PROJECT_GOAL_MAX, NEW_PROJECT_NAME_MAX } = await import("../src/runner/new-project.js");
-const { META_MAX, NOMBRE_MAX, fondoMouseDown, nuevoProyectoSinTexto } = await import("../ui/src/lib/nuevo-proyecto.js");
+const { META_MAX, NOMBRE_MAX, nuevoProyectoSinTexto } = await import("../ui/src/lib/nuevo-proyecto.js");
 
 // The screen's result type and the server's are the same shape, both ways (a type error here fails `tsc --noEmit`).
 const toScreen = (r: NewProject): NewProjectResult => r;
@@ -43,16 +43,16 @@ after(async () => {
   rmSync(TMP, { recursive: true, force: true });
 });
 
-const sheet = readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8");
-const nuevo = sheet.slice(sheet.indexOf("export const NuevoProyecto"), sheet.indexOf("export const Pausar"));
+const read = (f: string) => readFileSync(new URL(`../ui/src/components/${f}`, import.meta.url), "utf8");
+const campos = read("agregar/campos.tsx");
 
-test("NEWPROJ-8: the sheet's input limits are the server's", () => {
+test("NEWPROJ-8: the inputs' limits are the server's", () => {
   assert.equal(NOMBRE_MAX, NEW_PROJECT_NAME_MAX);
   assert.equal(META_MAX, NEW_PROJECT_GOAL_MAX);
   assert.equal(NEW_PROJECT_NAME_MAX, 40);
   assert.equal(NEW_PROJECT_GOAL_MAX, 280);
-  assert.match(nuevo, /value=\{name\}\s+maxLength=\{NOMBRE_MAX\}/);
-  assert.match(nuevo, /value=\{goal\} maxLength=\{META_MAX\}/);
+  assert.match(campos, /value=\{a\.name\}[^/]*maxLength=\{NOMBRE_MAX\}/);
+  assert.match(campos, /value=\{a\.goal\}[^/]*maxLength=\{META_MAX\}/);
 });
 
 test("NEWPROJ-8: the route takes a 40-character name and a 280-character goal, and refuses one more", async () => {
@@ -72,36 +72,19 @@ test("NEWPROJ-8: the route takes a 40-character name and a 280-character goal, a
   assert.equal((await post({ name: "Otro proyecto", goal: `${goal}m`, no_code: true })).status, 400);
 });
 
-test("NEWPROJ-8: a mouse-down on the background keeps typed text in the creation sheet", () => {
-  const back = {};
-  let closed = 0;
-  const close = () => void closed++;
-  const onBack = (fields: string[]) => fondoMouseDown(nuevoProyectoSinTexto(fields), close);
-
-  // Something typed in any field: the click on the background does nothing, so the form and its text stay.
-  for (const fields of [["Viajia", "", "", ""], ["", "Una meta.", "", ""], ["", "", "~/Developer/x", ""], ["", "", "", "o/r"]]) {
-    onBack(fields)({ target: back, currentTarget: back });
+test("NEWPROJ-8: a press outside keeps typed text in «Agregar un proyecto»", () => {
+  // Something typed in any field: a press outside does nothing, so the form and its text stay.
+  for (const fields of [["Viajia", "", "", "", ""], ["", "Una meta.", "", "", ""], ["", "", "~/Developer/x", "", ""], ["", "", "", "o/r", ""], ["", "", "", "", "git@h:o/r.git"]]) {
+    assert.equal(nuevoProyectoSinTexto(fields), false, fields.join("|"));
   }
-  assert.equal(closed, 0);
-  // Empty form (spaces only count as empty): the background closes as before.
-  onBack(["", "  ", "", ""])({ target: back, currentTarget: back });
-  assert.equal(closed, 1);
-  // A mouse-down inside the sheet never closes it.
-  onBack(["", "", "", ""])({ target: {}, currentTarget: back });
-  assert.equal(closed, 1);
+  // Empty form (spaces only count as empty): it closes as before.
+  assert.equal(nuevoProyectoSinTexto(["", "  ", "", "", ""]), true);
 
-  // The sheet wires it: the shell's background uses the helper, the creation sheet passes its four fields, and no
-  // other sheet passes closeOnBack (they keep closing on the background).
-  assert.match(sheet, /className="cor-hoja-back" onMouseDown=\{fondoMouseDown\(closeOnBack, onClose\)\}/);
-  assert.match(nuevo, /closeOnBack=\{nuevoProyectoSinTexto\(\[name, goal, carpeta, repo, ssh\]\)\}/);
-  assert.equal(sheet.split("closeOnBack={").length - 1, 1);
-});
-
-test("NEWPROJ-8: the name and goal row stacks at phone width", () => {
-  const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
-  assert.match(nuevo, /className="cor-hoja-form cor-hoja-nuevo"/);
-  assert.match(css, /\.cor-hoja-nuevo \.cor-hoja-two > label \{ min-width: 0; \}/);
-  assert.match(css, /@media \(max-width: 639px\) \{ \.cor-hoja-nuevo \.cor-hoja-two \{ flex-direction: column; \} \}/);
+  // The wizard passes its five fields, and the frame holds the press unless it was told it may close.
+  assert.match(read("agregar/agregar-wizard.tsx"), /fondoCierra=\{!!hecho \|\| nuevoProyectoSinTexto\(\[a\.name, a\.goal, a\.carpeta, a\.repo, a\.ssh\]\)\}/);
+  assert.match(read("wizard.tsx"), /onInteractOutside=\{\(e\) => !fondoCierra && e\.preventDefault\(\)\}/);
+  // The sheets still close on their background, and only on it.
+  assert.match(read("corriente/hojas.tsx"), /className="cor-hoja-back" onMouseDown=\{\(e\) => e\.target === e\.currentTarget && onClose\(\)\}/);
 });
 
 test("NEWPROJ-8: .env.example names PLANIA_WORKTREES_ROOT", () => {

@@ -302,53 +302,61 @@ test("agregar: the old body (repo_path, github_repo, no_code) still makes projec
   assert.deepEqual([noGoal.status, noGoal.json.error], [400, "INVALID_BODY"], "with no code the goal is still asked");
 });
 
-// ---- the sheet after adding: three short sections instead of one long list
+// ---- the wizard «Agregar un proyecto»: the first-delivery guide's dialog and fields, in three steps of its own
 
-test("agregar: the added project reads in sections, Resumen first; Falta only when something is missing", async () => {
-  const listo = await import("../ui/src/lib/listo.js");
-  const item = (id: string, state: "ready" | "missing" | "not_needed", blocks = false) => ({ id, state, blocks });
-  const r = (items: ReturnType<typeof item>[]) => ({ slug: "zeep", title: "zeep", items, blocking: items.filter((i) => i.blocks && i.state === "missing").length, tasks: 0 });
-  // The owner's screenshot: five things missing, none stopping a start, eight ready.
-  const zeep = r([
-    ...["capture", "verify", "context.glossary", "context.commands", "context.map"].map((id) => item(id, "missing")),
-    ...["prompt:artist", "prompt:po", "prompt:research", "prompt:taller", "runner_token", "claude_bin", "code", "github"].map((id) => item(id, "ready")),
-  ]);
-  assert.deepEqual(listo.listoSecciones(zeep), { falta: 5, para: 0, listo: 8, secciones: ["resumen", "falta", "listo"] });
-  const lleno = r([item("code", "ready"), item("github", "not_needed")]);
-  assert.deepEqual(listo.listoSecciones(lleno), { falta: 0, para: 0, listo: 2, secciones: ["resumen", "listo"] });
-  assert.equal(listo.listoSecciones(r([item("code", "missing", true), item("github", "missing")])).para, 1);
+test("agregar: three steps, the name opens once the code is placed, and nothing opens once it is added", async () => {
+  const { PASOS_AGREGAR, agregarWords, pasosAgregar } = await import("../ui/src/lib/nuevo-proyecto.js");
+  const lee = (f: { codigo: boolean; agregado: boolean }) => pasosAgregar(f).map((p) => [p.id, p.hecho, p.abre]);
+  assert.deepEqual(lee({ codigo: false, agregado: false }), [["codigo", false, true], ["nombre", false, false], ["listo", false, false]]);
+  assert.deepEqual(lee({ codigo: true, agregado: false }), [["codigo", true, true], ["nombre", false, true], ["listo", false, false]]);
+  // Added: the project exists, so no step takes the owner back to a form that would add it again.
+  assert.deepEqual(lee({ codigo: true, agregado: true }), [["codigo", true, false], ["nombre", true, false], ["listo", true, false]]);
+  assert.deepEqual(lee({ codigo: false, agregado: true }), lee({ codigo: true, agregado: true }));
+  assert.deepEqual(pasosAgregar({ codigo: false, agregado: false }).map((p) => p.id), [...PASOS_AGREGAR]);
   for (const lang of ["es", "en"] as const) {
-    const w = listo.listoSeccionWords(lang);
-    assert.ok(w.resumenFalta(5).includes("5") && w.resumenListo(8).includes("8") && w.resumenFalta(1) !== w.resumenFalta(2));
-    assert.ok(w.secciones.resumen && w.secciones.falta && w.secciones.listo && w.verFalta && w.verListo && w.resumenNada && w.resumenNoPara);
+    const w = agregarWords(lang);
+    assert.ok(PASOS_AGREGAR.every((p) => w.etiquetas[p]) && w.intro && w.continuar && w.codigoTexto && w.nombreTexto && w.nombreTextoMeta && w.listoTexto);
   }
-  // The creation sheet uses the sections; the long list stays only where it was (Reanudar, the project page).
-  const { readFileSync } = await import("node:fs");
-  const sheet = readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8");
-  const nuevo = sheet.slice(sheet.indexOf("export const NuevoProyecto"), sheet.indexOf("export const Pausar"));
-  assert.match(nuevo, /<ListoSecciones r=\{listo\.data\}/);
-  assert.doesNotMatch(nuevo, /<ListoLista/);
 });
 
-test("agregar, PLA-132: in the sections a missing item links where it is fixed, and the summary names those places", async () => {
-  const listo = await import("../ui/src/lib/listo.js");
-  const item = (id: string, state: "ready" | "missing" | "not_needed") => ({ id, state, blocks: false });
-  // The code's folder and repository moved to Despliegue; the rest stays in Ajustes.
-  assert.deepEqual(listo.listoLugares([item("verify", "missing"), item("context.map", "missing")]), ["ajustes"]);
-  assert.deepEqual(listo.listoLugares([item("code", "missing"), item("github", "missing")]), ["camino"]);
-  assert.deepEqual(listo.listoLugares([item("github", "missing"), item("capture", "missing"), item("code", "ready")]), ["ajustes", "camino"]);
-  assert.deepEqual(listo.listoLugares([item("prompt:po", "missing"), item("verify", "ready")]), [], "no control on the screen, no place");
-  const es = listo.listoSeccionWords("es");
-  assert.equal(es.resumenNoPara(listo.listoDonde([item("verify", "missing")], "es")), "Ninguna impide empezar: puedes arreglarlas después, desde Ajustes.");
-  assert.equal(es.resumenNoPara(listo.listoDonde([item("code", "missing")], "es")), "Ninguna impide empezar: puedes arreglarlas después, desde Despliegue.");
-  assert.equal(es.resumenNoPara(listo.listoDonde([item("code", "missing"), item("verify", "missing")], "es")), "Ninguna impide empezar: puedes arreglarlas después, desde Ajustes o Despliegue.");
-  assert.equal(es.resumenNoPara(listo.listoDonde([item("prompt:po", "missing")], "es")), "Ninguna impide empezar.");
-  assert.equal(listo.listoDonde([item("code", "missing"), item("verify", "missing")], "en"), "Settings or Deploy");
-  // The sections route every link the way ListoLista does: listoIrA and its href, never a hand-built #ajustes link.
+test("agregar: the same wizard, fields and added project as the first-delivery guide", async () => {
   const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../ui/src/components/listo.tsx", import.meta.url), "utf8");
-  const secciones = src.slice(src.indexOf("export const ListoSecciones"));
-  assert.match(secciones, /<Link to=\{irHref\(r\.slug, listoIrA\(l\.id\)!\)\}/);
-  assert.match(secciones, /w\.resumenNoPara\(listoDonde\(r\.items\)\)/);
-  assert.doesNotMatch(src, /listoAjuste|#ajustes-\$\{listoAjuste/);
+  const read = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
+  const agregar = read("components/agregar/agregar-wizard.tsx");
+  const guia = read("components/home/guia-wizard.tsx");
+  for (const src of [agregar, guia]) {
+    assert.match(src, /import \{ Wizard, WizardTitulo, [^}]*\} from "@\/components\/wizard"/);
+    assert.match(src, /import \{ AvisoGithub, AvisoRechazo, CampoCodigo, CampoNombre, CampoUbicacion \} from/);
+    for (const parte of ["Wizard", "CampoCodigo", "CampoUbicacion", "CampoNombre", "AvisoGithub", "AvisoRechazo", "ProyectoAgregado"]) assert.match(src, new RegExp(`<${parte}\\b`), parte);
+    assert.doesNotMatch(src, /<Dialog\b|<DialogContent\b/, "the frame is drawn in one place");
+  }
+  // Its own sheet is gone; /?hoja=nuevo opens the wizard, mounted always so closing plays, and never falls to a sheet.
+  assert.doesNotMatch(read("components/corriente/hojas.tsx"), /NuevoProyecto/);
+  const page = read("pages/corriente.tsx");
+  assert.match(page, /<AgregarWizard open=\{hoja\?\.kind === "nuevo" && !!company\} onClose=\{closeHoja\}/);
+  assert.match(page, /\{hoja && hoja\.kind !== "nuevo" && company && \(\(\) => \{/);
+  // Each opening starts clean, and going on to the name leaves an old refusal behind.
+  assert.match(agregar, /if \(!open\) return;\s*setPaso\(0\);\s*a\.reset\(\);/);
+  assert.match(agregar, /if \(i > paso\) a\.make\.reset\(\);/);
+  // The name step starts on the name, not on its button: a second Enter never adds a project the owner did not review.
+  assert.match(agregar, /<CampoNombre a=\{a\} foco \/>/);
+  assert.match(read("components/wizard.tsx"), /onAnimationStart=\{\(a\) => a === "queda" && alCampo\(\)\}/);
+});
+
+test("agregar, PLA-132: a missing item links where it is fixed, by listoIrA and its href", async () => {
+  const listo = await import("../ui/src/lib/listo.js");
+  // The code's folder and repository moved to Despliegue; the rest stays in Ajustes.
+  assert.equal(listo.listoIrA("code")?.tab, "camino");
+  assert.equal(listo.listoIrA("github")?.tab, "camino");
+  assert.equal(listo.listoIrA("verify")?.tab, "ajustes");
+  assert.equal(listo.listoIrA("context.map")?.tab, "ajustes");
+  assert.equal(listo.listoIrA("prompt:po"), null, "no control on the screen, no place");
+  assert.deepEqual([listo.listoSeccionWords("es").lugar.ajustes, listo.listoSeccionWords("es").lugar.camino], ["Ajustes", "Despliegue"]);
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["listo.tsx", "agregar/proyecto-agregado.tsx"]) {
+    const src = readFileSync(new URL(`../ui/src/components/${f}`, import.meta.url), "utf8");
+    assert.match(src, /listoIrA\(/, f);
+    assert.match(src, /irHref\(/, f);
+    assert.doesNotMatch(src, /listoAjuste|#ajustes-\$\{listoAjuste/, f);
+  }
 });

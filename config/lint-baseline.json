@@ -1277,7 +1277,7 @@
     "typescript(require-array-sort-compare)": 1
   },
   "test/newproj-8-sheet-details.test.ts": {
-    "typescript(no-meaningless-void-operator)": 3
+    "typescript(no-meaningless-void-operator)": 2
   },
   "test/orbitas.test.ts": {
     "typescript(require-array-sort-compare)": 1

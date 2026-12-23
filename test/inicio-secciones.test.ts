@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { maquinaEnUso, modoDe } from "../ui/src/lib/inicio-secciones.js";
 import type { GuiaRead } from "../ui/src/lib/primera-entrega.js";
 import type { Machine } from "../ui/src/lib/types.js";
@@ -76,15 +77,16 @@ test("the guide takes the page's mode: the welcome leads with no project, a line
   assert.ok(card.indexOf("<GuiaWizard") > card.lastIndexOf("</AnimatePresence>"));
 });
 
-test("La máquina's strip informs and leads nowhere: ports, databases, Orden and the count of warnings, with nothing to press", () => {
+test("La máquina's strip: ports, databases, Orden, and one link to the machine's page that carries the count of warnings", () => {
   const item = (over: J) => ({ kind: "server", state: "live", project: null, repo: null, locator: "", details: {}, first_seen_at: null, last_seen_at: "2026-12-23T15:00:00Z", ...over });
   const maquina = (over: J = {}) => ({ machine: "mac", totals: { servers: 0, databases: 12, worktree_kb: 0, orphan: 9, stale: 0 }, findings: [], items: [item({ kind: "database", state: "live" })], ...over });
   const nowMs = Date.parse("2026-12-23T15:00:20Z");
-  const draw = (props: J) => renderToStaticMarkup(React.createElement(ui.MaquinaFranja, { nowMs, ...props }));
+  const draw = (props: J) => renderToStaticMarkup(React.createElement(MemoryRouter, null, React.createElement(ui.MaquinaFranja, { nowMs, ...props })));
   const texto = (out: string) => out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const out = draw({ machine: maquina() });
-  assert.equal(texto(out), "La máquina 9 avisos vista hace un momento Puertos vivos Ningún puerto vivo Bases 12 bases de datos 0 MB en worktrees Orden 9 sin dueño");
-  assert.doesNotMatch(out, /<a |<button|href=|tabindex/i);
+  assert.equal(texto(out), "La máquina Ver la máquina, 9 avisos vista hace un momento Puertos vivos Ningún puerto vivo Bases 12 bases de datos 0 MB en worktrees Orden 9 sin dueño");
+  assert.deepEqual(out.match(/href="[^"]*"/g), ['href="/machine"'], "one link, to the machine's page");
+  assert.doesNotMatch(out, /<button|tabindex/i);
   // Two ports by name, then how many more: the strip stays short over the projects.
   const cuatro = [3069, 3074, 5173, 8080].map((port) => item({ project: "zigzag", details: { port }, first_seen_at: "2026-12-23T13:00:00Z" }));
   const puertos = draw({ machine: maquina({ items: cuatro }) });
@@ -92,8 +94,8 @@ test("La máquina's strip informs and leads nowhere: ports, databases, Orden and
   assert.match(puertos, /title=":5173 zigzag · :8080 zigzag"/);
   // Nothing found and nothing stored: no row of zeros and no Orden.
   const vacia = texto(draw({ machine: maquina({ totals: { servers: 0, databases: 0, worktree_kb: 0, orphan: 0, stale: 0 }, items: [] }) }));
-  assert.equal(vacia, "La máquina Puertos vivos Ningún puerto vivo");
-  // Before it is read it claims nothing; when it cannot be read it says so.
+  assert.equal(vacia, "La máquina Ver la máquina Puertos vivos Ningún puerto vivo");
+  // Before it is read it claims nothing; when it cannot be read it says so, and its page is still one press away.
   assert.equal(texto(draw({ machine: undefined })), "La máquina");
-  assert.equal(texto(draw({ machine: undefined, failed: true })), "La máquina No se pudo leer la máquina.");
+  assert.equal(texto(draw({ machine: undefined, failed: true })), "La máquina Ver la máquina No se pudo leer la máquina.");
 });

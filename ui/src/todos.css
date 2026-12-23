@@ -7,19 +7,20 @@
 .cor.cn[data-corriente="corriente"] { background: radial-gradient(1100px 620px at 50% -8%, #233a66 0%, rgba(35, 58, 102, 0) 70%), radial-gradient(900px 600px at 100% 105%, #17264a 0%, rgba(23, 38, 74, 0) 70%), #0a1120; }
 .tds-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; overscroll-behavior: contain; padding: 28px 40px 30px; }
 .tds-page > * { flex: none; }
-.cor.cn .tds-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; padding: 4px 0 6px; }
+.cor.cn .tds-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; padding: 4px 0 6px; }
 .cor.cn .tds-hero > div { flex: 1 1 480px; min-width: 0; }
 .cor.cn .tds-hero h1 { font-size: 46px; line-height: 1.06; font-weight: 600; letter-spacing: -0.035em; color: var(--cn-ink); text-wrap: balance; }
 .cor.cn .tds-hero h1 a { color: var(--cn-amber); }
 .cor.cn .tds-hero h1 a:hover { color: var(--cn-amber-2); }
 .cor.cn .tds-hero p { margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--cn-soft); }
-/* Its right side: «Reanudar la compañía» while it is stopped, and La máquina's strip under it (components/home/la-maquina.tsx).
-   The strip only informs: small labels over their values, a hairline between columns, nothing to press. */
+/* Its right side, centred on the headline: «Reanudar la compañía» while it is stopped, and La máquina's strip under it
+   (components/home/la-maquina.tsx): small labels over their values, a hairline between columns, one link to its page. */
 .cor.cn .tds-hero > .tds-side { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 16px; max-width: 100%; }
 .tds-maq { min-width: 0; font-size: 13px; line-height: 1.45; color: var(--cn-soft); font-variant-numeric: tabular-nums; }
 .tds-maq-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 8px; font-size: 12.5px; color: var(--cn-mute); }
 .cor.cn .tds-maq h2 { font-size: 13px; font-weight: 600; color: var(--cn-ink); }
-.tds-maq-h b { font-weight: 500; color: var(--cn-read); }
+.cor.cn .tds-maq-h .in-enlace { align-self: auto; min-height: 0; color: var(--cn-blue); }
+.cor.cn .tds-maq-h .in-enlace:hover { color: #bfe4ff; }
 .cor.cn .tds-maq p { margin: 0; font-size: 13px; color: var(--cn-mute); }
 .tds-maq dl { display: flex; }
 .tds-maq dl > div { min-width: 0; padding: 0 20px; border-left: 1px solid rgba(255, 255, 255, 0.09); }
@@ -160,6 +161,7 @@
   .cor.cn .tds-hero, .cor.cn .tds-hero > .tds-side { display: contents; }
   .cor.cn .tds-hero > div { flex: none; }
   .tds-maq { order: 1; flex: none; }
+  .cor.cn .tds-maq-h .in-enlace { min-height: 44px; }
   /* Three columns cut a port's name here: one row each instead, the label on the left. */
   .tds-maq dl { flex-direction: column; }
   .tds-maq dl > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.09); }

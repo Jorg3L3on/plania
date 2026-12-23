@@ -1,6 +1,6 @@
-// PLA-180: «Agregar un proyecto», the form's state and its calls, shared by the two places that draw it. Compañía's sheet
-// (components/corriente/hojas.tsx, La corriente's look) and step 2 of the first-delivery wizard on Inicio
-// (components/home/guia-wizard.tsx, the app's look). Rules and words in lib/nuevo-proyecto.ts.
+// PLA-180: «Agregar un proyecto», the form's state and its calls, shared by the two wizards that add a project: its own
+// (agregar-wizard.tsx) and step 2 of the first-delivery guide (components/home/guia-wizard.tsx). Its fields are in
+// campos.tsx, its rules and words in lib/nuevo-proyecto.ts.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
@@ -84,7 +84,7 @@ export function useAgregarProyecto() {
     make.reset();
   };
   return {
-    name, setName, setNameTouched, typeName, goal, setGoal, codigo, elegir, carpeta, setCarpeta, typeCarpeta, repo, setRepo, typeRepo, ssh, setSsh, typeSsh,
-    sinVentana, code, pideMeta, follow, usaGithub, github, aviso, ventana, make, err, sinRama, puedeEnviar: listo_, send, busy, reset,
+    name, typeName, goal, setGoal, codigo, elegir, carpeta, typeCarpeta, repo, typeRepo, ssh, typeSsh,
+    sinVentana, code, pideMeta, usaGithub, github, aviso, ventana, make, err, sinRama, puedeEnviar: listo_, send, busy, reset,
   };
 }

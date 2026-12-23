@@ -1,9 +1,10 @@
-// La máquina, beside Proyectos' headline: what this machine runs, in one compact strip. It came from the old Inicio and
-// only informs: nothing in it is a link or a button (Plomería, in the tabs, is the way in). The live ports, the databases
-// and the worktrees on disk, and what the last Orden review found. A column with nothing to say is left out.
+// La máquina, beside Proyectos' headline: what this machine runs, in one compact strip. It came from the old Inicio
+// with its one way in, «Ver la máquina», which carries the count of warnings and opens the machine's page. The live ports,
+// the databases and the worktrees on disk, and what the last Orden review found. A column with nothing to say is left out.
 // Styles: todos.css (tds-maq).
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { api } from "@/lib/api";
@@ -47,10 +48,18 @@ const PUERTOS = 2;
 export function MaquinaFranja({ machine, nowMs, failed = false }: { machine: Machine | undefined; nowMs: number; failed?: boolean }) {
   const w = words(HOME_PARTS);
   const titulo = <h2 id="la-mac-titulo">{w.machine}</h2>;
+  const ver = (avisos: number) => (
+    <Link to="/machine" className="in-enlace" data-control="ver-maquina">
+      {avisos > 0 ? w.seeMachineWarnings(avisos) : w.seeMachine}
+    </Link>
+  );
   if (!machine)
     return (
       <section aria-labelledby="la-mac-titulo" aria-busy={!failed} className="tds-maq" data-maquina>
-        <div className="tds-maq-h">{titulo}</div>
+        <div className="tds-maq-h">
+          {titulo}
+          {failed && ver(0)}
+        </div>
         {failed ? <p>{w.failed}</p> : <span className="cn-skel tds-maq-lee" aria-hidden />}
       </section>
     );
@@ -64,7 +73,7 @@ export function MaquinaFranja({ machine, nowMs, failed = false }: { machine: Mac
     <section aria-labelledby="la-mac-titulo" className="tds-maq" data-maquina>
       <div className="tds-maq-h">
         {titulo}
-        {avisos.total > 0 && <b data-avisos>{w.warnings(avisos.total)}</b>}
+        {ver(avisos.total)}
         {seen && <span>{w.seen(ago(seen, nowMs))}</span>}
       </div>
       <dl>

@@ -1,8 +1,4 @@
 // PLA-I62-8: the sheets (board A5). Each opens alone over the dimmed screen and says what happens before the click:
-//   Agregar un proyecto  where its code is (Local, Nube, SSH, Sin código), name and goal; its key, its PO and that it
-//                  starts paused (POST /company/projects); its ready state
-//                   (NEWPROJ-4: the readiness list, and «listo» only when nothing stops a run). F2: with a repository
-//                   given, whether gh can write to GitHub, and the fix.
 //   Pausar          what closes (the runs live now), what does not start, what stays; Pausar <proyecto>.
 //   Reanudar        a paused project, or the company stopped (that one is resumed from Plomería). NEWPROJ-4: a project
 //                   with no steps is started, not resumed, and the sheet names what will make the first run fail.
@@ -10,6 +6,7 @@
 //   Publicar        what goes out (the release's steps and its reel), what blocks it (open checks, a step of yours
 //                   first) and the ship call's progress, result and refusal words (POST …/release/ship).
 //   Meta            the goal and its date (the goal routes /ceo's dialog uses).
+// «Agregar un proyecto» (?hoja=nuevo) is a step-by-step dialog, not one of these: components/agregar/agregar-wizard.tsx.
 // Esc and Cancelar close; focus starts inside and returns where it was.
 import { publishWait } from "@/lib/publicar-espera";
 import { deployAfterLine, deploySentence, elapsedClock, migrationLine, noDeploy, prodFixLink, prodWaits, productionHas, publicarWords, publishRows } from "@/lib/publicar";
@@ -23,21 +20,17 @@ import { toast } from "sonner";
 import { ApiError, api, type Decision, type OrgProject } from "@/lib/api";
 import { hrefOf, linkTo, seatName } from "@/lib/corriente";
 import { metasDeProyecto, metasWords } from "@/lib/metas";
-import { META_MAX, NOMBRE_MAX, agregarError, agregarWords, codigoOpciones, fondoMouseDown, nuevoProyectoSinTexto } from "@/lib/nuevo-proyecto";
-import { creadoTitulo, listoAviso, reanudarAlReanudar, reanudarFalla } from "@/lib/listo";
-import { ListoLista, ListoSecciones } from "@/components/listo";
-import { useAgregarProyecto } from "@/components/agregar/use-agregar-proyecto";
+import { reanudarAlReanudar, reanudarFalla } from "@/lib/listo";
+import { ListoLista } from "@/components/listo";
 import type { GoalWrite } from "@/components/goals/model";
 import { words } from "@/lib/i18n";
 import { HOJAS_WORDS } from "@/lib/hojas-words";
 import { explainSql, migracionWords } from "@/lib/migracion-words";
 import { pausaDe, pausasWords } from "@/lib/pausas";
-import { githubAvisoWords } from "@/lib/github-aviso";
-import { SHELL } from "@/lib/shell-words";
-import { Btn, Key, Label } from "./parts";
+import { Btn, Label } from "./parts";
 import { publicarHojaWords } from "@/lib/publicar-hoja";
 import { PublicarCamino, PublicarCuerpo, PublicarSalio } from "./publicar-hoja";
-import { Aviso, CopyRow, Filas, HIcon, Ok, Tick } from "./hojas-parts";
+import { Aviso, Filas, HIcon, Ok, Tick } from "./hojas-parts";
 
 // NEWPROJ-6: the readiness list's way to the project's Ajustes door (opening it closes the sheet).
 const AjustesLink = ({ slug }: { slug: string }) => (
@@ -49,14 +42,13 @@ const AjustesLink = ({ slug }: { slug: string }) => (
 // NEWPROJ-7: borrar is Borrar proyecto (hoja-borrar.tsx).
 export type HojaKind = "nuevo" | "pausar" | "reanudar" | "publicar" | "meta" | "borrar";
 
-// NEWPROJ-8: closeOnBack false keeps the sheet open on a mouse-down on the dimmed background (Esc still closes).
 // PLA-I3-7: bottom draws it from the foot of a phone, above the app's tab bar (an initiative's steps, tramos.tsx); its
 // label may carry a key.
 // Night look (canvas boards Hoja*, MovilHoja; hojas-night.css): the floating glass sheet, a small label on top (tone:
-// amber for pausing and resuming, red for deleting), the close cross, one white button; from the foot on a phone. mid is
-// 560 px (Agregar un proyecto), wide 680; top is how far down the sheet starts on a desktop.
+// amber for pausing and resuming, red for deleting), the close cross, one white button; from the foot on a phone. wide is
+// 680 px; top is how far down the sheet starts on a desktop.
 // xl is Publicar's big sheet (1200 px, publicar-hoja.tsx).
-export const Hoja = ({ label, title, onClose, children, wide, mid, xl, bottom, tone, top, closeOnBack = true }: { label: ReactNode; title: string; onClose: () => void; children: ReactNode; wide?: boolean; mid?: boolean; xl?: boolean; bottom?: boolean; tone?: "amber" | "red"; top?: number; closeOnBack?: boolean }) => {
+export const Hoja = ({ label, title, onClose, children, wide, xl, bottom, tone, top }: { label: ReactNode; title: string; onClose: () => void; children: ReactNode; wide?: boolean; xl?: boolean; bottom?: boolean; tone?: "amber" | "red"; top?: number }) => {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
@@ -83,8 +75,8 @@ export const Hoja = ({ label, title, onClose, children, wide, mid, xl, bottom, t
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div className="cor-hoja-back" onMouseDown={fondoMouseDown(closeOnBack, onClose)} style={top !== undefined ? ({ "--hn-top": `${top}px` } as CSSProperties) : undefined}>
-      <div ref={box} className={`cor-hoja hn ${xl ? "xl" : wide ? "wide" : mid ? "mid" : bottom ? "abajo" : ""}`} role="dialog" aria-modal="true" aria-labelledby="hoja-t">
+    <div className="cor-hoja-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()} style={top !== undefined ? ({ "--hn-top": `${top}px` } as CSSProperties) : undefined}>
+      <div ref={box} className={`cor-hoja hn ${xl ? "xl" : wide ? "wide" : bottom ? "abajo" : ""}`} role="dialog" aria-modal="true" aria-labelledby="hoja-t">
         <span className="hn-grab" aria-hidden />
         <div className="hn-head">
           <div className="hn-titles">
@@ -104,229 +96,6 @@ export const Hoja = ({ label, title, onClose, children, wide, mid, xl, bottom, t
 };
 
 const Rows = Filas;
-
-export const NuevoProyecto = ({ onClose, onOpen }: { onClose: () => void; onOpen: (slug: string) => void }) => {
-  const w = words(HOJAS_WORDS);
-  const ag = agregarWords();
-  // The form's state and calls are shared with step 2 of the first-delivery wizard (components/agregar).
-  const { name, setName, setNameTouched, goal, setGoal, codigo, elegir, carpeta, setCarpeta, repo, setRepo, ssh, setSsh, sinVentana, code, pideMeta, follow, usaGithub, github, aviso, ventana, make, err, sinRama, send, busy } =
-    useAgregarProyecto();
-  // NEWPROJ-4: what the new project still lacks. Until it answers, the title says only that it was created.
-  const listo = useQuery({ queryKey: ["readiness", make.data?.slug], queryFn: () => api.readiness(make.data!.slug), enabled: !!make.data });
-  if (make.data) {
-    const aviso = listo.data ? listoAviso(listo.data) : null;
-    const resumen = (
-      <>
-        <div className="hn-inset hn-mini">
-          <div>
-            <span className="hn-cap">{w.key}</span>
-            <Key>{make.data.key_prefix}</Key>
-          </div>
-          <div>
-            <span className="hn-cap">{w.po}</span>
-            <span>{make.data.po}</span>
-          </div>
-          <div>
-            <span className="hn-cap">{w.paused}</span>
-            <span>{w.pausedRow}</span>
-          </div>
-        </div>
-        {goal.trim() ? <p className="hn-txt">{w.quoted(goal.trim())}</p> : null}
-        {aviso && (
-          <Aviso tone="amber" data-listo-aviso="">
-            {aviso}
-          </Aviso>
-        )}
-      </>
-    );
-    return (
-      <Hoja label={w.newProject} title={creadoTitulo(name.trim(), listo.data ?? null)} onClose={onClose} mid>
-        {/* The added project in three sections (Resumen, Falta, Listo), so the sheet stays short. */}
-        {listo.data ? (
-          <ListoSecciones r={listo.data} resumen={resumen} ajustes={<AjustesLink slug={make.data.slug} />} />
-        ) : (
-          <>
-            {resumen}
-            {listo.isError ? <p className="hn-note">{w.readinessFailed}</p> : <div className="cor-skel hn-skel" style={{ height: 80 }} aria-busy="true" />}
-          </>
-        )}
-        <div className="cor-acts">
-          <Btn kind="primary" onClick={() => onOpen(make.data!.slug)} data-control="abrir-proyecto">
-            {w.openProject}
-          </Btn>
-          <Btn kind="quiet" onClick={onClose}>
-            {w.close}
-          </Btn>
-        </div>
-      </Hoja>
-    );
-  }
-  const gw = githubAvisoWords();
-  return (
-    <Hoja label={w.newProject} title={w.whatBuild} onClose={onClose} mid top={60} closeOnBack={nuevoProyectoSinTexto([name, goal, carpeta, repo, ssh])}>
-      <form
-        className="cor-hoja-form cor-hoja-nuevo"
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(sinRama);
-        }}
-      >
-        <fieldset className="cor-hoja-codigo" data-codigo={codigo ?? "none"}>
-          <legend className="hn-cap">{w.whereCode}</legend>
-          <div className="hn-where" role="radiogroup" aria-label={w.whereCodeLabel}>
-            {codigoOpciones().map((o) => (
-              <button key={o.key} type="button" role="radio" aria-checked={codigo === o.key} onClick={() => elegir(o.key)} data-codigo-opcion={o.key}>
-                {o.label}
-              </button>
-            ))}
-          </div>
-          {codigo && <p className="hn-note">{codigoOpciones().find((o) => o.key === codigo)!.hint}</p>}
-        </fieldset>
-        {codigo === "carpeta" && (
-          <div className="hn-field">
-            <label className="hn-fl" htmlFor="hn-carpeta">
-              {w.folder}
-            </label>
-            <span className="cor-hoja-carpeta">
-              <input
-                id="hn-carpeta"
-                className="cor-input cor-mono"
-                value={carpeta}
-                onChange={(e) => {
-                  setCarpeta(e.target.value);
-                  follow("carpeta", e.target.value);
-                }}
-                placeholder={w.folderPlaceholder}
-                autoComplete="off"
-                spellCheck={false}
-                required
-                data-campo="carpeta"
-              />
-              <Btn disabled={ventana.isPending} onClick={() => ventana.mutate()} data-control="elegir-carpeta">
-                {ventana.isPending ? ag.eligiendo : ag.elegir}
-              </Btn>
-            </span>
-            {sinVentana && <span className="hn-note">{ag.sinVentana}</span>}
-          </div>
-        )}
-        {codigo === "github" && (
-          <label className="hn-field">
-            <span className="hn-fl">{w.githubRepo}</span>
-            <input
-              className="cor-input cor-mono"
-              value={repo}
-              onChange={(e) => {
-                setRepo(e.target.value);
-                follow("github", e.target.value);
-              }}
-              placeholder={ag.nubePlaceholder}
-              autoComplete="off"
-              spellCheck={false}
-              required
-              aria-invalid={repo.trim() && !code ? true : undefined}
-              data-campo="repo"
-            />
-            {repo.trim() && !code && <span className="hn-note bad">{ag.repoMal}</span>}
-          </label>
-        )}
-        {codigo === "ssh" && (
-          <label className="hn-field">
-            <span className="hn-fl">{ag.sshLabel}</span>
-            <input
-              className="cor-input cor-mono"
-              value={ssh}
-              onChange={(e) => {
-                setSsh(e.target.value);
-                follow("ssh", e.target.value);
-              }}
-              placeholder={ag.sshPlaceholder}
-              autoComplete="off"
-              spellCheck={false}
-              required
-              aria-invalid={ssh.trim() && !code ? true : undefined}
-              data-campo="ssh"
-            />
-            {ssh.trim() && !code && <span className="hn-note bad">{ag.sshMal}</span>}
-          </label>
-        )}
-        {usaGithub && github.isPending && (
-          <p className="hn-live" aria-busy="true">
-            <span className="hn-dot violet" aria-hidden />
-            {gw.revisando}
-          </p>
-        )}
-        {aviso && (
-          <div className="hn-stack" data-github-aviso>
-            <Aviso tone="amber">
-              <b>{gw.titulo}</b> {aviso.por}. {aviso.arregla}
-            </Aviso>
-            {aviso.comando && <CopyRow command={aviso.comando} copy={w.copy} copied={w.copied} failed={words(SHELL).copyFailed} />}
-            <p className="hn-note">{gw.puedes}</p>
-          </div>
-        )}
-        <span className="cor-hoja-two hn-two">
-          <label className="hn-field">
-            <span className="hn-fl">{w.name}</span>
-            <input
-              className="cor-input"
-              value={name}
-              maxLength={NOMBRE_MAX}
-              onChange={(e) => {
-                setNameTouched(true);
-                setName(e.target.value);
-              }}
-              placeholder={w.namePlaceholder}
-              required
-              data-campo="nombre"
-            />
-          </label>
-          <label className="hn-field">
-            <span className="hn-fl">{pideMeta || !codigo ? w.goal : ag.metaOpcional}</span>
-            <input className="cor-input" value={goal} maxLength={META_MAX} onChange={(e) => setGoal(e.target.value)} placeholder={w.goalPlaceholder} required={pideMeta} data-campo="meta" />
-          </label>
-        </span>
-        <div className="hn-inset hn-mini">
-          {(
-            [
-              [w.key, w.keyRow],
-              [w.po, w.poRow],
-              [w.paused, w.pausedRow],
-            ] as const
-          ).map(([k, v]) => (
-            <div key={k}>
-              <span className="hn-cap">{k}</span>
-              <span>{v}</span>
-            </div>
-          ))}
-        </div>
-        {make.isError &&
-          (sinRama ? (
-            <Aviso tone="amber" alert className="cor-hoja-refusal" data-refusal={err?.code ?? "red"}>
-              {err ? agregarError(err.code, err.detail) : agregarError(null)}
-            </Aviso>
-          ) : (
-            <p className="hn-note bad cor-hoja-refusal" role="alert" data-refusal={err?.code ?? "red"}>
-              {err ? agregarError(err.code, err.detail) : agregarError(null)}
-            </p>
-          ))}
-        <div className="cor-acts">
-          {sinRama ? (
-            <Btn kind="primary" type="submit" disabled={make.isPending || !name.trim() || !code} data-control="crear-rama-y-agregar">
-              {busy ?? ag.crearRama}
-            </Btn>
-          ) : (
-            <Btn kind="primary" type="submit" disabled={make.isPending || !name.trim() || !code || (pideMeta && !goal.trim())} data-control="crear-proyecto">
-              {busy ?? w.create}
-            </Btn>
-          )}
-          <Btn kind="quiet" onClick={onClose}>
-            {w.cancel}
-          </Btn>
-        </div>
-      </form>
-    </Hoja>
-  );
-};
 
 export const Pausar = ({ p, onClose, onDone }: { p: OrgProject; onClose: () => void; onDone: () => void }) => {
   const w = words(HOJAS_WORDS);

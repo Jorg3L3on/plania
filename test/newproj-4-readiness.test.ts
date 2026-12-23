@@ -102,7 +102,6 @@ test("NEWPROJ-4: a project with no code: the code item says so, each seat's prom
 
   // The screen's words: not «listo», the warning names what fails, and Reanudar does not say the team resumes work.
   assert.equal(listo.creadoTitulo("Recetario", r), "Recetario está creado, pero no listo");
-  assert.equal(listo.listoAviso(r), "Faltan 2 cosas para que el equipo pueda trabajar.");
   const falla = listo.reanudarFalla(r)!;
   assert.match(falla, /la primera corrida va a fallar/);
   assert.match(falla, /el texto de instrucciones de Artist/);
@@ -142,7 +141,6 @@ test("NEWPROJ-4: a folder whose origin lacks the start branch is the single item
   const ok = await readiness("despensa");
   assert.equal(ok.blocking, 0);
   assert.equal(listo.creadoTitulo("Despensa", ok), "Despensa está listo");
-  assert.equal(listo.listoAviso(ok), null);
   assert.equal(listo.reanudarFalla(ok), null);
 });
 

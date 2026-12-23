@@ -106,9 +106,6 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       titulo: "Prepara tu primera entrega",
       intro: "Tres pasos y el equipo se pone a trabajar. Puedes cerrar y seguir después: cada paso queda hecho.",
       etiquetas: { maquina: "Requisitos", proyecto: "Proyecto", iniciar: "Iniciar" } as Record<PasoAsistente, string>,
-      // Read out after a step passed with something still missing (the requirements).
-      etiquetaFalta: "falta algo",
-      atras: "Atrás",
       continuar: "Continuar",
       // Step 1: the requirements' body is always the same sentence; the list shows under it once checked.
       maquinaCuerpo: "Valida los requisitos necesarios para iniciar el proyecto. Esta revisión no impide continuar con los siguientes pasos.",
@@ -266,8 +263,6 @@ export const PRIMERA_ENTREGA_WORDS = defineWords({
       titulo: "Get your first delivery going",
       intro: "Three steps and the team gets to work. You can close and come back: each step stays done.",
       etiquetas: { maquina: "Requirements", proyecto: "Project", iniciar: "Start" },
-      etiquetaFalta: "something missing",
-      atras: "Back",
       continuar: "Continue",
       maquinaCuerpo: "Checks what is needed to start the project. This check does not stop you from going on to the next steps.",
       revisar: "Check",

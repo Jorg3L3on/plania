@@ -35,7 +35,8 @@ import { Prs, useAbiertas } from "@/components/corriente/listas";
 import type { FichaLinks } from "@/components/corriente/ficha";
 import { Motores } from "@/components/corriente/motores";
 import { Maquinas } from "@/components/corriente/maquinas";
-import { DocHoja, Meta, NuevoProyecto, Pausar, Publicar, Reanudar, type HojaKind } from "@/components/corriente/hojas";
+import { AgregarWizard } from "@/components/agregar/agregar-wizard";
+import { DocHoja, Meta, Pausar, Publicar, Reanudar, type HojaKind } from "@/components/corriente/hojas";
 import { BorrarProyecto } from "@/components/corriente/hoja-borrar";
 import { pausaDe, pausasWords } from "@/lib/pausas";
 import { listedProjects } from "@/lib/proyectos-visibles";
@@ -829,9 +830,10 @@ export const CorrientePage = () => {
           }}
         />
       )}
-      {hoja && company && (() => {
+      {/* Always here, so it can play its way out: the address opens and closes it. */}
+      <AgregarWizard open={hoja?.kind === "nuevo" && !!company} onClose={closeHoja} onOpen={(slug) => navigate(linkTo({ slug }))} />
+      {hoja && hoja.kind !== "nuevo" && company && (() => {
         const hp = hoja.slug ? (company.projects.find((x) => x.slug === hoja.slug) ?? null) : null;
-        if (hoja.kind === "nuevo") return <NuevoProyecto onClose={closeHoja} onOpen={(slug) => navigate(linkTo({ slug }))} />;
         if (!hp) return null;
         if (hoja.kind === "pausar") return <Pausar p={hp} onClose={closeHoja} onDone={() => (closeHoja(), refresh())} />;
         if (hoja.kind === "reanudar") return <Reanudar p={hp} companyPaused={paused} onClose={closeHoja} onDone={() => (closeHoja(), refresh())} plomeriaTo="/machine" />;

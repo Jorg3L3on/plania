@@ -1,7 +1,8 @@
-/* PLA-181: the first-delivery wizard's entrances (components/home/guia-wizard.tsx). Each runs once, when its element mounts: a reading that
-   arrives, a field the chosen option opens, a warning. Rare, first-time UI, so a little more care than a dialog:
-   opacity and a few pixels of rise, a strong ease-out, under 300ms per element, short uneven stagger between rows.
-   Only opacity and transform, so it stays on the compositor while the page is busy. */
+/* PLA-181: the wizards' entrances (components/wizard.tsx: the first-delivery guide and «Agregar un proyecto»). Each
+   runs once, when its element mounts: a reading that arrives, a field the chosen option opens, a warning. Rare,
+   first-time UI, so a little more care than a dialog: opacity and a few pixels of rise, a strong ease-out, under 300ms
+   per element, short uneven stagger between rows. Only opacity and transform, so it stays on the compositor while the
+   page is busy. */
 
 .gw-aparece,
 .gw-paso [data-pendientes] {

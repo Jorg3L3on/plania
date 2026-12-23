@@ -1,5 +1,5 @@
-// NEWPROJ-2: what the sheet «Agregar un proyecto» (once «Nuevo proyecto») says when the server refuses (POST /company/projects).
-// It also holds the sheet's four ways in (Local, Nube, SSH, Sin código), the repository spellings each one takes and
+// NEWPROJ-2: what «Agregar un proyecto» (once the sheet «Nuevo proyecto») says when the server refuses (POST /company/projects).
+// It also holds its three steps, its four ways in (Local, Nube, SSH, Sin código), the repository spellings each one takes and
 // the words of the folder window; the server imports this file for the shapes (src/runner/open-project.ts).
 // Plain words, never the error code. Pure, so the tests call it directly.
 // PLA-I2-10: the words are in NUEVO_PROYECTO_WORDS, in both languages; CODIGO_OPCIONES stays the Spanish one (tests
@@ -60,6 +60,16 @@ export const NUEVO_PROYECTO_WORDS = defineWords({
       repoMal: "Escribe el repositorio como dueño/nombre o pega su dirección de GitHub.",
       sshMal: "Pega la URL SSH del repositorio, por ejemplo git@github.com:dueño/nombre.git.",
       metaOpcional: "Meta, en una oración (opcional)",
+      // The wizard «Agregar un proyecto» (components/agregar/agregar-wizard.tsx), in three steps.
+      intro: "Tres pasos: dónde está su código, cómo se llama y queda listo, con su equipo.",
+      etiquetas: { codigo: "Código", nombre: "Nombre", listo: "Listo" } as Record<PasoAgregar, string>,
+      continuar: "Continuar",
+      codigoTexto: "El equipo trabaja sobre ese código. Si todavía no hay, elige «Sin código».",
+      nombreTitulo: "Nombre y meta",
+      nombreTexto: "El nombre sale de la carpeta o del repositorio; cámbialo si quieres.",
+      nombreTextoMeta: "Sin código, el equipo parte de la meta: di en una oración adónde va el proyecto.",
+      alAgregarlo: "Al agregarlo",
+      listoTexto: "Empieza en pausa, con su equipo. Ábrelo para reanudarlo y darle su primera tarea.",
       clonando: "Clonando…",
       revisando: "Revisando la carpeta…",
       // PLA-180 (the PLA-I2-5 rule): the working branch is made only when the owner says so: it is one push to his repository.
@@ -120,6 +130,15 @@ export const NUEVO_PROYECTO_WORDS = defineWords({
       repoMal: "Write the repository as owner/name or paste its GitHub address.",
       sshMal: "Paste the repository's SSH URL, for example git@github.com:owner/name.git.",
       metaOpcional: "Goal, in one sentence (optional)",
+      intro: "Three steps: where its code is, what it is called, and it is ready, with its team.",
+      etiquetas: { codigo: "Code", nombre: "Name", listo: "Ready" },
+      continuar: "Continue",
+      codigoTexto: "The team works on that code. If there is none yet, choose «No code».",
+      nombreTitulo: "Name and goal",
+      nombreTexto: "The name comes from the folder or the repository; change it if you like.",
+      nombreTextoMeta: "With no code, the team starts from the goal: say in one sentence where the project is going.",
+      alAgregarlo: "When you add it",
+      listoTexto: "It starts paused, with its team. Open it to resume it and give it its first task.",
       clonando: "Cloning…",
       revisando: "Checking the folder…",
       sinRama: "The repository doesn't have the working branch, where the team leaves its work. I can make it in the repository from the main branch; no file changes.",
@@ -181,14 +200,23 @@ function restOf(code: string | null, detail: Record<string, unknown>, language: 
 export const NOMBRE_MAX = 40;
 export const META_MAX = 280;
 
-// NEWPROJ-8: a mouse-down on the dimmed background closes the creation sheet only while nothing is typed, so a stray
-// click never throws text away. Esc and «Cancelar» still close. Pure, so the test drives it with fake events.
+// NEWPROJ-8: a press outside closes «Agregar un proyecto» only while nothing is typed, so a stray click never throws text
+// away. Esc and the close button still close.
 export const nuevoProyectoSinTexto = (fields: string[]): boolean => fields.every((f) => !f.trim());
-export const fondoMouseDown =
-  (closes: boolean, onClose: () => void) =>
-  (e: { target: unknown; currentTarget: unknown }): void => {
-    if (closes && e.target === e.currentTarget) onClose();
-  };
+
+/** The three steps of «Agregar un proyecto»: where its code is, its name and goal, and the project once it is made. */
+export const PASOS_AGREGAR = ["codigo", "nombre", "listo"] as const;
+export type PasoAgregar = (typeof PASOS_AGREGAR)[number];
+
+/** Which steps are done and which a press opens: the name once the code is placed; nothing once it is made, since there
+ * is no going back. codigo: where the code is has an answer the server can take (codigoBody). */
+export function pasosAgregar(f: { codigo: boolean; agregado: boolean }): { id: PasoAgregar; hecho: boolean; abre: boolean }[] {
+  return [
+    { id: "codigo", hecho: f.codigo || f.agregado, abre: !f.agregado },
+    { id: "nombre", hecho: f.agregado, abre: f.codigo && !f.agregado },
+    { id: "listo", hecho: f.agregado, abre: false },
+  ];
+}
 
 // NEWPROJ-3: where the project's code is. Local: a folder on this machine (its GitHub repository read from origin). Nube: a
 // GitHub repository cloned with gh. SSH: any repository cloned with git over SSH. Sin código: none yet. The same shapes

@@ -39,14 +39,22 @@ Metas (`/?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3
   makes. Deliveries still open where they are reviewed.
 - **Stopped**: the headline and one «Reanudar la compañía»; nothing can be started, questions can be answered.
 - **La máquina** (`components/home/la-maquina.tsx`): a strip on the right of the headline, above «Agregar proyecto», with
-  the live ports (two by name, then how many more), the databases with the worktrees' size, Orden, and the count of
-  warnings. It only informs: no link and no button. It sits under «Reanudar la compañía» while the company is stopped, and
-  after the projects on a phone. The machine's own page is Plomería.
+  the live ports (two by name, then how many more), the databases with the worktrees' size and Orden. Its one link, «Ver
+  la máquina, N avisos», opens the machine's page (`/machine`). It sits centred on the headline, under «Reanudar la
+  compañía» while the company is stopped, and after the projects on a phone.
 - **The first delivery** (`components/home/guia-primera-entrega.tsx`, `ui/src/lib/inicio-secciones.ts`): with no project
   the guide is the page, under its own welcome; with one it is a line above the headline until the first task goes out.
+  Its wizard is `components/home/guia-wizard.tsx`.
+- **Agregar un proyecto** (`/?hoja=nuevo`, `components/agregar/agregar-wizard.tsx`): three steps, where the code is, its
+  name and goal, and the project with its team and what stops it. A press outside closes it only while nothing is typed.
+- **The wizard** (`components/wizard.tsx`): the one step-by-step dialog, shared by those two: header with its steps, one
+  step at a time, Atrás and the step's own action at the foot. It carries the dark tokens itself, so it stays night in
+  the light theme too. Both also share the fields that add a project (`components/agregar/campos.tsx`), their state
+  (`use-agregar-proyecto.ts`) and the added project (`proyecto-agregado.tsx`).
 
 Styles: `ui/src/todos.css` (`tds-*`; `td-*` is the project's own list). Tests: `test/i120-todos.test.ts`,
-`test/inicio-secciones.test.ts` (the guide and La máquina).
+`test/inicio-secciones.test.ts` (the guide and La máquina), `test/guia-wizard.test.ts` (the wizard) and
+`test/agregar-proyecto.test.ts` (Agregar un proyecto).
 
 ## Te toca
 
