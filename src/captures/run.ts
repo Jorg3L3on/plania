@@ -13,7 +13,7 @@ import { ToolError } from "../mcp/errors.js";
 import { launchChrome, type BrowserPage, type LaunchBrowser, type SavedCookie } from "./chrome.js";
 import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
-import { LOADING_SCRIPT, untilLoaded } from "./loading.js";
+import { CHARTS_SCRIPT, LOADING_SCRIPT, untilDrawn, untilLoaded } from "./loading.js";
 import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";
 import { runEnv } from "../runner/run-env.js";
@@ -466,6 +466,8 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     }
     throw new WrongPage(say(RUN_WORDS).wrongPage(pg.label, shown, want), at);
   }
+  // PLA-388: a chart still drawing its lines is not photographed half done.
+  await untilDrawn(() => page.evaluate<string>(CHARTS_SCRIPT));
   // PLA-I109-2: where the part the change is in sits on the page, measured now (after the actions and the scroll), in
   // CSS pixels from the document's top, so the owner's review frames that part on the whole-page photo.
   const part = target ? await page.evaluate<Part | null>(partScript(target, !pg.scroll)).catch(() => null) : null;

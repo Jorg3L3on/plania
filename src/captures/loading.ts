@@ -47,3 +47,46 @@ export async function untilLoaded(loading: () => Promise<boolean>, waitMs: numbe
   }
   return quiet > 0;
 }
+
+// PLA-388: a chart library draws its lines after the page has loaded (recharts takes about 1.5 s), and a photo taken
+// meanwhile showed half a line. The charts are read until they stop changing. One that never stops (a live clock) is
+// photographed as it is at the limit: movement never fails a photo.
+export const CHART_WAIT_MS = 5_000;
+/** Equal reads in a row that say a chart is done: a line that starts slowly changes little between two reads. */
+const STILL_READS = 3;
+
+/** The browser-side reader: what the page's charts look like now, as a short text; '' when it has none. A chart is a
+ *  visible SVG of at least 120×60, so icons cost nothing, that is not decoration (aria-hidden: the squares that blink
+ *  for ever behind an app's bank cards took every photo to the limit). An animation that ends (a CSS one, not in the markup) reads as
+ *  a change until it does. */
+export const CHARTS_SCRIPT = `(() => { /* __planiaCharts */
+  const charts = [...document.querySelectorAll('svg')].filter((e) => {
+    if (e.closest('[aria-hidden="true"]')) return false;
+    const r = e.getBoundingClientRect();
+    return r.width >= 120 && r.height >= 60 && (!e.checkVisibility || e.checkVisibility());
+  });
+  if (!charts.length) return '';
+  let h = 5381;
+  for (const c of charts) { const s = c.outerHTML; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; }
+  const moving = document.getAnimations().some((a) => {
+    const t = a.effect && a.effect.target;
+    return a.playState === 'running' && t && charts.some((c) => c.contains(t)) && Number.isFinite(a.effect.getComputedTiming().endTime);
+  });
+  return h + (moving ? ' ' + performance.now() : '');
+})()`;
+
+/** Waits until the page's charts stop changing, at most waitMs. A page with no chart is not waited for. */
+export async function untilDrawn(charts: () => Promise<string>, waitMs: number = CHART_WAIT_MS, pollMs: number = POLL_MS): Promise<void> {
+  const read = async () => {
+    const x: unknown = await charts().catch(() => null);
+    return typeof x === "string" ? x : "";
+  };
+  let last = await read();
+  const until = Date.now() + waitMs;
+  for (let same = 0; last && same < STILL_READS && Date.now() < until; ) {
+    await new Promise((r) => setTimeout(r, pollMs));
+    const next = await read();
+    same = next === last ? same + 1 : 0;
+    last = next;
+  }
+}
