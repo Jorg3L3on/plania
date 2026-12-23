@@ -11,7 +11,7 @@
 // sideways on a row of their own.
 import { doorState, findings } from "@/lib/camino";
 import { useCamino } from "./camino-query";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 import { DOORS, tabName, type Tab } from "@/lib/corriente";
 import { STRIP } from "@/lib/corriente-parts-words";
@@ -23,6 +23,7 @@ import { MarcaCount } from "./marca";
 import { MapaCount } from "./mapa";
 import { AjustesCount } from "./ajustes-opcionales";
 import { marcaWords } from "@/lib/marca";
+import { CnIcon, type CnIconName } from "./cn-icons";
 
 const Chevron = ({ d }: { d: string }) => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -41,6 +42,18 @@ const CaminoCount = ({ slug }: { slug: string }) => {
       {s.text}
     </span>
   );
+};
+
+/** PLA-389: Despliegue's count on its icon's corner, only while something there is to resolve. */
+const CaminoBadge = ({ slug }: { slug: string }) => {
+  const q = useCamino(slug);
+  if (!q.data) return null;
+  const s = doorState(findings(q.data, new Date()));
+  return s.n ? (
+    <b className={`cor-door-b ${s.dot}`} aria-hidden>
+      {s.n}
+    </b>
+  ) : null;
 };
 
 /** PLA-129: the project's name is a link to its home (PLA-I81-1: the Panel), not a switcher; the strip above switches projects (on a
@@ -98,6 +111,11 @@ export const Strip = ({ slug, lanes, href, back }: { slug: string; lanes: Lane[]
 
 // PLA-I81-1: Panel first (the entry), then the list.
 export const BAR_DOORS = ["panel", "todo", ...DOORS] as const;
+// PLA-389 (canvas «La barra del proyecto: solo iconos»): from 900 px up each door is an icon in a fixed place inside one
+// capsule centred in the bar; its name and its count are a small label under it on hover and on focus, so nothing moves.
+// A thin line stands before the first setup door. Below 900 px the doors keep their words (a phone has no hover).
+const DOOR_ICON: Record<(typeof BAR_DOORS)[number], CnIconName> = { panel: "orbit", todo: "list", mapa: "map", equipo: "users", maquinas: "monitor", marca: "tag", camino: "rocket", ajustes: "sliders" };
+const FIRST_SETUP_DOOR: Tab = "maquinas";
 
 /** PLA-I3-2: the project view's one bar. */
 export const ProjectBar = ({
@@ -174,32 +192,52 @@ export const ProjectBar = ({
         <span className="cor-strip-back-t">{w.corriente}</span>
       </Link>
       <ProjectName slug={slug} title={title} homeTo={href("panel")} logoTo={href("marca")} />
+      {/* PLA-389: the open page's name beside the project's; the open door says it to a screen reader. */}
+      <span className="cor-here" aria-hidden>
+        {tabName(BAR_DOORS.find(on) ?? tab)}
+      </span>
       <nav className="cor-doors" ref={doors} aria-label={w.doorsOf(title)}>
         {BAR_DOORS.map((t) => (
-          <Link key={t} to={href(t)} className="cor-door" aria-current={on(t) ? "page" : undefined} data-door={t} data-tab={t}>
-            {tabName(t)}
-            {t === "todo" && todo && <span className="n">{todo}</span>}
-            {t === "equipo" && team && <span className="n">{team}</span>}
-            {t === "mapa" && <MapaCount slug={slug} />}
-            {t === "marca" && <MarcaCount slug={slug} />}
-            {t === "camino" && <CaminoCount slug={slug} />}
-            {t === "ajustes" && <AjustesCount slug={slug} />}
-          </Link>
+          <Fragment key={t}>
+            {t === FIRST_SETUP_DOOR && <i className="cor-door-sep" aria-hidden />}
+            <Link to={href(t)} className="cor-door" aria-current={on(t) ? "page" : undefined} data-door={t} data-tab={t}>
+              <CnIcon name={DOOR_ICON[t]} size={18} className="cor-door-i" />
+              <span className="cor-door-t">
+                <span className="cor-door-name">{tabName(t)}</span>
+                {t === "todo" && todo && <span className="n">{todo}</span>}
+                {t === "equipo" && team && <span className="n">{team}</span>}
+                {t === "mapa" && <MapaCount slug={slug} />}
+                {t === "marca" && <MarcaCount slug={slug} />}
+                {t === "camino" && <CaminoCount slug={slug} />}
+                {t === "ajustes" && <AjustesCount slug={slug} />}
+              </span>
+              {t === "todo" && todo && (
+                <b className="cor-door-b" aria-hidden>
+                  {open}
+                </b>
+              )}
+              {t === "camino" && <CaminoBadge slug={slug} />}
+            </Link>
+          </Fragment>
         ))}
       </nav>
+      {/* PLA-389: the state and its one button, as a capsule from 900 px up: the button is a round icon named on hover. */}
       <div className="cor-topbar-end">
         <span className={`cor-topbar-state ${paused ? "off" : "on"}`} data-estado={paused ? "pausa" : "marcha"}>
           <i aria-hidden />
+          {paused && <CnIcon name="pause" size={15} className="cor-state-i" />}
           {state.label}
         </span>
         {state.pausar && (
           <Link className="cor-btn secondary small" to={pauseHref} data-control="pausar">
-            {state.pausar}
+            <CnIcon name="pause" size={15} className="cor-btn-i" />
+            <span className="cor-btn-t">{state.pausar}</span>
           </Link>
         )}
         {state.reanudar && resumeHref && (
           <Link className="cor-btn secondary small" to={resumeHref} data-control="reanudar">
-            {state.reanudar}
+            <CnIcon name="play" size={15} className="cor-btn-i" />
+            <span className="cor-btn-t">{state.reanudar}</span>
           </Link>
         )}
       </div>

@@ -221,15 +221,25 @@ test("I62-3, I64-7, I3-2: Esc steps out one level at a time; one bar: the switch
   assert.ok(bar.indexOf("data-strip") < bar.indexOf('class="cor-topbar"'), "the strip sits above the bar");
   for (const t of ["Todo", "Equipo", "Máquinas", "Ajustes", "Pausar"]) assert.ok(bar.includes(`>${t}<`) || bar.includes(`>${t}<span`), t);
   for (const t of ["Ahora", "Pedidos", "Tablero", "Ideas", "Diseño", "PRs", "Docs", "Archivo", "Motores", "Borrar"]) assert.ok(!bar.includes(`>${t}<`), `no ${t} in the bar`);
-  assert.match(bar, /aria-current="page"[^>]*>Equipo/, "Motores opens from Equipo");
+  // PLA-389: a door is its icon, then its name (and its count) in the label under it.
+  assert.match(bar, /<a[^>]*aria-current="page"[^>]*data-door="equipo"[^>]*><svg[^]*?<\/svg><span class="cor-door-t"><span class="cor-door-name">Equipo<\/span><span class="n">4 LIBRES<\/span><\/span><\/a>/, "Motores opens from Equipo");
+  assert.match(bar, /<i class="cor-door-sep" aria-hidden="true"><\/i><a[^>]*data-door="maquinas"/, "a line before the setup doors");
+  assert.match(bar, /<span class="cor-here" aria-hidden="true">Equipo<\/span>/, "the open page's name beside the project's");
   assert.match(bar, /data-estado="marcha"[^>]*>.*En marcha/);
   // Paused, the bar shows the state and (PLA-I77-6) Reanudar when it is given; never Pausar.
   const paused = html(h(strip.ProjectBar, { ...base, tab: "todo", paused: true }));
   assert.match(paused, /data-estado="pausa"[^>]*>.*En pausa/);
   assert.ok(!/Reanudar/.test(paused) && !paused.includes('data-control="pausar"'), "no resumeHref (company stopped): no Reanudar");
   const own = html(h(strip.ProjectBar, { ...base, tab: "todo", paused: true, resumeHref: "/reanudar" }));
-  assert.match(own, /<a class="cor-btn secondary small" data-control="reanudar" href="\/reanudar"[^>]*>Reanudar<\/a>/);
-  assert.match(paused, /aria-current="page"[^>]*>Todo/, "Todo is the current door by default");
+  // PLA-389: the button is an icon with its name in a label; the state carries the pause mark.
+  assert.match(own, /<a class="cor-btn secondary small" data-control="reanudar" href="\/reanudar"[^>]*><svg[^]*?<\/svg><span class="cor-btn-t">Reanudar<\/span><\/a>/);
+  assert.match(own, /data-estado="pausa"[^>]*><i aria-hidden="true"><\/i><svg class="cn-i cor-state-i"/);
+  assert.match(bar, /data-control="pausar"[^>]*><svg[^]*?<\/svg><span class="cor-btn-t">Pausar<\/span><\/a>/);
+  // Todo's count sits on its icon's corner, and only while something is open.
+  const counted = html(h(strip.ProjectBar, { ...base, tab: "todo", open: 3, paused: false }));
+  assert.match(counted, /<span class="n">3 ABIERTAS<\/span><\/span><b class="cor-door-b" aria-hidden="true">3<\/b><\/a>/);
+  assert.ok(!paused.includes("cor-door-b"), "no count, no badge");
+  assert.match(paused, /<a[^>]*aria-current="page"[^>]*data-door="todo"/, "Todo is the current door by default");
 });
 
 // PLA-I64-7: Ahora is retired; its card and nudges live in the list (test/i64-*.test.ts).

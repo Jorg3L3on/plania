@@ -116,6 +116,43 @@ const PATHS = {
       <path d="M9 15l-1.5-1.5C9 8 13 4 20 4c0 7-4 11-9.5 12.5z" />
     </>
   ),
+  // PLA-389: the doors of the project's bar, one icon each.
+  orbit: (
+    <>
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="12" cy="12" r="5.5" />
+      <circle cx="12" cy="12" r="9.5" />
+    </>
+  ),
+  list: <path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
+  map: <path d="M9 4 3.5 6.5V20L9 17.5l6 2.5 5.5-2.5V4L15 6.5 9 4zM9 4v13.5M15 6.5V20" />,
+  users: (
+    <>
+      <path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19" />
+      <circle cx="10" cy="8" r="3" />
+      <path d="M20 19v-1.5a3.5 3.5 0 0 0-2.5-3.3" />
+      <path d="M15.5 5.2a3 3 0 0 1 0 5.6" />
+    </>
+  ),
+  monitor: (
+    <>
+      <rect x="3" y="4.5" width="18" height="12" rx="2" />
+      <path d="M8.5 20h7M12 16.5V20" />
+    </>
+  ),
+  tag: (
+    <>
+      <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z" />
+      <path d="M7.5 7.5h.01" />
+    </>
+  ),
+  sliders: (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
   undo: (
     <>
       <path d="M9 14 4 9l5-5" />
