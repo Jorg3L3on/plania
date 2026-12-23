@@ -103,8 +103,6 @@ type Pending =
   | { kind: "confirm"; action: ActionId; target: number | null }
   | { kind: "answer"; target: number | null }
   | { kind: "changes"; target: number | null }
-  | { kind: "wake"; action: ActionId; target: number | null }
-  | { kind: "idea-wake"; action: "plan" | "sketch" | "research" }
   | { kind: "discard" }
   | { kind: "failed"; action: ActionId | IdeaAction; target: number | null; error: string; hint: string; input?: Record<string, unknown> }
   | null;
@@ -243,7 +241,7 @@ function Card(p: CardProps & { light: Light; station: Station }) {
     }
   };
   const press = (a: RowAction) => {
-    if (isWake(a)) return (setText(""), setPending({ kind: "wake", action: a.id, target: a.target }));
+    if (isWake(a)) return void runItem(a.id, a.target); // PLA-390: a wake goes on the first click, no second step
     const how = pressOf(a);
     if (how === "instant") return void runItem(a.id, a.target);
     setText("");
@@ -255,13 +253,11 @@ function Card(p: CardProps & { light: Light; station: Station }) {
   const enter = (): (() => void) | null => {
     if (!canAct && pending?.kind !== "failed") return null;
     if (pending?.kind === "confirm") return () => void runItem(pending.action, pending.target);
-    if (pending?.kind === "wake") return () => void runItem(pending.action, pending.target, pending.action === "give_to_po" && text.trim() ? { note: text.trim() } : undefined);
-    if (pending?.kind === "idea-wake") return () => void runIdea(pending.action);
     if (pending?.kind === "answer") return text.trim() ? () => void runItem("answer", pending.target, { text: text.trim() }) : null;
     if (pending?.kind === "changes") return text.trim() ? () => void runItem("request_changes", pending.target, { text: text.trim() }) : null;
     if (pending?.kind === "failed") return retry;
     if (pending) return null;
-    if (cd.kind === "idea") return () => setPending({ kind: "idea-wake", action: "plan" });
+    if (cd.kind === "idea") return () => void runIdea("plan"); // PLA-390: at once, no second step
     return first ? () => press(first) : null;
   };
   const retry = () => {
@@ -468,35 +464,6 @@ function Card(p: CardProps & { light: Light; station: Station }) {
           </div>
         </div>
       );
-    if (pending?.kind === "wake") {
-      const w = actions.find((a) => a.id === pending.action)?.wake;
-      return (
-        <div className="cor-bf-ask" data-brief="wake">
-          <p className="cor-text">
-            <b>{d.verbs[pending.action as DeskAction]}</b>: {pending.action === "start_building" && l?.kind === "initiative" && l.next_phase ? d.buildWhat(l.next_phase.keys) : item!.title}
-          </p>
-          {w && (
-            <p className="cor-bf-cost" data-brief="cost">
-              {[d.wakeCost(w.agent ?? d.roles.po, w.low, w.high), w.company_paused ? d.waitsCompany : w.paused ? d.waitsPaused(name) : w.busy ? d.afterRun(w.agent ?? "") : null].filter(Boolean).join(" · ")}
-            </p>
-          )}
-          {pending.action === "give_to_po" && (
-            <label className="cor-bf-field">
-              <span className="cor-cap">{d.noteForPo}</span>
-              <textarea className="cor-textarea" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={2} data-brief="po-note" />
-            </label>
-          )}
-          <div className="cor-bf-row">
-            <Btn kind="primary" disabled={acting} onClick={() => void runItem(pending.action, pending.target, pending.action === "give_to_po" && text.trim() ? { note: text.trim() } : undefined)} data-act={`wake-${pending.action}`}>
-              {acting ? d.working : `${d.wake} ${w?.agent ?? (pending.action === "give_to_po" ? d.roles.po : d.roles.taller)}`} <kbd>↵</kbd>
-            </Btn>
-            <Btn kind="quiet" onClick={reset} data-act="cancel">
-              {d.cancel}
-            </Btn>
-          </div>
-        </div>
-      );
-    }
     if (!ist) return <p className="cor-bf-note">{d.loading}</p>;
     const buttons = [...own, ...wakes];
     return (
@@ -510,9 +477,10 @@ function Card(p: CardProps & { light: Light; station: Station }) {
           <div className="cor-bf-row" data-brief="actions">
             {buttons.map((a, n) => {
               const w = isWake(a) ? a.wake : null;
-              const sub = w ? (w.company_paused || w.paused ? d.paused : w.busy ? d.working : `${w.low}–${w.high} min`) : null;
+              // PLA-390: what the wake costs, and what it waits for, is the button's tooltip.
+              const cost = w ? [d.wakeCost(w.agent ?? d.roles.po, w.low, w.high), w.company_paused ? d.waitsCompany : w.paused ? d.waitsPaused(name) : w.busy ? d.afterRun(w.agent ?? "") : null].filter(Boolean).join(" · ") : undefined;
               return (
-                <Btn key={`${a.id}-${a.target}`} kind={n === 0 ? "primary" : "secondary"} disabled={!canAct} onClick={() => press(a)} data-act={a.id} title={sub ? `${w?.agent ?? ""} · ${sub}`.replace(/^ · /, "") : undefined}>
+                <Btn key={`${a.id}-${a.target}`} kind={n === 0 ? "primary" : "secondary"} disabled={!canAct} onClick={() => press(a)} data-act={a.id} title={cost}>
                   {d.verbs[a.id as DeskAction]}
                   {n === 0 && <kbd>↵</kbd>}
                 </Btn>
@@ -568,40 +536,21 @@ function Card(p: CardProps & { light: Light; station: Station }) {
           </div>
         </div>
       );
-    if (pending?.kind === "idea-wake") {
-      const action = pending.action;
-      const plan = action === "plan" ? p.ideaCost(new Set([ic.id])) : null;
-      const role = action === "plan" ? po : action === "sketch" ? d.roles.artist : d.roles.research;
-      const cost = plan ? d.ideaCost(plan.bots, plan.low, plan.high) : d.wakeCost(role, 10, 20);
-      return (
-        <div className="cor-bf-ask" data-brief="wake">
-          <p className="cor-text">
-            <b>{d.idea[action]}</b>: {ic.idea.title}
-          </p>
-          <p className="cor-bf-cost" data-brief="cost">
-            {[cost, paused ? d.waitsPaused(name) : null].filter(Boolean).join(" · ")}
-          </p>
-          <div className="cor-bf-row">
-            <Btn kind="primary" disabled={acting} onClick={() => void runIdea(action)} data-act={`wake-${action}`}>
-              {acting ? d.working : `${d.wake} ${role}`} <kbd>↵</kbd>
-            </Btn>
-            <Btn kind="quiet" onClick={reset} data-act="cancel">
-              {d.cancel}
-            </Btn>
-          </div>
-        </div>
-      );
-    }
+    // PLA-390: an idea action that wakes an agent goes on the first click. What it costs is the button's tooltip;
+    // a paused project is said under the buttons.
+    const planCost = p.ideaCost(new Set([ic.id]));
+    const costOf = (action: "plan" | "sketch" | "research") =>
+      action === "plan" && planCost ? d.ideaCost(planCost.bots, planCost.low, planCost.high) : d.wakeCost(action === "plan" ? po : action === "sketch" ? d.roles.artist : d.roles.research, 10, 20);
     return (
       <>
         <div className="cor-bf-row" data-brief="actions">
-          <Btn kind="primary" disabled={!canAct} onClick={() => setPending({ kind: "idea-wake", action: "plan" })} data-act="plan">
+          <Btn kind="primary" disabled={!canAct} onClick={() => void runIdea("plan")} title={costOf("plan")} data-act="plan">
             {d.idea.plan} <kbd>↵</kbd>
           </Btn>
-          <Btn kind="secondary" disabled={!canAct} onClick={() => setPending({ kind: "idea-wake", action: "sketch" })} data-act="sketch">
+          <Btn kind="secondary" disabled={!canAct} onClick={() => void runIdea("sketch")} title={costOf("sketch")} data-act="sketch">
             {d.idea.sketch}
           </Btn>
-          <Btn kind="secondary" disabled={!canAct} onClick={() => setPending({ kind: "idea-wake", action: "research" })} data-act="research">
+          <Btn kind="secondary" disabled={!canAct} onClick={() => void runIdea("research")} title={costOf("research")} data-act="research">
             {d.idea.research}
           </Btn>
           <Btn kind="secondary" disabled={!canAct} onClick={() => void runIdea("keep")} data-act="keep">
