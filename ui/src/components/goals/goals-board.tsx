@@ -46,10 +46,9 @@ export function GoalsHome() {
   const nombres = new Map(projects.map((p) => [p.slug, p.title]));
   const desglose = principal ? desglosePorProyecto(principal, (slug) => nombres.get(slug) ?? slug) : [];
   return (
-    <section aria-labelledby="metas-titulo" className="in-card in-metas" data-metas-linea>
-      <div className="in-card-cabeza">
-        <h2 id="metas-titulo" className="in-h3">{l.titulo}</h2>
-      </div>
+    // PLA-I124-1 (canvas «Inicio, mejor»): no box; the segments' key opens while the block is pointed at or focused.
+    <section aria-labelledby="metas-titulo" className="in-metas in-abre" data-metas-linea>
+      <h2 id="metas-titulo" className="in-kicker">{l.titulo}</h2>
 
       {principal ? (
         <>
@@ -84,10 +83,13 @@ export function GoalsHome() {
       )}
 
       <span className="in-metas-pie">
-        <Link to="/ceo?v=metas&nueva" className="in-b sm" data-control="metas-nueva">
-          <PlusIcon className="size-4" aria-hidden /> {l.nueva}
-        </Link>
         {m.hay ? <Link to="/ceo?v=metas" className="in-enlace">{w.seeGoals}</Link> : null}
+        <Link to="/ceo?v=metas&nueva" className="in-qi bi-abre" aria-label={l.nueva} data-control="metas-nueva">
+          <PlusIcon className="size-[18px]" aria-hidden />
+          <span className="bi-abre-t" aria-hidden>
+            {l.nueva}
+          </span>
+        </Link>
       </span>
     </section>
   );
@@ -136,7 +138,7 @@ function MetaPrincipal({ goal }: { goal: Goal }) {
             ))}
           </span>
           {/* The key carries the counts, only for the kinds there are. */}
-          <span aria-hidden className="in-segs-ley">
+          <span aria-hidden className="in-segs-ley in-mas">
             {(["hecha", "enCurso", "porEmpezar"] as const).map((s) =>
               cuenta(s) > 0 ? (
                 <span key={s}>

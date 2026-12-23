@@ -610,8 +610,7 @@
     "plania(server-dates)": 2
   },
   "src/mcp/goals.ts": {
-    "import(no-cycle)": 1,
-    "plania(write-through-writetx)": 2
+    "import(no-cycle)": 1
   },
   "src/mcp/idea-cascade.ts": {
     "import(no-cycle)": 1,

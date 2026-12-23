@@ -3,12 +3,10 @@ import { forgetReads } from "@/lib/last-read";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Switch } from "@/components/ui/switch";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -20,7 +18,6 @@ import { Paleta, PedirFlotante, useAbrirPaleta, useAtajoPaleta } from "@/compone
 import { navItems } from "@/lib/compania";
 import { paletaWords } from "@/lib/paleta";
 import { listedProjects } from "@/lib/proyectos-visibles";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeChoices } from "@/components/theme-toggle";
 import { api, screenApi } from "@/lib/api";
 import { disablePush, enablePush, PushError, pushHint, pushStatus, type PushStatus } from "@/lib/push";
@@ -29,23 +26,20 @@ import { Ico } from "@/components/noche-ico";
 import { words } from "@/lib/i18n";
 import { SHELL } from "@/lib/shell-words";
 
-// The live dot (board La barra): the dot alone; its word is its accessible name and its tooltip, on hover or focus. When
-// the network or the stream is down for good, a banner under the bar says so in words (OfflineBanner, StaleBanner).
+// The live dot (board La barra), inside the bar's capsule. PLA-I124-1: its word opens beside it on hover or focus, like
+// a place's name; it is its accessible name too. When the network or the stream is down for good, a banner under the
+// bar says so in words (OfflineBanner, StaleBanner).
 function LiveIndicator() {
   const { connected, online } = useLive();
   const w = words(SHELL);
   const label = !online ? w.offline : connected ? w.live : w.reconnecting;
-  const tip = !online ? `${label}. ${w.offlineTip}` : connected ? label : `${label}. ${w.reconnectingTip}`;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="bi-live" role="status" aria-label={label} tabIndex={0} data-live-state={!online ? "offline" : connected ? "live" : "reconnecting"}>
-          <span aria-hidden className="bi-live-dot" />
-          <span className="sr-only">{label}</span>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{tip}</TooltipContent>
-    </Tooltip>
+    <span className="bi-place bi-abre bi-live" role="status" aria-label={label} tabIndex={0} data-live-state={!online ? "offline" : connected ? "live" : "reconnecting"}>
+      <span aria-hidden className="bi-live-dot" />
+      <span className="bi-abre-t" aria-hidden>
+        {label}
+      </span>
+    </span>
   );
 }
 
@@ -125,10 +119,14 @@ function PushSwitch() {
       }}
       disabled={!usable || busy}
       className="flex-wrap"
+      role="menuitemcheckbox"
+      aria-checked={on}
+      data-menu="avisos"
     >
-      <Ico name="info" size={15} />
+      <Ico name="bell" size={16} />
       <span className="flex-1">{w.pushLabel}</span>
-      <Switch checked={on} tabIndex={-1} aria-hidden className="pointer-events-none" />
+      {/* PLA-I124-1: the menu draws its own switch (barra-inicio.css, bi-sw), 44 × 26 with the thumb inside the track. */}
+      <span className="bi-sw" data-on={on || undefined} aria-hidden />
       {hint && <span className="bi-menu-hint">{hint}</span>}
     </DropdownMenuItem>
   );
@@ -138,6 +136,8 @@ function PushSwitch() {
 // agent tokens (the old key icon), Plania Light, push, theme and logout.
 // PLA-I86-11, PLA-373: Bandeja, Progreso and Máquina live here too (the header is Proyectos · Te toca · Brief).
 // The night look (board BarraMas): a floating sheet under the «…», icons in the soft ink, the theme as three pills.
+// PLA-I124-1 (canvas «Inicio, mejor», board «El menú Más»): a count is a chip with its words, the tokens have their key
+// again, and the notify row and the theme sit together with no heading.
 function MoreMenu({ onLogout, counts }: { onLogout: () => void; counts: NavCounts }) {
   const navigate = useNavigate();
   const w = words(SHELL);
@@ -145,41 +145,43 @@ function MoreMenu({ onLogout, counts }: { onLogout: () => void; counts: NavCount
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="bi-ico" aria-label={w.more} data-control="mas">
+        <button type="button" className="bi-place bi-abre bi-mas" aria-label={w.more} data-control="mas">
           <Ico name="more" size={16} />
+          <span className="bi-abre-t" aria-hidden>
+            {w.more}
+          </span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={14} className="bi-menu">
         <DropdownMenuItem onSelect={() => navigate("/inbox")} data-menu="bandeja">
-          <Ico name="chat" size={15} /> <span className="flex-1">{nav.get("/inbox")}</span>
-          {counts.inbox > 0 && <b className="bi-n toca">{counts.inbox}</b>}
+          <Ico name="chat" size={16} /> <span className="flex-1">{nav.get("/inbox")}</span>
+          {counts.inbox > 0 && <b className="bi-chip toca">{w.inboxWaiting(counts.inbox)}</b>}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => navigate("/progreso")} data-menu="progreso">
-          <Ico name="bolt" size={15} /> {nav.get("/progreso")}
+          <Ico name="bolt" size={16} /> {nav.get("/progreso")}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => navigate("/machine")} data-menu="maquina">
-          <Ico name="gear" size={15} /> <span className="flex-1">{nav.get("/machine")}</span>
-          {counts.chores > 0 && <b className="bi-n quieto">{counts.chores}</b>}
+          <Ico name="gear" size={16} /> <span className="flex-1">{nav.get("/machine")}</span>
+          {counts.chores > 0 && <b className="bi-chip">{w.choresWaiting(counts.chores)}</b>}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {/* AUDIT-5: the quality scoreboard is not one of the five destinations, so it lives here. */}
         <DropdownMenuItem onSelect={() => navigate("/calidad")}>
-          <Ico name="flag" size={15} /> {w.quality}
+          <Ico name="flag" size={16} /> {w.quality}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => navigate("/tokens")}>
-          <Ico name="gear" size={15} /> {w.tokens}
+          <Ico name="key" size={16} /> {w.tokens}
         </DropdownMenuItem>
         {/* Plania Light: connect this Plania to the owner's own Light (src/light/settings.ts). */}
         <DropdownMenuItem onSelect={() => void navigate("/light")} data-menu="light">
-          <Ico name="eye" size={15} /> {w.light}
+          <Ico name="eye" size={16} /> {w.light}
         </DropdownMenuItem>
-        <PushSwitch />
         <DropdownMenuSeparator />
-        <DropdownMenuLabel>{w.theme}</DropdownMenuLabel>
+        <PushSwitch />
         <ThemeChoices pills />
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onLogout}>
-          <Ico name="undo" size={15} /> {w.logout}
+          <Ico name="undo" size={16} /> {w.logout}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -230,11 +232,15 @@ export function AppShell() {
           <div className="bi-bar-in">
             <Logo />
             <span className="flex-1" />
-            <ScreenHeaderNav waiting={waiting} brief={brief} />
             {/* PLA-31: a page may put its own control here (Compañía's Asistente on Oficina). */}
             <div id="shell-actions" className="flex items-center empty:hidden" />
-            <LiveIndicator />
-            <MoreMenu onLogout={logout} counts={counts} />
+            {/* PLA-I124-1: one capsule for the places, the live dot and «…». */}
+            <div className="bi-capsula">
+              <ScreenHeaderNav waiting={waiting} brief={brief} />
+              <span className="bi-sep hidden sm:block" aria-hidden />
+              <LiveIndicator />
+              <MoreMenu onLogout={logout} counts={counts} />
+            </div>
           </div>
           <OfflineBanner />
           <StaleBanner />

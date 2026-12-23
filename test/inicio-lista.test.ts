@@ -1,4 +1,4 @@
-// PLA-I123-2: Inicio's list and its centre card. What a bar means, what a row and the card say are pure
+// PLA-I123-2, PLA-I124-1: Inicio's list and its centre card. What a bar means, what a row and the card say are pure
 // (ui/src/lib/inicio-lista.ts); the pieces are rendered to HTML. Looks were checked in a browser at 1440 and 390.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -65,38 +65,56 @@ test("a row's state line", () => {
   assert.equal(estado(project("filmia", { paused: true, work: { open: 5, in_progress: 0 } })), "5 abiertos");
 });
 
-test("the line on the state of things: who works, then what waits; it never says that nothing waits when something does", () => {
-  const linea = (projects: J[], over: J = {}, ds: J[] = []) => lib.lineaEstado({ lanes: all(projects, ds).lanes, companyPaused: false, teToca: 0, brief: 0, ...over }, "es");
-  const quiet = [project("filmia")];
-  const works = [project("filmia", { team: [taller("filmia", "FIL-1")] })];
-  assert.equal(linea(quiet), "Nadie trabaja ahora y nada te espera.");
-  assert.equal(linea(quiet, { teToca: 1 }), "Nadie trabaja ahora. Una cosa espera tu decisión.");
-  assert.equal(linea(works, { teToca: 3 }), "Taller trabaja en Filmia. Tres cosas esperan tu decisión.");
-  assert.equal(linea(works), "Taller trabaja en Filmia. Nada te espera.");
-  assert.equal(linea([...works, project("zigzag", { team: [taller("zigzag", "ZIG-1")] })]), "Dos agentes trabajando. Nada te espera.");
-  assert.equal(linea(quiet, { companyPaused: true, teToca: 1 }), "La compañía está detenida. Una cosa espera tu decisión.");
-  // Unknown counts, a brief that waits, or a project that waits: only who works.
-  assert.equal(linea(quiet, { teToca: null }), "Nadie trabaja ahora.");
-  assert.equal(linea(quiet, { brief: 2 }), "Nadie trabaja ahora.");
-  assert.equal(linea(quiet, {}, [decision("d", "filmia", "question")]), "Nadie trabaja ahora.");
+test("PLA-I124-1 the card says the state as its headline and names what waits; with nothing waiting, where an agent works", () => {
+  const centro = (projects: J[], ds: J[], over: J = {}) => {
+    const { lanes, filas } = all(projects, ds);
+    return lib.centroDe({ lanes, filas: [...filas.activos, ...filas.pausa], companyPaused: false, teToca: ds.length, brief: 0, briefLineas: false, ...over }, "es");
+  };
+  const works = project("zigzag", { team: [taller("zigzag", "ZIG-1")] });
+  // Two decisions in two projects, and the brief: a row each, in the list's order, then the brief.
+  const dos = centro([project("filmia"), project("micasa"), works], [decision("a", "filmia", "question"), decision("b", "micasa", "deliverable")], { brief: 1 });
+  assert.equal(dos.titular, "Dos cosas esperan tu decisión.");
+  assert.equal(dos.quien, "Taller trabaja en Zigzag.");
+  assert.deepEqual(dos.filas, [
+    { tipo: "espera", slug: "filmia", title: "Filmia", frase: "Una pregunta te espera", decide: true },
+    { tipo: "espera", slug: "micasa", title: "Micasa", frase: "Una entrega te espera", decide: true },
+    { tipo: "brief", frase: "Una línea te espera." },
+  ]);
+  // Nothing waits: the project where an agent works, and no row for Te toca or the brief.
+  const libre = centro([project("filmia"), works], []);
+  assert.equal(libre.titular, "Nada te espera.");
+  assert.deepEqual(libre.filas, [{ tipo: "trabaja", slug: "zigzag", title: "Zigzag", frase: "Taller trabaja", decide: false }]);
+  assert.deepEqual(centro([project("filmia")], []).filas, []);
+  // What waits belongs to no listed project: Te toca itself is the row.
+  assert.deepEqual(centro([project("filmia")], [], { teToca: 2 }).filas, [{ tipo: "te-toca", frase: "Dos cosas esperan tu decisión." }]);
+  // It never says that nothing waits when something does, and says nothing while the count is unknown.
+  assert.equal(centro([project("filmia")], [], { brief: 3 }).titular, "Tres líneas te esperan.");
+  assert.equal(centro([project("filmia")], [], { teToca: null }).titular, null);
+  const meta = centro([project("filmia", { goal: null, team: [member("po", "product-owner")] })], []);
+  assert.equal(meta.titular, null);
+  // Who works: nobody, one agent with its project, several, or the company stopped.
+  assert.equal(centro([project("filmia")], []).quien, "Nadie trabaja ahora.");
+  assert.equal(centro([works, project("filmia", { team: [taller("filmia", "FIL-1")] })], []).quien, "Dos agentes trabajando.");
+  const { lanes, filas } = all([project("filmia")], [], true);
+  assert.equal(lib.centroDe({ lanes, filas: filas.activos, companyPaused: true, teToca: 1, brief: 0, briefLineas: false }, "es").quien, "La compañía está detenida.");
+  assert.deepEqual(meta.filas, [{ tipo: "espera", slug: "filmia", title: "Filmia", frase: "Fijar la meta", decide: false }]);
 });
 
-test("the card: the two rows with their counts; at zero a row is dimmed with no number; unknown says nothing", () => {
-  const card = (teToca: number | null, brief: number | null, briefLineas = false) => html(h(Centro, { linea: "Nadie trabaja ahora.", teToca, brief, briefLineas }));
-  const lleno = card(1, 6);
-  assert.match(lleno, /<h1>Hola\.<\/h1>/);
-  assert.match(lleno, /class="in-via"[^>]*data-via="te-toca" href="\/te-toca"[^]*?Una cosa espera tu decisión\.[^]*?data-n="1"/);
-  assert.match(lleno, /class="in-via"[^>]*data-via="brief" href="\/brief"[^]*?Seis líneas te esperan\.[^]*?data-n="6"/);
-  const vacio = card(0, 0);
-  assert.equal(vacio.match(/class="in-via nada"/g)?.length, 2);
-  assert.match(vacio, /Nada te espera\.[^]*Nada nuevo hoy\./);
-  assert.doesNotMatch(vacio, /data-n=/);
-  assert.match(card(0, 1), /Una línea te espera\.[^]*?data-n="1"/);
-  const quieto = card(0, 0, true);
-  assert.match(quieto, /data-via="brief"[^]*?Nada te espera en el de hoy\./, "a brief with lines and none waiting is not «Nada nuevo»");
-  assert.doesNotMatch(quieto, /data-n=/);
-  const nada = card(null, null);
-  assert.doesNotMatch(nada, /in-via nada|data-n=|Nada te espera/);
+test("PLA-I124-1 the card drawn: a decision's row opens Te toca, a working project opens itself; no numeral, no dimmed row", () => {
+  const card = (p: J) => html(h(Centro, p));
+  const lleno = card({ titular: "Dos cosas esperan tu decisión.", quien: "Nadie trabaja ahora.", filas: [{ tipo: "espera", slug: "filmia", title: "Filmia", frase: "Una pregunta te espera", decide: true }, { tipo: "brief", frase: "Una línea te espera." }] });
+  assert.match(lleno, /<h1 data-titular="true">Dos cosas esperan tu decisión\.<\/h1>/);
+  assert.match(lleno, /data-linea="true">Hola\. Nadie trabaja ahora\.</);
+  assert.match(lleno, /class="in-via" data-via="espera" data-proyecto="filmia" href="\/te-toca"[^]*?Filmia[^]*?Una pregunta te espera/);
+  assert.match(lleno, /class="in-via" data-via="brief" href="\/brief"[^]*?Brief[^]*?Una línea te espera\./);
+  assert.doesNotMatch(lleno, /data-n=|in-via nada/);
+  const trabaja = card({ titular: "Nada te espera.", quien: "Taller trabaja en Zigzag.", filas: [{ tipo: "trabaja", slug: "zigzag", title: "Zigzag", frase: "Taller trabaja", decide: false }] });
+  assert.match(trabaja, /data-via="trabaja" data-proyecto="zigzag" href="\/ceo\?proyecto=zigzag"[^]*?class="in-via-vivo"/);
+  // Unknown: the greeting is the headline and no row is drawn.
+  const nada = card({ titular: null, quien: "Nadie trabaja ahora.", filas: [] });
+  assert.match(nada, /<h1 data-titular="true">Hola\.<\/h1>/);
+  assert.match(nada, /data-linea="true">Nadie trabaja ahora\.</);
+  assert.doesNotMatch(nada, /in-vias|Nada te espera/);
 });
 
 test("PLA-I123: Te toca writes its count as Inicio does, in words up to ten", async () => {
@@ -114,19 +132,37 @@ test("the counts are the top bar's own reads", () => {
   assert.doesNotMatch(page, /headerClock|Ciudad|data-clock/, "no clock and no city on Inicio");
 });
 
-test("the list: Activos and En pausa, seven bars each, Reanudar only on a paused row, the plus and the key", () => {
+test("the list: Activos and En pausa, bars only where something is on the way, Reanudar only on a paused row, the plus and the key", () => {
   const { filas } = all([project("filmia"), project("micasa", { paused: true })], [decision("d", "micasa", "deliverable")]);
   const out = html(h(ProyectosLista, { ...filas, onReanudar: () => {}, reanudando: null }));
   assert.match(out, />Activos<span>1<\/span>/);
   assert.match(out, />En pausa<span>1<\/span>/);
-  assert.equal(out.match(/data-etapa=/g)?.length, 14);
-  assert.match(out, /class="in-proy"[^>]*data-proyecto="filmia"[^]*?role="img" aria-label="Nada en camino"/);
-  assert.match(out, /class="in-proy toca pausa"[^>]*data-proyecto="micasa"[^]*?aria-label="Reanudar Micasa"/);
+  // PLA-I124-1: a project with nothing on the way draws no bars.
+  assert.equal(out.match(/data-etapa=/g)?.length, 7);
+  assert.doesNotMatch(out.slice(out.indexOf('data-proyecto="filmia"'), out.indexOf('data-proyecto="micasa"')), /role="img"|in-proy-l/);
+  assert.match(out, /class="in-proy toca pausa lee"[^>]*data-proyecto="micasa"[^]*?class="in-proy-l" aria-hidden="true">Revisión: te espera<[^]*?aria-label="Reanudar Micasa"[^]*?>Reanudar</);
   assert.equal(out.match(/data-reanudar=/g)?.length, 1);
   assert.match(out, /href="\/ceo\?hoja=nuevo"/);
-  assert.match(out, /aria-label="Agregar proyecto"/);
-  assert.match(out, /aria-label="Cómo leer las barras"[^]*hay trabajo[^]*un agente trabaja[^]*te espera/);
+  assert.match(out, /aria-label="Agregar proyecto"[^]*?class="bi-abre-t" aria-hidden="true">Agregar proyecto</);
+  // The key is behind «?»: a button that says whether it is open, and the three meanings under it.
+  assert.match(out, /<button type="button" class="in-qi in-ayuda" aria-label="Cómo leer las barras" aria-expanded="false" aria-controls="in-clave"/);
+  assert.match(out, /id="in-clave" class="in-clave" aria-label="Cómo leer las barras"[^]*hay trabajo[^]*un agente trabaja[^]*te espera/);
+  assert.doesNotMatch(out, / title="Reanudar"/, "no tooltip");
+  // No bars anywhere: no key to open.
+  const vacio = all([project("filmia")]).filas;
+  assert.doesNotMatch(html(h(ProyectosLista, { ...vacio, onReanudar: () => {}, reanudando: null })), /in-ayuda|in-clave/);
   const css = read("barra-inicio.css");
-  assert.match(css, /@media \(hover: none\) \{ \.in-reanudar \{ opacity: 1; \} \}/, "touch has no hover: Reanudar always shows");
+  assert.match(css, /@media \(hover: none\) \{ \.in-reanudar \{[^}]*opacity: 1;/, "touch has no hover: Reanudar always shows");
   assert.match(css, /\.in-proy:focus-within \.in-reanudar/);
+  assert.match(css, /\.in-clave\[data-abierta\], \.in-ayuda:focus-visible ~ \.in-clave \{[^}]*visibility: visible;/);
+});
+
+test("PLA-I124-1 the list's order and a pointed row's reading: what waits first; the heaviest stage, then how many more", () => {
+  const p = project("filmia", { team: [taller("filmia", "FIL-1")], tablero: board(tk("FIL-1", "construyendo"), tk("FIL-2", "lista"), tk("FIL-3", "en_revision")) });
+  const { filas } = all([project("alfa"), p, project("zeta", { tablero: board(tk("ZET-1", "lista")) })], [decision("d1", "filmia", "deliverable", "FIL-3")]);
+  assert.deepEqual(filas.activos.map((f: J) => f.slug), ["filmia", "alfa", "zeta"]);
+  const [filmia, alfa, zeta] = filas.activos;
+  assert.deepEqual([filmia.destacada, filmia.espera, filmia.trabaja, filmia.sinBarras], ["Revisión: te espera · +2", 1, true, false]);
+  assert.deepEqual([alfa.destacada, alfa.sinBarras, alfa.lectura], [null, true, "Nada en camino"]);
+  assert.equal(zeta.destacada, "Lista: hay trabajo");
 });
