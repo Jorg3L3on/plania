@@ -116,6 +116,8 @@ test("Metas is a Compañía view with a header tab; /goals and the project's Met
   assert.match(header, /hrefOf\(\{ view: "metas" \}\)/);
   const compania = readFileSync(new URL("../ui/src/lib/compania.ts", import.meta.url), "utf8");
   assert.match(compania, /"\/goals": "\/ceo\?v=metas"/);
+  // PLA-I123-1: the floating button never covers the last goal.
+  assert.match(readFileSync(new URL("../ui/src/barra-inicio.css", import.meta.url), "utf8"), /\.bi-shell:has\(\.bi-flota\) main :is\([^{]*\.cor-metas,/);
   const hojas = readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8");
   const sheet = hojas.slice(hojas.indexOf("export const Meta = "), hojas.indexOf("export const DocHoja"));
   assert.match(sheet, /data-control="meta-porque"/);
