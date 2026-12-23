@@ -35,6 +35,13 @@ test("Inicio draws the line, not the board; «Nueva» and «Ver metas» open Met
   assert.doesNotMatch(src, /GoalDialog/);
 });
 
+test("the level's chip on Inicio has its look: amber for Urgente, violet for Importante (ADR 0025)", () => {
+  const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../ui/src/barra-inicio.css", import.meta.url), "utf8");
+  assert.match(src, /NIVEL_CLASE = \{ urgent: "toca", important: "mueve" \}/);
+  for (const rule of [".in-chip {", ".in-chip.toca {", ".in-chip.mueve {"]) assert.ok(css.includes(`\n${rule}`), `${rule} is styled`);
+});
+
 test("the wide panel lists the first three active company goals in the board's order, and how many more", async () => {
   const { metasPrincipales } = await import("../ui/src/lib/metas-linea.js");
   const g = (id: string, position: number, over: Partial<{ project: string | null; status: string }> = {}) => ({ id, title: id, position, project: over.project ?? null, status: over.status ?? "active", progress: { done: 0, total: 0 } });
