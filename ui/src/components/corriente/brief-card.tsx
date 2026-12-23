@@ -104,7 +104,6 @@ type Pending =
   | { kind: "answer"; target: number | null }
   | { kind: "changes"; target: number | null }
   | { kind: "wake"; action: ActionId; target: number | null }
-  | { kind: "idea-wake"; action: "plan" | "sketch" | "research" }
   | { kind: "discard" }
   | { kind: "failed"; action: ActionId | IdeaAction; target: number | null; error: string; hint: string; input?: Record<string, unknown> }
   | null;
@@ -256,12 +255,11 @@ function Card(p: CardProps & { light: Light; station: Station }) {
     if (!canAct && pending?.kind !== "failed") return null;
     if (pending?.kind === "confirm") return () => void runItem(pending.action, pending.target);
     if (pending?.kind === "wake") return () => void runItem(pending.action, pending.target, pending.action === "give_to_po" && text.trim() ? { note: text.trim() } : undefined);
-    if (pending?.kind === "idea-wake") return () => void runIdea(pending.action);
     if (pending?.kind === "answer") return text.trim() ? () => void runItem("answer", pending.target, { text: text.trim() }) : null;
     if (pending?.kind === "changes") return text.trim() ? () => void runItem("request_changes", pending.target, { text: text.trim() }) : null;
     if (pending?.kind === "failed") return retry;
     if (pending) return null;
-    if (cd.kind === "idea") return () => setPending({ kind: "idea-wake", action: "plan" });
+    if (cd.kind === "idea") return () => void runIdea("plan"); // PLA-390: at once, no second step
     return first ? () => press(first) : null;
   };
   const retry = () => {
@@ -568,40 +566,21 @@ function Card(p: CardProps & { light: Light; station: Station }) {
           </div>
         </div>
       );
-    if (pending?.kind === "idea-wake") {
-      const action = pending.action;
-      const plan = action === "plan" ? p.ideaCost(new Set([ic.id])) : null;
-      const role = action === "plan" ? po : action === "sketch" ? d.roles.artist : d.roles.research;
-      const cost = plan ? d.ideaCost(plan.bots, plan.low, plan.high) : d.wakeCost(role, 10, 20);
-      return (
-        <div className="cor-bf-ask" data-brief="wake">
-          <p className="cor-text">
-            <b>{d.idea[action]}</b>: {ic.idea.title}
-          </p>
-          <p className="cor-bf-cost" data-brief="cost">
-            {[cost, paused ? d.waitsPaused(name) : null].filter(Boolean).join(" · ")}
-          </p>
-          <div className="cor-bf-row">
-            <Btn kind="primary" disabled={acting} onClick={() => void runIdea(action)} data-act={`wake-${action}`}>
-              {acting ? d.working : `${d.wake} ${role}`} <kbd>↵</kbd>
-            </Btn>
-            <Btn kind="quiet" onClick={reset} data-act="cancel">
-              {d.cancel}
-            </Btn>
-          </div>
-        </div>
-      );
-    }
+    // PLA-390: an idea action that wakes an agent goes on the first click. What it costs is the button's tooltip;
+    // a paused project is said under the buttons.
+    const planCost = p.ideaCost(new Set([ic.id]));
+    const costOf = (action: "plan" | "sketch" | "research") =>
+      action === "plan" && planCost ? d.ideaCost(planCost.bots, planCost.low, planCost.high) : d.wakeCost(action === "plan" ? po : action === "sketch" ? d.roles.artist : d.roles.research, 10, 20);
     return (
       <>
         <div className="cor-bf-row" data-brief="actions">
-          <Btn kind="primary" disabled={!canAct} onClick={() => setPending({ kind: "idea-wake", action: "plan" })} data-act="plan">
+          <Btn kind="primary" disabled={!canAct} onClick={() => void runIdea("plan")} title={costOf("plan")} data-act="plan">
             {d.idea.plan} <kbd>↵</kbd>
           </Btn>
-          <Btn kind="secondary" disabled={!canAct} onClick={() => setPending({ kind: "idea-wake", action: "sketch" })} data-act="sketch">
+          <Btn kind="secondary" disabled={!canAct} onClick={() => void runIdea("sketch")} title={costOf("sketch")} data-act="sketch">
             {d.idea.sketch}
           </Btn>
-          <Btn kind="secondary" disabled={!canAct} onClick={() => setPending({ kind: "idea-wake", action: "research" })} data-act="research">
+          <Btn kind="secondary" disabled={!canAct} onClick={() => void runIdea("research")} title={costOf("research")} data-act="research">
             {d.idea.research}
           </Btn>
           <Btn kind="secondary" disabled={!canAct} onClick={() => void runIdea("keep")} data-act="keep">

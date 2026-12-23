@@ -253,7 +253,9 @@ test("I63-3: an idea's five fates (Que lo planee ↵, Boceto, Investigar, Guarda
   assert.match(out, /class="cor-btn primary"[^>]*data-act="plan"[^>]*>Que lo planee/);
   const reasons = html(h(card.BriefCard, { ...p, light: ideaLight, initialPending: { kind: "discard" } }));
   for (const r of ["not_now", "not_for_product", "exists", "too_big", "costs_money", "other"]) assert.match(reasons, new RegExp(`data-act="reason-${r}"`));
-  assert.match(html(h(card.BriefCard, { ...p, light: ideaLight, initialPending: { kind: "idea-wake", action: "plan" } })), /Despierta 1 bot de proyecto · unos 10–25 min · usa tu plan, \$0/);
+  // PLA-390: no second step. The cost is the button's tooltip, and the click sends the idea at once.
+  assert.match(out, /title="Despierta 1 bot de proyecto · unos 10–25 min · usa tu plan, \$0"[^>]*data-act="plan"/);
+  assert.doesNotMatch(out, /Despertar al/);
 });
 
 test("I63-3: a settled card shows its stamp, its line and Deshacer (Z); this visit's settling drops it into the river", () => {
