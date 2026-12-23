@@ -1413,8 +1413,11 @@ export type ProposalStep = { title: string; done_when: string; work_type: string
 export type PlanQuestion = { text: string; options: string[]; suggested: number };
 // One line of the PO's check list on a ticket: what to verify, and whether QA ticked it.
 export type PoCheck = { n: number; text: string; done: boolean; done_at: string | null; done_by: string | null };
+// ADR 0025: priority, a PO's case for another level on one of its project's goals. Two options (Sí / No) and the
+// reason in recommended_reason; on Sí Plania sets the level, an agent never does.
+export type ProposalGoal = { id: string; title: string; from: (typeof GOAL_PRIORITIES)[number]; to: (typeof GOAL_PRIORITIES)[number] };
 export type ProposalData = {
-  kind: "choice" | "plan";
+  kind: "choice" | "plan" | "priority";
   title: string;
   options: ProposalOption[];
   recommended_reason: string | null;
@@ -1434,6 +1437,7 @@ export type ProposalData = {
   checklist?: string[];
   later_at?: string | null;
   answers?: number[] | null;
+  goal?: ProposalGoal | null;
   // PLA-I88-18: the shape the PO chose for an order's plan (not a leg's): one ticket, new tickets under an open
   // initiative (parent), or a new initiative with the steps under it (made on accept; its key lands in initiative).
   shape?: OrderPlanShape | null;

@@ -1,7 +1,8 @@
 // PLA-I62-1: the company's header under the app bar: its places.
 // PLA-I120-2: it says each thing once. The page's name is the app bar's, so no title repeats it.
-// PLA-I123-3: only Todos and Plomería. Te toca and Brief are pages of their own in the app bar, which also shows «En
-// vivo»; the clock and the date are gone, and a stopped company is said by each page (its headline or its notice).
+// PLA-I123-3: only Todos, Metas (ADR 0025) and Plomería. Te toca and Brief are pages of their own in the app bar, which
+// also shows «En vivo»; the clock and the date are gone, and a stopped company is said by each page (its headline or its
+// notice).
 import { Link } from "react-router";
 import { hrefOf, type View } from "@/lib/corriente";
 import { HEADER_WORDS } from "@/lib/header-words";
@@ -27,6 +28,10 @@ export const Head = ({ view, closeTo }: HeadProps) => {
       <nav className="cor-head-left cn-nav" aria-label={w.company}>
         <Tab to={hrefOf({ view: "corriente" })} on={view === "corriente"}>
           {w.corriente}
+        </Tab>
+        {/* ADR 0025: the one place for goals, company and project. */}
+        <Tab to={hrefOf({ view: "metas" })} on={view === "metas"}>
+          {w.metas}
         </Tab>
         <Tab to="/machine" on={view === "plomeria"}>
           {w.plomeria}

@@ -208,7 +208,6 @@ export type DeskLabels = {
   waitsPaused: (project: string) => string;
   waitsCompany: string;
   afterRun: (agent: string) => string;
-  noteForPo: string;
   buildWhat: (keys: string[]) => string;
   waitingPaused: (project: string) => string;
   idea: {
@@ -229,7 +228,6 @@ export type DeskLabels = {
     openDoc: string;
     many: (n: number) => string;
   };
-  wake: string;
   ideasInHand: Plural;
   ideaHint: string;
   dropSelection: string;
@@ -526,7 +524,6 @@ const en: BriefLabels = {
     waitsPaused: (p) => `waits until ${p} runs are on`,
     waitsCompany: "waits until the company is running again",
     afterRun: (a) => `after ${a}'s current run`,
-    noteForPo: "A note for the PO (optional)",
     buildWhat: (keys) => `This moves ${[keys].flat().join(", ")} to Ready. Taller starts the first one; the later phases stay in Backlog.`,
     waitingPaused: (p) => `Waiting: ${p} runs are paused.`,
     idea: {
@@ -547,7 +544,6 @@ const en: BriefLabels = {
       openDoc: "Open it",
       many: (n) => `${n} ideas`,
     },
-    wake: "Wake",
     ideasInHand: (n) => `${n} ideas in hand`,
     ideaHint: "Hand them to the PO on the right, or put them away.",
     dropSelection: "Clear selection",
@@ -845,7 +841,6 @@ const es: BriefLabels = {
     waitsPaused: (p) => `espera a que ${p} tenga corridas`,
     waitsCompany: "espera a que la compañía vuelva a correr",
     afterRun: (a) => `después de la corrida actual de ${a}`,
-    noteForPo: "Una nota para el PO (opcional)",
     buildWhat: (keys) => `Esto pasa ${[keys].flat().join(", ")} a Listo. Taller empieza el primero; las fases siguientes se quedan en Backlog.`,
     waitingPaused: (p) => `En espera: las corridas de ${p} están en pausa.`,
     idea: {
@@ -866,7 +861,6 @@ const es: BriefLabels = {
       openDoc: "Abrirlo",
       many: (n) => `${n} ideas`,
     },
-    wake: "Despertar a",
     ideasInHand: (n) => `${n} ideas en la mano`,
     ideaHint: "Dáselas al PO a la derecha, o guárdalas.",
     dropSelection: "Soltar selección",

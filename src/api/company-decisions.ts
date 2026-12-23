@@ -37,6 +37,7 @@ import { headFor, resultShape } from "../mcp/evidence.js";
 import { DISMISSED_ANSWER, answer } from "../mcp/questions.js";
 import { webCtx } from "../mcp/tx.js";
 import { setTask } from "../mcp/writes.js";
+import { setGoalLevel } from "../mcp/goal-level.js";
 import { loadSettings, roleOf } from "../runner/limits.js";
 import { agentOfActor, enqueueWake, eventWakesEnabled, serviceAgent } from "../runner/events.js";
 import { OWNER_AUTHOR, actionsFor, postMessage, resolveThread, type MessageAction } from "../runner/threads.js";
@@ -83,6 +84,7 @@ export const DECISION_WORDS = defineWords({
     pickOne: "Elige una opción.",
     optionsAre: (ns: string) => `Opciones: ${ns}.`,
     decisionGone: "Esa decisión ya no está.",
+    goalGone: "Esa meta ya no está. Elige «No» para cerrar la propuesta.",
     alreadyActed: "Ya actuaste sobre esto.",
     notCombinable: "Esas opciones no van juntas.",
     iChoose: (ns: string, labels: string) => `Elijo ${ns}: ${labels}`,
@@ -145,6 +147,7 @@ export const DECISION_WORDS = defineWords({
     pickOne: "Pick an option.",
     optionsAre: (ns: string) => `Options: ${ns}.`,
     decisionGone: "That decision is no longer here.",
+    goalGone: "That goal is gone. Pick «No» to close the proposal.",
     alreadyActed: "You already acted on this.",
     notCombinable: "Those options do not go together.",
     iChoose: (ns: string, labels: string) => `I choose ${ns}: ${labels}`,
@@ -585,7 +588,21 @@ async function proposalRows(db: Db, since: Date, slugById: Map<string, Project>)
     const p = slugById.get(th.projectId!);
     if (!p) continue;
     const msgs = await db.select().from(threadMessages).where(eq(threadMessages.threadId, th.id)).orderBy(desc(threadMessages.at), desc(threadMessages.id)).limit(40);
-    for (const m of msgs) {
+    // ADR 0025: a level proposal holds its goal until the owner answers (one open per goal, src/mcp/proposals.ts), so it
+    // is read whole: out of the newest messages it would leave the screen and still block the next one.
+    const levels = await db
+      .select()
+      .from(threadMessages)
+      .where(
+        and(
+          eq(threadMessages.threadId, th.id),
+          sql`${threadMessages.proposal}->>'kind' = 'priority'`,
+          sql`(${threadMessages.actionState} is null or (${threadMessages.actionState}->>'at')::timestamptz >= ${since.toISOString()}::timestamptz)`,
+        ),
+      )
+      .orderBy(desc(threadMessages.at), desc(threadMessages.id));
+    const recent = new Set(msgs.map((m) => m.id));
+    for (const m of [...msgs, ...levels.filter((l) => !recent.has(l.id))]) {
       const data = m.proposal;
       if (!data || m.authorRole === "owner") continue;
       if (m.actionState && Date.parse(m.actionState.at) < since.getTime()) continue;
@@ -598,7 +615,7 @@ async function proposalRows(db: Db, since: Date, slugById: Map<string, Project>)
         title: data.title,
         kind: plan ? "plan" : "proposal",
         options: plan ? null : optionsOf(data),
-        actions: m.actionState ? [] : plan ? (isLegPlan(data) ? ["empezar", "cambiar", "despues"] : ["empezar", "cambiar", "cancelar"]) : ["elegir", "responder", "descartar"],
+        actions: m.actionState ? [] : plan ? (isLegPlan(data) ? ["empezar", "cambiar", "despues"] : ["empezar", "cambiar", "cancelar"]) : data.kind === "priority" ? ["elegir"] : ["elegir", "responder", "descartar"],
         state: stateOf(m.actionState),
         at: m.at.toISOString(),
         ref: null,
@@ -980,6 +997,7 @@ async function actOnMessage(db: Db, id: string, msgId: string, input: DecisionIn
   // information: its message shows as a delivery of the order's ticket, and is accepted or sent back like one.
   if (m.proposal?.kind === "plan" && isLegPlan(m.proposal)) return actOnLegPlan(db, id, m, input);
   if (m.proposal?.kind === "plan" && (m.proposal.needs_approval || ["empezar", "cambiar", "cancelar"].includes(input.action))) return actOnPlan(db, id, m, input);
+  if (m.proposal?.kind === "priority") return actOnPriority(db, id, ref.project, m, input);
   const proposal = m.proposal?.kind === "choice" ? { title: m.proposal.title, options: optionsOf(m.proposal), note: null } : m.authorRole === "product-owner" ? parseProposal(m.body) : null;
 
   // PLA-197: Descartar closes the proposal quietly. Nothing is posted as the owner, no ticket is made and no run
@@ -1051,6 +1069,42 @@ async function actOnMessage(db: Db, id: string, msgId: string, input: DecisionIn
   const out = await threadAction(db, ref, { message_id: m.id, action: input.action as "aceptar" | "fusionar" | "cambios" | "responder", text });
   if ("error" in out) return { ...out, status: out.status } as DecisionRefusal;
   return after(db, id, stateOf(out.action_state)!);
+}
+
+// ADR 0025: a level proposal is answered Sí (option 1) or No (option 2). Sí sets the level as the owner's screen does;
+// No changes nothing. Either way no ticket is made, nothing is posted as the owner and no run wakes: the PO reads
+// action_state on its message, and list_goals shows the level.
+async function actOnPriority(db: Db, id: string, project: Project | null, m: typeof threadMessages.$inferSelect, input: DecisionInput): Promise<DecisionDone | DecisionRefusal> {
+  const data = m.proposal!;
+  if (input.action !== "elegir" || !data.goal || !project) return refuse("INVALID_ACTION", say(DECISION_WORDS).actionNotHere, 400);
+  const picked = chosen(optionsOf(data), input.option);
+  if (!Array.isArray(picked)) return picked;
+  if (picked.length !== 1) return refuse("NOT_COMBINABLE", say(DECISION_WORDS).notCombinable, 400);
+  const yes = picked[0]!.n === 1;
+  const at = new Date().toISOString();
+  const result = { option: picked[0]!.n, label: picked[0]!.label, applied: yes, goal: data.goal.id, level: yes ? data.goal.to : data.goal.from };
+  const state = { action: "elegir", at, result };
+  const goal = data.goal;
+  // One write: the answer and the level land together, so a goal that is gone leaves the proposal open.
+  let done: boolean;
+  try {
+    done = await writeTx(db, project, { ...webCtx, tool: "screen.goal_priority" }, async (tx, emit) => {
+      const claimed = await tx
+        .update(threadMessages)
+        .set({ actionState: state as unknown as ActionState })
+        .where(and(eq(threadMessages.id, m.id), isNull(threadMessages.actionState)))
+        .returning({ id: threadMessages.id });
+      if (claimed.length === 0) return false;
+      if (yes) await setGoalLevel(tx, emit, goal.id, goal.to);
+      else await emit("proposal.declined", null, { message_id: m.id, title: data.title, author: m.authorAgent });
+      return true;
+    });
+  } catch (e) {
+    if (e instanceof ToolError && e.code === "GOAL_NOT_FOUND") return refuse("GOAL_NOT_FOUND", say(DECISION_WORDS).goalGone, 404);
+    throw e;
+  }
+  if (!done) return refuse("ALREADY_ACTED", say(DECISION_WORDS).alreadyActed);
+  return after(db, id, state as DecisionState);
 }
 
 // PLA-I2-16: the steps are created Ready with no owner, and a ticket created that way wakes nobody (src/runner/events.ts);

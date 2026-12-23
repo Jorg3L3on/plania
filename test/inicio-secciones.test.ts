@@ -90,7 +90,7 @@ test("the guide takes the page's mode: the welcome leads with no project, a line
   assert.ok(card.indexOf("<GuiaWizard") > card.lastIndexOf("</AnimatePresence>"));
 });
 
-test("La máquina is a card of labelled rows on Inicio's right, the goals under it (canvas «Inicio», PLA-I123-2)", () => {
+test("La máquina is labelled rows on Inicio's right, under the goals (canvas «Inicio, mejor», PLA-I124-1)", () => {
   const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
   const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
@@ -102,8 +102,8 @@ test("La máquina is a card of labelled rows on Inicio's right, the goals under 
   assert.doesNotMatch(bloque, /<button/);
   assert.equal(bloque.match(/to="\/machine"/g)?.length, 1, "one way to the machine");
   assert.match(bloque, /\{warn > 0 \? w\.seeMachineWarnings\(warn\) : w\.seeMachine\}/);
-  // The page's order is a phone's: the card, the projects, the machine, the goals.
-  const orden = ["<Centro", "<ProyectosLista", "<LaMaquina", "<Seccion show={ver.metas}"].map((t) => page.indexOf(t));
+  // The page's order is a phone's: the card, the projects, the goals, the machine.
+  const orden = ["<Centro", "<ProyectosLista", "<Seccion show={ver.metas}", "<LaMaquina"].map((t) => page.indexOf(t));
   assert.ok(orden.every((n, k) => n > 0 && (k === 0 || n > orden[k - 1]!)), String(orden));
 });
 
@@ -112,10 +112,15 @@ test("La máquina and Metas read the same way: a title, labelled content, the wa
   const goals = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
   const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
   const metas = goals.slice(goals.indexOf("export function GoalsHome"), goals.indexOf("function MetaPrincipal"));
-  assert.match(bloque, /<h2 id="la-mac-titulo" className="in-h3">\{w\.machine\}<\/h2>/);
-  assert.match(metas, /<h2 id="metas-titulo" className="in-h3">\{w\.goals\}<\/h2>/);
+  // PLA-I124-1: neither is a box; each is its name in small capitals over its content.
+  assert.match(bloque, /<h2 id="la-mac-titulo" className="in-kicker">\{w\.machine\}<\/h2>/);
+  assert.match(metas, /<h2 id="metas-titulo" className="in-kicker">\{l\.titulo\}<\/h2>/);
+  assert.doesNotMatch(bloque + metas, /in-card/);
+  // What is not needed at rest opens in place: the machine's rows, the segments' key.
+  assert.match(bloque, /className="in-maquina in-abre"[^]*<div className="in-mas">\s*<dl className="in-filas">/);
+  assert.match(goals, /className="in-segs-ley in-mas"/);
   assert.match(bloque, /<Link to="\/machine" className="in-enlace">/);
-  assert.match(metas, /<Link to="\/goals" className="in-enlace">\{w\.seeGoals\}<\/Link>/);
+  assert.match(metas, /<Link to="\/ceo\?v=metas" className="in-enlace">\{w\.seeGoals\}<\/Link>/);
   // Neither card's title links anywhere on its own.
   for (const src of [bloque, metas]) {
     const cabeza = src.slice(src.indexOf("<h2"), src.indexOf("</h2>"));

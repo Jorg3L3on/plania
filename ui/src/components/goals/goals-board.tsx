@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { PlusIcon } from "lucide-react";
 import { Link } from "react-router";
-import { GoalDialog } from "@/components/goals/goal-dialog";
 import type { Goal } from "@/components/goals/model";
 import { api } from "@/lib/api";
 import { words } from "@/lib/i18n";
@@ -11,6 +9,7 @@ import { metasLinea, metasLineaTexto, metasLineaWords, metasPrincipales, porcent
 import { dayText } from "@/lib/due";
 import { Cifra } from "@/components/home/cifra";
 import { cn } from "@/lib/utils";
+import { desglosePorProyecto, metasWords } from "@/lib/metas";
 
 function useGoalNames() {
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
@@ -30,12 +29,13 @@ function useGoalNames() {
 // main goal and its share. «Ver metas» and «Nueva» close it either way.
 // Inicio's goals in the night look: a glass card under La máquina (the same title and foot), the main goal with its
 // share and its initiatives as segments, the others as a short list. Styles: barra-inicio.css (in-metas).
+// ADR 0025: it summarizes the company's goals only and says so; Urgente and Importante carry a chip (Normal none);
+// under the main goal, which projects make up its share. «Nueva» and «Ver metas» open Metas on Compañía.
 export function GoalsHome() {
   const w = words(GOALS_WORDS);
   const l = metasLineaWords();
   const list = useQuery({ queryKey: ["goals"], queryFn: () => api.goals() });
   const { projects } = useGoalNames();
-  const [open, setOpen] = useState(false);
   if (!list.data) return null;
   const goals = list.data.goals;
   const m = metasLinea(goals);
@@ -43,20 +43,29 @@ export function GoalsHome() {
   const { lista, mas } = metasPrincipales(goals);
   const [principal, ...resto] = lista;
   const otras = resto.length + mas;
+  const nombres = new Map(projects.map((p) => [p.slug, p.title]));
+  const desglose = principal ? desglosePorProyecto(principal, (slug) => nombres.get(slug) ?? slug) : [];
   return (
-    <section aria-labelledby="metas-titulo" className="in-card in-metas" data-metas-linea>
-      <div className="in-card-cabeza">
-        <h2 id="metas-titulo" className="in-h3">{w.goals}</h2>
-      </div>
+    // PLA-I124-1 (canvas «Inicio, mejor»): no box; the segments' key opens while the block is pointed at or focused.
+    <section aria-labelledby="metas-titulo" className="in-metas in-abre" data-metas-linea>
+      <h2 id="metas-titulo" className="in-kicker">{l.titulo}</h2>
 
       {principal ? (
         <>
           <MetaPrincipal goal={principal} />
+          {desglose.length > 0 ? (
+            <p className="in-meta-det tabular-nums" data-metas-desglose>
+              {desglose.map((d) => `${d.label} ${d.pct}%`).join(" · ")}
+            </p>
+          ) : null}
           {otras > 0 ? (
             <ul className="in-metas-resto" data-metas-resto>
               {resto.map((g) => (
                 <li key={g.id}>
-                  <span className="min-w-0 truncate" title={g.title}>{g.title}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <NivelChip nivel={g.priority} />
+                    <span className="min-w-0 truncate" title={g.title}>{g.title}</span>
+                  </span>
                   {g.progress.total > 0 ? (
                     <span className="in-metas-pct" title={w.progress(g.progress.done, g.progress.total)}>
                       {porcentaje(g.progress.done, g.progress.total)}%
@@ -74,14 +83,24 @@ export function GoalsHome() {
       )}
 
       <span className="in-metas-pie">
-        <button type="button" className="in-b sm" onClick={() => setOpen(true)} data-control="metas-nueva">
-          <PlusIcon className="size-4" aria-hidden /> {l.nueva}
-        </button>
-        {m.hay ? <Link to="/goals" className="in-enlace">{w.seeGoals}</Link> : null}
+        {m.hay ? <Link to="/ceo?v=metas" className="in-enlace">{w.seeGoals}</Link> : null}
+        <Link to="/ceo?v=metas&nueva" className="in-qi bi-abre" aria-label={l.nueva} data-control="metas-nueva">
+          <PlusIcon className="size-[18px]" aria-hidden />
+          <span className="bi-abre-t" aria-hidden>
+            {l.nueva}
+          </span>
+        </Link>
       </span>
-      <GoalDialog open={open} goal={null} projects={projects} parents={goals.filter((g) => g.project === null)} onOpenChange={setOpen} />
     </section>
   );
+}
+
+// Urgente and Importante only: Normal is the quiet default and carries nothing. The same two colours as Metas.
+const NIVEL_CLASE = { urgent: "toca", important: "mueve" } as const;
+function NivelChip({ nivel }: { nivel: string }) {
+  const mw = metasWords();
+  if (nivel !== "urgent" && nivel !== "important") return null;
+  return <span className={cn("in-chip w-fit", NIVEL_CLASE[nivel])} data-nivel={nivel}>{mw.nivel[nivel]}</span>;
 }
 
 const SEG_CLASE: Record<Segmento, string> = {
@@ -99,6 +118,7 @@ function MetaPrincipal({ goal }: { goal: Goal }) {
   const detalle = [total > 0 && l.tareasDe(done, total), goal.target_on && l.para(dayText(goal.target_on))].filter(Boolean).join(" · ");
   return (
     <div className="in-meta" data-meta-principal>
+      <NivelChip nivel={goal.priority} />
       <h3 className="in-meta-titulo">{goal.title}</h3>
       {goal.why.trim() ? <p className="in-meta-por">{goal.why}</p> : null}
       {total > 0 ? (
@@ -118,7 +138,7 @@ function MetaPrincipal({ goal }: { goal: Goal }) {
             ))}
           </span>
           {/* The key carries the counts, only for the kinds there are. */}
-          <span aria-hidden className="in-segs-ley">
+          <span aria-hidden className="in-segs-ley in-mas">
             {(["hecha", "enCurso", "porEmpezar"] as const).map((s) =>
               cuenta(s) > 0 ? (
                 <span key={s}>

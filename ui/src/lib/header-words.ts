@@ -10,6 +10,7 @@ export const HEADER_WORDS = defineWords({
     plomeria: "Plomería",
     // The kicker of the brief's settings sheet.
     brief: "Brief",
+    metas: "Metas",
     close: "Cerrar",
   },
   en: {
@@ -17,6 +18,7 @@ export const HEADER_WORDS = defineWords({
     corriente: "All",
     plomeria: "Plomería",
     brief: "Brief",
+    metas: "Goals",
     close: "Close",
   },
 });

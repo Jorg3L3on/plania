@@ -5,7 +5,7 @@ import { SCREEN_PATHS } from "./pantalla.js";
 // PLA-I2-10: the words are in CORRIENTE_LIB_WORDS, in both languages. TAB_NAME and MODES keep their Spanish for their
 // readers; the screen reads tabName() and modesOf().
 //   (nothing)                 the stream, every project by stage
-//   ?v=pedir|piezas           the global pages (piezas is the internal kit page). PLA-379: the Asistente page is gone;
+//   ?v=pedir|metas|piezas     the global pages (metas is ADR 0025, piezas the internal kit page). PLA-379: the Asistente page is gone;
 //                             ?v=asistente opens Pedir. PLA-I123-3: ?v=brief and ?v=tetoca are old addresses: each has
 //                             a page of its own (/brief, /te-toca) and lands there (movedPage)
 //   ?proyecto=<slug>[&t=<door>] a project: its Panel (PLA-I81, the entry), its list (t=todo, PLA-I64), or a door
@@ -14,7 +14,8 @@ import { SCREEN_PATHS } from "./pantalla.js";
 //   &paso=<K>                 PLA-I3-5: the step open in the side panel beside the list (the list stays); never with ver
 // The stream is the first screen; inside a project it shrinks to a strip on top.
 
-export const VIEWS = ["corriente", "tetoca", "pedir", "brief", "piezas"] as const;
+// ADR 0025: metas is the one place for goals (/ceo?v=metas).
+export const VIEWS = ["corriente", "tetoca", "pedir", "brief", "piezas", "metas"] as const;
 export type View = (typeof VIEWS)[number];
 
 // PLA-I64-7: inside a project there is one list (todo, the entry) and its doors: Archivo, Hecho, Equipo (with

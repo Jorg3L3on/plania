@@ -16,7 +16,6 @@ import { ProjectMark } from "@/components/plania-mark";
 import { Ico } from "@/components/noche-ico";
 import { IMAGE_TYPES, pastedFiles, pickImages } from "@/components/corriente/images";
 import { Dialog, DialogOverlay, DialogPortal } from "@/components/ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, uploadPedidoImages, type AskResult } from "@/lib/api";
 import { ASK_MAX, hrefOf, modesOf, nextMode, pedirPast, pedirPicture, pedirPlaceholder, slashFocuses, type AskMode } from "@/lib/corriente";
 import { askedLine } from "@/lib/edificio";
@@ -94,7 +93,7 @@ export function useAbrirPaleta(setAbierta: (v: boolean) => void, activo: boolean
 const pedidoHref = (slug: string | null, pregunta?: string) => hrefOf({ view: "pedir", extra: { ...(slug ? { p: slug } : {}), ...(pregunta ? { pregunta } : {}) } });
 
 /** PLA-I123-1 (boards Inicio, InicioMovil): the one way to ask with a pointer, on every screen: a round button at the
- *  bottom right, its name read aloud and never drawn, and «Lo pedido» beside it. On a phone it sits over the tab bar and
+ *  bottom right, and «Lo pedido» beside it. PLA-I124-1: each opens its name beside its icon while pointed at or focused, growing to the left; at rest they are icons. On a phone it sits over the tab bar and
  *  «Lo pedido» is inside the palette. It hides while a dialog is open (barra-inicio.css), so it covers no sheet.
  *  borrador: words or pictures wait unsent in the palette; a dot marks it and the name says it. */
 export function PedirFlotante({ onAbrir, proyectos, borrador = false }: { onAbrir: () => void; proyectos: ProyectoLista[]; borrador?: boolean }) {
@@ -103,16 +102,17 @@ export function PedirFlotante({ onAbrir, proyectos, borrador = false }: { onAbri
   const slug = proyectoInicial(proyectos.map((p) => p.slug), proyectoDeRuta(pathname, search), leerUltimo());
   return (
     <div className="bi-flota" data-pedir-flotante>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Link to={pedidoHref(slug)} className="bi-flota-past" aria-label={pedirPast()} data-control="lo-pedido">
-            <Ico name="historial" size={18} />
-          </Link>
-        </TooltipTrigger>
-        <TooltipContent side="top">{pedirPast()}</TooltipContent>
-      </Tooltip>
-      <button type="button" className="bi-flota-b" onClick={onAbrir} aria-label={borrador ? w.abrirBorrador : w.abrir} aria-haspopup="dialog" aria-keyshortcuts={`${mac ? "Meta+K" : "Control+K"} /`} data-control="paleta-abrir">
+      <Link to={pedidoHref(slug)} className="bi-flota-past bi-abre" aria-label={pedirPast()} data-control="lo-pedido">
+        <Ico name="historial" size={18} />
+        <span className="bi-abre-t" aria-hidden>
+          {pedirPast()}
+        </span>
+      </Link>
+      <button type="button" className="bi-flota-b bi-abre" onClick={onAbrir} aria-label={borrador ? w.abrirBorrador : w.abrir} aria-haspopup="dialog" aria-keyshortcuts={`${mac ? "Meta+K" : "Control+K"} /`} data-control="paleta-abrir">
         <Ico name="pedir" size={22} />
+        <span className="bi-abre-t" aria-hidden>
+          {w.abrir}
+        </span>
         {borrador ? <span className="bi-flota-dot" aria-hidden data-borrador /> : null}
       </button>
     </div>
