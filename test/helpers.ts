@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import pg from "pg";
+import { PAGE_KEY_HEADER, pageKey, sessionIn } from "../src/auth/session.js";
 import { resetPool } from "../src/db/client.js";
 import { MemoryCaminoKeyStore, useCaminoKeyStore } from "../src/camino/keys.js";
 import { migrate, readMigrations } from "../src/db/migrate.js";
@@ -34,8 +35,14 @@ class ScreenRequest extends Request {
     super(input, init);
     const h = this.headers;
     if (!/^(GET|HEAD)$/.test(this.method) && h.has("cookie") && !h.has("origin") && !h.has("sec-fetch-site")) h.set("origin", new URL(this.url).origin);
+    const session = h.has(PAGE_KEY_HEADER) ? null : sessionIn(h.get("cookie"));
+    if (session) h.set(PAGE_KEY_HEADER, pageKey(session.value));
   }
 }
+const PlainRequest = globalThis.Request;
+/** A request with what the caller wrote and nothing else, for app.fetch: what a page or a program that is not Plania's
+ *  sends. test/pla-394-*.ts use it; test/pla-394-pantalla.test.ts runs the screen's own code against the server. */
+export const bareRequest = (input: string, init?: RequestInit): Request => new PlainRequest(input, init);
 
 export function useTestEnv(): void {
   globalThis.Request = ScreenRequest;

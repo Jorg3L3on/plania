@@ -14,7 +14,8 @@ import { clearLightSettings, lightSettingsView, saveLightSettings, testLight } f
 import { clearFailures, noteFailure, waitSeconds } from "../auth/login-limit.js";
 import { storedPasswordHash } from "../install-state.js";
 import { LANGUAGES, installLanguage, languageChosen, saveLanguage } from "../language.js";
-import { endSession, hasSession, startSession } from "../auth/session.js";
+import { endAll, endOne } from "../auth/revoked.js";
+import { endSession, hasSession, sessionIn, sessionParts, startSession } from "../auth/session.js";
 import { issueToken, listTokens, revokeToken, TOKEN_SCOPES } from "../auth/tokens.js";
 import { withDb, type Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
@@ -184,7 +185,11 @@ api.use("/first-start/machine-check", async (c, next) => {
 });
 api.route("/first-start/machine-check", machineCheckRoutes());
 
-api.post("/logout", (c) => {
+// PLA-394: the session is over on the server too, so a copy of its cookie opens nothing. Only Plania's page ends it: who
+// has just the cookie gets it taken from his own browser.
+api.post("/logout", async (c) => {
+  const s = hasSession(c) ? sessionParts(sessionIn(c.req.header("Cookie"))?.value) : null;
+  if (s) await withDb((db) => endOne(db, s));
   endSession(c);
   return c.body(null, 204);
 });
@@ -253,6 +258,12 @@ api.use("*", async (c, next) => {
 });
 
 api.get("/session", (c) => c.body(null, 204));
+// PLA-394: every session on every device is over, this one too.
+api.post("/sessions/end-all", async (c) => {
+  await withDb((db) => endAll(db));
+  endSession(c);
+  return c.body(null, 204);
+});
 
 // PLA-I2-10: the owner changes the language in Plomería; the brief follows.
 api.put("/language", async (c) => {
@@ -788,7 +799,8 @@ api.get("/events", (c) =>
     const unsubscribe = bus.subscribe((event) => {
       void stream.writeSSE({ event: "change", data: JSON.stringify(event) });
     });
-    const heartbeat = setInterval(() => void stream.writeSSE({ event: "ping", data: "{}" }), HEARTBEAT_MS);
+    // A session that ended (PLA-394) hears nothing more.
+    const heartbeat = setInterval(() => void (hasSession(c) ? stream.writeSSE({ event: "ping", data: "{}" }) : stream.abort()), HEARTBEAT_MS);
     await stream.writeSSE({ event: "ready", data: "{}" });
     // Keep the stream open until the browser goes away.
     await new Promise<void>((resolve) =>

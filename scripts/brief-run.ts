@@ -3,7 +3,7 @@
 // cookie with SESSION_SECRET from .env, like the screen's login, and then follows the run until it ends.
 // Prints the run id and plain status lines only; never a token or a cookie.
 import { parseArgs } from "node:util";
-import { SESSION_COOKIE, createSession } from "../src/auth/session.js";
+import { SESSION_COOKIE, PAGE_KEY_HEADER, createSession, pageKey } from "../src/auth/session.js";
 
 const { values } = parseArgs({
   options: {
@@ -20,7 +20,8 @@ if (!(values.pass! in PASSES)) {
   process.exit(2);
 }
 const base = process.env.PLANIA_URL?.replace(/\/$/, "") || `http://127.0.0.1:${values.port ?? process.env.PORT ?? "3737"}`;
-const headers = { Cookie: `${SESSION_COOKIE}=${createSession()}`, "Content-Type": "application/json", Origin: new URL(base).origin };
+const session = createSession();
+const headers = { Cookie: `${SESSION_COOKIE}=${session}`, [PAGE_KEY_HEADER]: pageKey(session), "Content-Type": "application/json", Origin: new URL(base).origin };
 
 let res: Response;
 try {
