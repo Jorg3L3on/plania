@@ -6,9 +6,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { captureStills, projects, tasks, type Actor, type CaptureStill } from "../db/schema.js";
+import type { Q } from "../mcp/tx.js";
+import type { FailureReason } from "./reasons.js";
+import { captureStills, projects, tasks, type Actor, type CaptureStill, type StillProof } from "../db/schema.js";
 import { VIEWPORT_NAMES, VIEWPORTS, type CaptureSettings, type ViewportName } from "./settings.js";
 
 // Untied stills (no ticket) kept per page and viewport; stills tied to a ticket stay as its evidence.
@@ -56,15 +58,41 @@ export type StillInput = {
   viewport: string; // desktop | phone | a name from settings.capture.viewports (PLA-I105-1)
   width: number;
   height: number | null;
+  // PLA-I125-1: a new still always names its commit; recordStill refuses one that does not. The type stays open because
+  // a capture reads it from the checkout, where git may not answer.
   commit: string | null;
   branch: string | null;
+  roomId?: string | null; // PLA-I125-1: the room it was taken in
   actor: Actor;
   side?: "mira" | null; // PLA-I105-1: mira, a builder's look (PLA-I109-4: no before/after pairs any more)
   missing?: boolean;
   dirty?: boolean; // PLA-I105-1
+  reason?: FailureReason | null; // PLA-I125-1: why it failed; never kept on a good still
+  proof?: StillProof | null; // PLA-I125-1: what the camera saw
 } & ({ ok: true; png: Buffer; url: string | null; part?: { x: number; y: number; w: number; h: number } | null } | { ok: false; error: string; url: string | null });
 
+/** PLA-I125-1: a photo of an unknown version can never be proof of anything, so it is not kept. */
+export class StillWithoutCommit extends Error {
+  constructor(page: string) {
+    super(`a still of ${page} names no commit: the checkout it was taken in has none that git can read`);
+  }
+}
+
+const PROOF_MAX = 20;
+/** The camera's record as it is kept: bounded, and no address with its query, which may carry a session or a key. */
+const keptProof = (p: StillProof): StillProof => {
+  const bare = (u: string) => u.replace(/[?#].*$/s, "").slice(0, 500);
+  return {
+    url: bare(p.url),
+    http_status: p.http_status,
+    console_errors: p.console_errors.slice(0, PROOF_MAX).map((e) => e.slice(0, 500)),
+    failed_requests: p.failed_requests.slice(0, PROOF_MAX).map((r) => ({ url: bare(r.url), status: r.status, error: r.error?.slice(0, 300) ?? null })),
+  };
+};
+
 export async function recordStill(db: Db, slug: string, s: StillInput): Promise<CaptureStill> {
+  const commit = s.commit?.trim() || null;
+  if (!commit) throw new StillWithoutCommit(s.path);
   const file = s.ok ? putFile(slug, s.png) : null;
   const [row] = await db
     .insert(captureStills)
@@ -83,13 +111,16 @@ export async function recordStill(db: Db, slug: string, s: StillInput): Promise<
       file,
       bytes: s.ok ? s.png.length : null,
       url: s.url,
-      commit: s.commit,
+      commit,
       branch: s.branch,
+      roomId: s.roomId ?? null,
       actor: s.actor,
       side: s.side ?? null,
       missing: Boolean(s.missing),
       dirty: Boolean(s.dirty),
       part: s.ok ? (s.part ?? null) : null,
+      reason: s.ok ? null : (s.reason ?? null),
+      proof: s.proof ? keptProof(s.proof) : null,
     })
     .returning();
   return row!;
@@ -255,4 +286,69 @@ export async function stillFile(db: Db, slug: string, id: string): Promise<Buffe
 // The rows one run wrote, newest first (for the CLI's report and the tests).
 export async function runRows(db: Db, runId: string): Promise<CaptureStill[]> {
   return db.select().from(captureStills).where(eq(captureStills.runId, runId)).orderBy(desc(captureStills.takenAt));
+}
+
+// ---- PLA-I125-1: every other read of the stills. The store hands over rows; which of them a card shows is decided in
+// src/captures/proof.ts, and what a delivery must have is decided by its own rules (once.ts, access.ts, codigo-real.ts).
+
+/** These tickets' stills that came out, newest first. clean: only those taken with nothing uncommitted. */
+export async function stillsOfTasks(db: Q, taskIds: string[], o: { clean?: boolean } = {}): Promise<CaptureStill[]> {
+  if (!taskIds.length) return [];
+  return db
+    .select()
+    .from(captureStills)
+    .where(and(inArray(captureStills.taskId, taskIds), eq(captureStills.status, "ok"), ...(o.clean ? [eq(captureStills.dirty, false)] : [])))
+    .orderBy(desc(captureStills.takenAt), desc(captureStills.id));
+}
+
+/** A ticket's looks (side «mira»), newest first. clean: only the ones that came out with nothing uncommitted. */
+export async function looksOf(db: Q, taskId: string, o: { clean?: boolean } = {}): Promise<CaptureStill[]> {
+  return db
+    .select()
+    .from(captureStills)
+    .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira"), ...(o.clean ? [eq(captureStills.status, "ok"), eq(captureStills.dirty, false)] : [])))
+    .orderBy(desc(captureStills.takenAt), desc(captureStills.id));
+}
+
+/** Stills by their ids. */
+export async function stillsById(db: Q, ids: string[]): Promise<CaptureStill[]> {
+  return ids.length ? db.select().from(captureStills).where(inArray(captureStills.id, ids)) : [];
+}
+
+/** The other clean photos of one page and size in the project, newest first: what the page looked like at other commits. */
+export async function samePageStills(db: Q, a: { projectId: string; path: string; viewport: string; not: string }): Promise<CaptureStill[]> {
+  return db
+    .select()
+    .from(captureStills)
+    .where(and(eq(captureStills.projectId, a.projectId), eq(captureStills.path, a.path), eq(captureStills.viewport, a.viewport), eq(captureStills.status, "ok"), eq(captureStills.dirty, false), isNotNull(captureStills.commit), ne(captureStills.id, a.not)))
+    .orderBy(desc(captureStills.takenAt))
+    .limit(20);
+}
+
+/** The addresses the project's good photos were asked at and landed on, the newest first (the Mapa looks one up). */
+export async function photographedPaths(db: Q, projectId: string): Promise<{ path: string; url: string | null }[]> {
+  const r = await db.execute<{ path: string; url: string | null }>(sql`
+    select path, url from capture_stills where project_id = ${projectId} and status = 'ok'
+    group by path, url order by max(taken_at) desc`);
+  return r.rows;
+}
+
+/** By address, the newest plain desktop still: a good one, or a failed one of the Mapa's own passes (key mapa-…). */
+export async function mapStills(db: Q, projectId: string): Promise<{ id: string; path: string; url: string | null; taken_at: Date | string; status: string; error: string | null }[]> {
+  const r = await db.execute<{ id: string; path: string; url: string | null; taken_at: Date | string; status: string; error: string | null }>(sql`
+    select distinct on (path) id, path, url, taken_at, status, error from capture_stills
+    where project_id = ${projectId} and viewport = 'desktop' and side is null and not dirty
+      and (status = 'ok' or page_key like 'mapa-%')
+    order by path, taken_at desc`);
+  return r.rows;
+}
+
+/** Ties the stills of one capture to the room they were taken in. Only those of the room's own commit. */
+export async function tieToRoom(tx: Q, room: { id: string; commit: string }, runId: string): Promise<number> {
+  const rows = await tx
+    .update(captureStills)
+    .set({ roomId: room.id })
+    .where(and(eq(captureStills.runId, runId), eq(sql`lower(${captureStills.commit})`, room.commit)))
+    .returning({ id: captureStills.id });
+  return rows.length;
 }

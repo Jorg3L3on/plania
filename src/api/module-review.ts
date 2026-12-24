@@ -28,7 +28,7 @@ import { isOneBranch } from "../runner/one-branch.js";
 import { anyAtEnd } from "../asking/levels.js";
 import { mismatchedOf, ownerLooks } from "../asking/at-end.js";
 import type { Assumed } from "../asking/assumed.js";
-import { fotosDelCambio, type FotosDelCambio } from "../captures/fotos-cambio.js";
+import { closePhotos, finalProof, type FotoCambio, type FotosDelCambio } from "../captures/proof.js";
 
 export const MODULE_REVIEW = "modulo.revision";
 // PLA-I99-12: the landing (src/api/landing.ts) asks the same question before it asks this review.
@@ -247,9 +247,10 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
 }
 
 /** PLA-I99-4: what the module review card shows from the initiative's close: QA's findings, each with the title of the
- *  step it names. PLA-I109-2: photos stays empty (the regression set is not shown). */
+ *  step it names, and its photos of the whole app at the version he is asked about (PLA-I125-1: they were dropped here,
+ *  so a final review showed older ones). The screen draws none of them on its own yet. */
 export type CloseCard = {
-  photos: { label: string; path: string; viewport: string; image_url: string }[];
+  photos: Pick<FotoCambio, "label" | "path" | "viewport" | "image_url" | "commit" | "taken_at">[];
   findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
   notes: string | null;
   qa: boolean;
@@ -265,12 +266,13 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
   for (const r of rows) {
     if (!r.taskId) continue;
     const shown = await closeShownOf(db, r.taskId);
-    // PLA-I109-2: the close's own pages are no longer shown (no regression gallery): what QA found is.
-    if (!shown?.qa) continue;
+    if (!shown) continue;
+    const photos = await closePhotos(db, r.slug, r.taskId);
+    if (!shown.qa && !photos.length) continue;
     const keys = [...new Set(shown.findings.map((f) => f.step).filter((k): k is string => !!k))];
     const titled = keys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, r.projectId!), inArray(tasks.key, keys))) : [];
     out.set((r.payload as { question_id: string }).question_id, {
-      photos: [],
+      photos: photos.map(({ label, path, viewport, image_url, commit, taken_at }) => ({ label, path, viewport, image_url, commit, taken_at })),
       findings: shown.findings.map((f) => ({ ...f, step_title: titled.find((t) => t.key === f.step)?.title ?? null })),
       notes: shown.notes,
       qa: shown.qa,
@@ -284,7 +286,7 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
 /**
  * PLA-I109-2: «Fotos del cambio» for the owner's final card, by review question id: every step of the initiative in
  * order, with its builder's own photos of the change (framed on the part that changed), and the steps that change no
- * screen said as such (src/captures/fotos-cambio.ts), and the close's findings. No before, no pass after the close, no
+ * screen said as such (src/captures/proof.ts, only of the version he is asked about), and the close's findings. No before, no pass after the close, no
  * regression gallery.
  */
 export async function finalFotos(db: Db, questionIds: string[]): Promise<{ closes: Map<string, CloseCard>; fotos: Map<string, FotosDelCambio> }> {
@@ -339,7 +341,7 @@ async function initiativeFotos(db: Db, questionIds: string[]): Promise<Map<strin
   for (const r of rows) {
     if (!r.taskId || !r.taskKey) continue;
     const { question_id } = r.payload as { question_id: string };
-    const read = await fotosDelCambio(db, r.slug, r.taskKey, await changesAskedAt(db, r.taskId, question_id));
+    const read = await finalProof(db, r.slug, r.taskKey, await changesAskedAt(db, r.taskId, question_id));
     if (read?.pasos.length) out.set(question_id, read);
   }
   return out;

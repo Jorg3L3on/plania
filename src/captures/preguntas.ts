@@ -9,13 +9,14 @@ import { randomUUID } from "node:crypto";
 import { ownerName } from "../owner.js";
 import { defineWords, say } from "../words.js";
 import path from "node:path";
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agents, captureStills, projects, tasks, threadMessages, threads, type Project, type Task } from "../db/schema.js";
+import { agents, projects, tasks, threadMessages, threads, type Project, type Task } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { enqueueWake } from "../runner/events.js";
 import { cropRaster, decodePng, encodePng } from "./png.js";
-import { capturesDir, imageUrl, putFile, readFile } from "./store.js";
+import { pinnedStill } from "./proof.js";
+import { capturesDir, imageUrl, readFile, recordStill } from "./store.js";
 
 // PLA-I109-3: a pin sits on a photo of the change (the builder's own look, side 'mira'); there is no before.
 export type Marca = { vista: string; width: "desktop" | "phone"; x: number; y: number; note: string };
@@ -86,44 +87,36 @@ export async function marcasText(db: Db, slug: string, key: string, marcas: Marc
   const crops: string[] = [];
   for (const [i, m] of marcas.entries()) {
     const label = t.muestra?.vistas.find((v) => v.key === m.vista)?.label ?? m.vista;
-    const [s] = await db
-      .select()
-      .from(captureStills)
-      .where(and(eq(captureStills.taskId, t.id), eq(captureStills.pageKey, m.vista), eq(captureStills.side, "mira"), eq(captureStills.viewport, m.width), eq(captureStills.status, "ok"), eq(captureStills.dirty, false)))
-      .orderBy(desc(captureStills.takenAt))
-      .limit(1);
+    const s = await pinnedStill(db, t.id, m.vista, m.width);
     let where = "";
     const png = s?.file ? readFile(p.slug, s.file) : null;
     const r = png ? decodePng(png) : null;
-    if (s && r) {
+    // PLA-I125-1: a photo from before stills named their commit gets no crop; the pin's words still go.
+    if (s?.commit && r) {
       // The pin's y is a share of the whole page; the crop is about a screen high around it.
       const w = r.width * 0.36;
       const h = Math.min(r.height * 0.3, r.width * 0.4);
       const crop = encodePng(cropRaster(r, m.x * r.width - w / 2, m.y * r.height - h / 2, w, h));
-      const file = putFile(p.slug, crop);
-      const [row] = await db
-        .insert(captureStills)
-        .values({
-          projectId: p.id,
-          taskId: t.id,
-          runId: randomUUID(),
-          pageKey: `marca-${i + 1}-${m.vista}`.slice(0, 40),
-          pageLabel: `Marca ${i + 1} · ${label}`.slice(0, 60),
-          path: s.path,
-          viewport: m.width,
-          width: Math.round(w),
-          height: Math.round(h),
-          status: "ok",
-          file,
-          bytes: crop.length,
-          actor: { agent: "owner", session_id: "screen" },
-          side: null, // the crop is no photo of the change
-          commit: s.commit,
-          branch: s.branch,
-        })
-        .returning({ id: captureStills.id });
-      where = `${say(PREGUNTAS_WORDS).photo}${path.join(capturesDir(), p.slug, file)} (${imageUrl(p.slug, row!.id)})`;
-      crops.push(row!.id);
+      const row = await recordStill(db, p.slug, {
+        projectId: p.id,
+        taskId: t.id,
+        runId: randomUUID(),
+        pageKey: `marca-${i + 1}-${m.vista}`.slice(0, 40),
+        pageLabel: `Marca ${i + 1} · ${label}`.slice(0, 60),
+        path: s.path,
+        viewport: m.width,
+        width: Math.round(w),
+        height: Math.round(h),
+        actor: { agent: "owner", session_id: "screen" },
+        side: null, // the crop is no photo of the change
+        commit: s.commit,
+        branch: s.branch,
+        ok: true,
+        png: crop,
+        url: null,
+      });
+      where = `${say(PREGUNTAS_WORDS).photo}${path.join(capturesDir(), p.slug, row.file!)} (${imageUrl(p.slug, row.id)})`;
+      crops.push(row.id);
     }
     const w = say(PREGUNTAS_WORDS);
     const pos = w.pos(Math.round(m.x * 100), Math.round(m.y * 100));

@@ -10,15 +10,17 @@
 //
 // A project whose map was never read (or failed) keeps the older rule: UI-file globs and the plan's mark (PLA-I109-2).
 // A diff that cannot be read stays unknown: tasks.cambio null, and the step asks (src/asking/at-end.ts ownerLooks).
-import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { appMapPartNames, appMapParts, appMapScreens, appMaps, captureStills, events, type Task } from "../db/schema.js";
+import { appMapPartNames, appMapParts, appMapScreens, appMaps, events, type Task } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
 import { routePattern } from "../screen/map/photos.js";
 import { screensReached } from "../screen/map/reach.js";
 import type { Alcance } from "../../ui/src/lib/lo-que-alcanza.js";
 import type { Cambio, Muestra } from "./muestra.js";
 import { CHANGE_SIZES } from "./once.js";
+import { looksOf, samePageStills } from "./store.js";
+import { sameCommit } from "./version.js";
 
 /** The reach a finish read, on the step (hidden from its history; «Lo que alcanza» and the run report read it). */
 export const STEP_REACH = "step.reach";
@@ -66,11 +68,6 @@ export function viewsOnScreens(m: Muestra, routes: readonly string[]): { muestra
   return { muestra: kept.length ? { ...m, vistas: kept } : null, dropped };
 }
 
-const sameCommit = (a: string, b: string): boolean => {
-  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
-  return x.length <= y.length ? y.startsWith(x) : x.startsWith(y);
-};
-
 /**
  * «Igual»: a view whose newest clean photo of the delivered commit, at every size, is the same image (the store keys an
  * image by its hash) as the newest clean photo of the same path and size taken of another commit (the builder's look
@@ -78,26 +75,17 @@ const sameCommit = (a: string, b: string): boolean => {
  */
 export async function igualViews(tx: Q, projectId: string, taskId: string, m: Pick<Muestra, "vistas">, commit: string | null | undefined): Promise<{ same: string[]; all: boolean }> {
   if (!commit || !m.vistas.length) return { same: [], all: false };
-  const mine = await tx
-    .select({ id: captureStills.id, pageKey: captureStills.pageKey, path: captureStills.path, viewport: captureStills.viewport, file: captureStills.file, commit: captureStills.commit })
-    .from(captureStills)
-    .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira"), eq(captureStills.status, "ok"), eq(captureStills.dirty, false), isNotNull(captureStills.file)))
-    .orderBy(desc(captureStills.takenAt));
+  const mine = await looksOf(tx, taskId, { clean: true });
   const same: string[] = [];
   for (const v of m.vistas) {
     let all = true;
     for (const size of CHANGE_SIZES) {
-      const own = mine.find((r) => (r.pageKey === v.key || r.path === v.path) && r.viewport === size && !!r.commit && sameCommit(r.commit, commit));
+      const own = mine.find((r) => (r.pageKey === v.key || r.path === v.path) && r.viewport === size && sameCommit(r.commit, commit));
       if (!own?.file) {
         all = false;
         break;
       }
-      const before = await tx
-        .select({ file: captureStills.file, commit: captureStills.commit })
-        .from(captureStills)
-        .where(and(eq(captureStills.projectId, projectId), eq(captureStills.path, own.path), eq(captureStills.viewport, size), eq(captureStills.status, "ok"), eq(captureStills.dirty, false), isNotNull(captureStills.commit), ne(captureStills.id, own.id)))
-        .orderBy(desc(captureStills.takenAt))
-        .limit(20);
+      const before = await samePageStills(tx, { projectId, path: own.path, viewport: size, not: own.id });
       const base = before.find((r) => !!r.commit && !sameCommit(r.commit, commit));
       if (!base || base.file !== own.file) {
         all = false;

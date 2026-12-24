@@ -381,7 +381,7 @@
     "knip(exports)": 1
   },
   "src/captures/preguntas.ts": {
-    "plania(write-through-writetx)": 2
+    "plania(write-through-writetx)": 1
   },
   "src/captures/probador.ts": {
     "import(no-cycle)": 1

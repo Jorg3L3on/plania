@@ -3,8 +3,8 @@
 // step In review or landed, at least one not published yet), Plania closes it once, on its branch:
 //   1. the verify entries marked close (settings.qa.verify[].when, PLA-I99-2), run in a working copy of the branch, in
 //      the heavy lane;
-//   2. the project's whole photo set (every page of settings.capture, not only the screens one step changed), on a
-//      throwaway copy of the app's database, like the QA lane's photos;
+//   2. the project's whole photo set (every page of settings.capture, not only the screens one step changed), in the room
+//      of that exact commit (PLA-I125-1, src/captures/rooms.ts);
 //   3. one result on the initiative (kind verify), and the close's events on it (close.started, close.passed or
 //      close.failed);
 //   4. only then the owner is asked: the module review waits for a passed close (closeCleared, src/api/module-review.ts).
@@ -23,12 +23,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, projects, tasks, type Actor, type Agent, type Project, type Task } from "../db/schema.js";
 import { checkoutEnv, runCapture, shellExec, type CaptureSummary } from "../captures/run.js";
-import { makeCopyDatabase, PRUEBA_WORDS, syncEnvFile, type CopyDb } from "../captures/prueba.js";
+import { holdRoom, prepareRoom, sweepRooms } from "../captures/rooms.js";
+import { tieToRoom } from "../captures/store.js";
 import { measuredWaits } from "../captures/waits.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { isOneBranch } from "./one-branch.js";
-import { warmCopyOf } from "../captures/look.js";
 import { addResult } from "../mcp/evidence.js";
 import { ToolError } from "../mcp/errors.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
@@ -95,8 +95,6 @@ export const CLOSE_WORDS = defineWords({
 // queueQa and runResult (PLA-I99-4): how the close's one QA run is queued and read back; the runner's by default.
 export type CloseDeps = QaDeps & {
   wait?: boolean;
-  // PLA-I108-10: the initiative's warm copy, when it is up (src/captures/look.ts).
-  warmCopy?: typeof warmCopyOf;
   queueQa?: (input: { qa: Agent; project: Project; key: string; now: Date }) => Promise<{ runId: string } | { held: string }>;
   runResult?: (runId: string) => Promise<{ status: string; text: string | null } | null>;
 };
@@ -118,6 +116,8 @@ export type CloseSweep = { started: number; held: number; qa_queued: number };
 export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}): Promise<CloseSweep> {
   const out: CloseSweep = { started: 0, held: 0, qa_queued: 0 };
   const env = deps.env ?? process.env;
+  // PLA-I125-1: the rooms of a version that is no longer the head go first, paused or not: they hold a folder and a database.
+  await sweepRooms(db, { env, ...(deps.git ? { git: deps.git } : {}), ...(deps.worktreeRoot ? { worktreeRoot: deps.worktreeRoot } : {}) }).catch((e) => closeLog(`rooms: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   const settings = await loadSettings(db);
   if (settings.companyPaused) return out;
   const inits = await db
@@ -321,37 +321,37 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     return;
   }
 
-  // 2. The whole photo set: every page, on a throwaway copy of the app's database. Photos never send anything back.
-  let shot: CaptureSummary | null = null;
+  // 2. The whole photo set: every page, in the commit's own room. Photos never send anything back.
+  let shot = null as CaptureSummary | null;
   let photoError: string | null = null;
   const cs = p.settings.capture;
   if (photos && cs && !supported("stills")) photoError = NO_DISPONIBLE;
   else if (photos && cs) {
-    // PLA-I108-10: the initiative's warm copy (the one its builders looked at, in this same folder) is «después» when
-    // it is up: no second database, no second server. Otherwise the close starts its own, as before.
-    const warm = await (deps.warmCopy ?? warmCopyOf)(db, p.slug, i.key, cwd).catch(() => null);
-    const port = warm ? 0 : await (deps.freePort ?? freePort)();
-    const base = warm?.base_url ?? `http://localhost:${port}`;
-    let started: StartedApp | null = null;
-    let copy: Extract<CopyDb, { ok: true }> | null = null;
-    try {
-      let envFile: string | null = warm?.env_file ?? null;
-      if (cs.database && !warm) {
-        envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
-        const got = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt: cwd, envFile, cfg: cs.database, suffix: "_cierre", purpose: say(PRUEBA_WORDS).dbQa(p.slug) });
-        if (!got.ok) return machineFail(db, p, i, tries, w.noApp(got.error), "photos", head);
-        copy = got;
+    // PLA-I125-1: in the room of this exact commit: its own checkout and its own database, that no builder touched and
+    // nothing else uses. The room stays up after the photos (the owner's review is of this version) and goes when the
+    // branch moves on (sweepRooms). Before, the photos came from the builders' warm copy (PLA-I108-10): its server could
+    // still be on an earlier commit, and its data was whatever the steps had left in it.
+    const room = await prepareRoom(db, { project: p, initiative: i, commit: head, lend: [cwd] }, { git, env, ...(deps.exec ? { exec: deps.exec } : {}), ...(deps.worktreeRoot ? { worktreeRoot: deps.worktreeRoot } : {}), ...(deps.copyDatabase ? { copyDatabase: deps.copyDatabase } : {}) });
+    if (!room.ok) return machineFail(db, p, i, tries, w.noApp(room.error), "photos", head);
+    const failure = await holdRoom(room.room.id, async (): Promise<string | null> => {
+      let started: StartedApp | null = null;
+      try {
+        const port = await (deps.freePort ?? freePort)();
+        const base = `http://localhost:${port}`;
+        const roomEnv = room.env(port);
+        started = await (deps.startApp ?? startApp)({ cwd: room.room.path, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: roomEnv });
+        if (!started.ok) return started.error ?? "?";
+        const taken = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: room.room.path, base_url: base, commit: head, branch: made.branch, task_key: i.key, actor: closeActor(), env: roomEnv }, deps.captureDeps);
+        shot = taken;
+        await writeTx(db, p, closeCtx(), (tx) => tieToRoom(tx, room.room, taken.run_id));
+      } catch (e) {
+        photoError = cut(e instanceof Error ? e.message : String(e), 300);
+      } finally {
+        await started?.stop().catch(() => undefined);
       }
-      const dbEnv = warm?.env ?? copy?.env ?? {};
-      if (!warm) started = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
-      if (started && !started.ok) return machineFail(db, p, i, tries, w.noApp(started.error ?? "?"), "photos", head);
-      shot = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: i.key, actor: closeActor(), env: dbEnv }, deps.captureDeps);
-    } catch (e) {
-      photoError = cut(e instanceof Error ? e.message : String(e), 300);
-    } finally {
-      await started?.stop().catch(() => undefined);
-      await copy?.drop().catch(() => undefined);
-    }
+      return null;
+    });
+    if (failure) return machineFail(db, p, i, tries, w.noApp(failure), "photos", head);
   }
 
   // 3. With a QA agent, the checks and photos are recorded as checked and the one QA run is queued; the close passes or

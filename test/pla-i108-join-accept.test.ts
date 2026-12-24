@@ -303,7 +303,8 @@ test("c: the owner's final card of an initiative carries each step's photos of t
   assert.ok(first?.final, "the owner's one card");
   const qid = String(first.id).replace(/^q-/, "");
   await raw.query("update tasks set se_ve = false where key = $1", [ini.steps[1]]);
-  await seedLooks(db, "fotos", ini.steps[0]!, [{ key: "portada", label: "Portada", path: "/" }], sha("a"));
+  // PLA-I125-1: the branch ends at the second step's commit, and that is the version he is asked about.
+  await seedLooks(db, "fotos", ini.steps[0]!, [{ key: "portada", label: "Portada", path: "/" }], sha("b"));
   const f = (await card()).fotos as Json;
   assert.equal(f.key, ini.i);
   assert.deepEqual(
@@ -358,7 +359,7 @@ test("c: the photos from before the owner's last request for changes are marked 
     await ev(ini.i, "modulo.revision", { question_id: id, steps: ini.steps });
     return id;
   };
-  const olds = async (qid: string) => (await finalFotos(db, [qid])).fotos.get(qid)!.pasos.map((p) => p.fotos.map((x) => x.old));
+  const olds = async (qid: string) => (await finalFotos(db, [qid])).fotos.get(qid)!.pasos.map((p) => [...p.fotos, ...p.trabajo].map((x) => x.old));
   const first = await review(170, "Se ve horrible");
   assert.deepEqual(await olds(first), [[false, false], [false, false]], "a first review: its own answer marks nothing");
   const now = await review(1, null);

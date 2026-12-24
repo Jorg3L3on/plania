@@ -13,11 +13,12 @@
 import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { captureStills, projects, tasks } from "../../db/schema.js";
+import { projects, tasks } from "../../db/schema.js";
 import type { Ctx } from "../../mcp/tx.js";
 import { ST } from "../../state/status.js";
+import { photographedPaths } from "../../captures/store.js";
 import { rolesOf, type CaptureSettings } from "../../captures/settings.js";
 import { defineWords, say } from "../../words.js";
 import type { Browser, SavedCookie } from "../../captures/camara/tipos.js";
@@ -294,10 +295,8 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   if (!wanted.length) return { ok: false, error: "NOTHING_TO_TAKE" };
 
   const [p] = await db.select({ id: projects.id, settings: projects.settings }).from(projects).where(eq(projects.slug, slug)).limit(1);
-  const rows = await db.execute<{ path: string; url: string | null }>(sql`
-    select path, url from ${captureStills} where ${captureStills.projectId} = ${p!.id} and ${captureStills.status} = 'ok'
-    group by path, url order by max(${captureStills.takenAt}) desc`);
-  const seen = [...new Set(rows.rows.flatMap((r) => [pathOf(r.path), pathOf(r.url)]).filter((x): x is string => !!x))];
+  const rows = await photographedPaths(db, p!.id);
+  const seen = [...new Set(rows.flatMap((r) => [pathOf(r.path), pathOf(r.url)]).filter((x): x is string => !!x))];
   // PLA-386: a value route's address is looked up in the copy that is up, through its links: the copy is reseeded on
   // each start, so the record of an earlier photo may be gone. The newest seen address is kept for when no link leads there.
   const paths = resolvePaths(all, [], all);

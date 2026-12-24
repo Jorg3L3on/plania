@@ -506,29 +506,10 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   const envFile = syncEnvFile(repo, wt, p.settings.maquinas);
 
   // Dependencies, once per lockfile.
-  const install = installCommand(wt, s);
-  if (install) {
-    const mark = path.join(wt, "node_modules", ".plania-prueba");
-    const hash = install.hash;
-    const had = existsSync(mark) ? readFileSync(mark, "utf8").trim() : null;
-    // PLA-I73-4: the project's own checkout with the same lockfile lends its modules as an instant clone.
-    // PLA-I87-13: never at the same time as QA's install of the same project.
-    const failedInstall = await withInstallLock(c.slug, async () => {
-      if (had !== hash && (await cloneModules(repo, wt, (cmd, o) => (deps.exec ?? shellExec)(cmd, { ...o, env: checkoutEnv() })))) {
-        mkdirSync(path.dirname(mark), { recursive: true });
-        writeFileSync(mark, hash);
-      } else if (had !== hash) {
-        const r = await (deps.exec ?? shellExec)(install.command, { cwd: wt, timeoutMs: 600_000, env: checkoutEnv() });
-        if (r.code !== 0) return tailOf(r.stderr || r.stdout);
-        mkdirSync(path.dirname(mark), { recursive: true });
-        writeFileSync(mark, hash);
-      }
-      return null;
-    });
-    if (failedInstall !== null) {
-      c.tail = failedInstall;
-      return fail(db, c, w.noInstall(install.command));
-    }
+  const modules = await prepareModules(c.slug, [repo], wt, s);
+  if (!modules.ok) {
+    c.tail = modules.tail;
+    return fail(db, c, w.noInstall(modules.command));
   }
   lap("install");
   if (copies.get(c.id) !== c || c.stopping) return;
@@ -705,6 +686,33 @@ export function installCommand(wt: string, s: Pick<CaptureSettings, "install_com
   const scripts = installScripts(wt);
   if (scripts.length) h.update(JSON.stringify(scripts));
   return { command, hash: h.digest("hex") };
+}
+
+/** A checkout's dependencies, once per lockfile.
+ * PLA-I73-4: a checkout of the same project with the same lockfile lends its modules as an instant clone.
+ * PLA-I87-13: never at the same time as QA's install of the same project.
+ * PLA-I125-1: shared by the copies and the rooms (src/captures/rooms.ts). */
+export async function prepareModules(slug: string, lenders: string[], wt: string, s: Pick<CaptureSettings, "install_command">, run?: Exec): Promise<{ ok: true } | { ok: false; command: string; tail: string[] }> {
+  const install = installCommand(wt, s);
+  if (!install) return { ok: true };
+  const exec = run ?? deps.exec ?? shellExec;
+  const mark = path.join(wt, "node_modules", ".plania-prueba");
+  const had = existsSync(mark) ? readFileSync(mark, "utf8").trim() : null;
+  if (had === install.hash) return { ok: true };
+  return withInstallLock(slug, async () => {
+    let lent = false;
+    for (const from of lenders) {
+      lent = await cloneModules(from, wt, (cmd, o) => exec(cmd, { ...o, env: checkoutEnv() }));
+      if (lent) break;
+    }
+    if (!lent) {
+      const r = await exec(install.command, { cwd: wt, timeoutMs: 600_000, env: checkoutEnv() });
+      if (r.code !== 0) return { ok: false as const, command: install.command, tail: tailOf(r.stderr || r.stdout) };
+    }
+    mkdirSync(path.dirname(mark), { recursive: true });
+    writeFileSync(mark, install.hash);
+    return { ok: true as const };
+  });
 }
 
 let portLock: Promise<unknown> = Promise.resolve();
@@ -992,7 +1000,7 @@ export function envValue(text: string, name: string): string | null {
 }
 
 /** The delivery database's URL: the app's URL with its database name + _entrega. Null for anything unexpected. */
-export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_chequeo" | "_qa" | "_cierre" | "_ensayo" | `_mira_${string}` = "_entrega"): { url: string; name: string } | null {
+export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_chequeo" | "_qa" | "_cierre" | "_ensayo" | `_mira_${string}` | `_sala_${string}` = "_entrega"): { url: string; name: string } | null {
   let u: URL;
   try {
     u = new URL(base);
@@ -1061,10 +1069,11 @@ export const resetPlantillasForTests = (): void => plantillas.clear();
 /** A throwaway copy of the app's database for a checkout: a copy of the database the app's env file names (local
  * Postgres only), migrated to the checkout's branch, registered as a footprint. PLA-191: El Probador's copies and
  * QA's photo pass share it. The URLs go in the environment, never in a command line. */
-export type CopyDb = { ok: true; env: Record<string, string>; name: string; drop: () => Promise<void> } | { ok: false; error: string; tail: string[] };
+// from (PLA-I125-1): what its rows are a copy of: the template and when it was built, or the app's database now.
+export type CopyDb = { ok: true; env: Record<string, string>; name: string; drop: () => Promise<void>; from?: string } | { ok: false; error: string; tail: string[] };
 export async function makeCopyDatabase(
   db: Db,
-  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_antes" | "_qa" | "_chequeo" | "_cierre" | `_mira_${string}`; purpose: string; footprints?: boolean },
+  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_antes" | "_qa" | "_chequeo" | `_mira_${string}` | `_sala_${string}`; purpose: string; footprints?: boolean },
 ): Promise<CopyDb> {
   const { slug, wt, envFile, cfg, suffix } = input;
   const w = say(PRUEBA_WORDS);
@@ -1091,6 +1100,7 @@ export async function makeCopyDatabase(
     if (footprints) await releaseFootprint(db, { project: slug, kind: "database", locator }, ctx()).catch(() => undefined);
   };
   let copied = tplCmd ? await exec(tplCmd, { cwd: wt, timeoutMs: 120_000, env }) : null;
+  const from = tpl && copied?.code === 0 ? `${tpl}@${plantillas.get(entregaUrl(base, "_plantilla")!.url) ?? 0}` : `${locator.replace(target.name, "")}@${Date.now()}`;
   if (!copied || copied.code !== 0) copied = await exec(dumpCmd, { cwd: wt, timeoutMs: 300_000, env });
   if (copied.code !== 0) {
     await drop();
@@ -1108,7 +1118,7 @@ export async function makeCopyDatabase(
     await drop();
     return { ok: false, error: seeded.error, tail: seeded.tail };
   }
-  return { ok: true, env: { [cfg.env_var]: target.url }, name: target.name, drop };
+  return { ok: true, env: { [cfg.env_var]: target.url }, name: target.name, drop, from };
 }
 
 /** PLA-I92-4: what a command run in a copy's checkout sees: the app's own env file (as the owner's commands do when

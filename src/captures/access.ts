@@ -5,11 +5,12 @@
 // and the second pass failed the same way. Now only a failure of the code returns the step (the view's route answers
 // not-found, a server error or the framework's error page); a selector that is not there, a missing permission, a
 // sign-in that did not work or a slow page leave a note on the delivery and the step stays where it is.
-import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { captureStills, type Project } from "../db/schema.js";
+import type { Project } from "../db/schema.js";
 import type { Muestra } from "./muestra.js";
 import { accountOf, rolesOf } from "./settings.js";
+import { looksOf } from "./store.js";
+import { sameCommit } from "./version.js";
 
 /** The page crashed: the framework's error page or a 5xx (RUN_WORDS crash and answered, in both languages). */
 /** The account was not let in: sent back to the login, a 401 or 403, or the sign-in itself did not work. */
@@ -19,11 +20,6 @@ const DENIED = /pidió entrar otra vez|asked to sign in again|respondió 40[13]\
  * signed in on this same copy before (RUN_WORDS tooMany and signedBefore, in both languages). */
 const MACHINE_SIGN_IN = /demasiados intentos de entrar|too many sign-in attempts|ya había entrado en esta copia|had signed in on this copy before/;
 export const machineSignIn = (error: string | null | undefined): boolean => !!error && MACHINE_SIGN_IN.test(error);
-
-const sameCommit = (a: string, b: string): boolean => {
-  const [x, y] = [a.trim().toLowerCase(), b.trim().toLowerCase()];
-  return !!x && !!y && (x.startsWith(y) || y.startsWith(x));
-};
 
 export const accessDenied = (error: string | null | undefined): boolean => !!error && DENIED.test(error);
 
@@ -37,11 +33,7 @@ export async function viewAccessIssue(db: Db, p: Pick<Project, "settings">, task
   if (!muestra || !s?.session) return null;
   const behind = muestra.vistas.map((v, i) => ({ v, i })).filter(({ v }) => v.session || v.as);
   if (!behind.length) return null;
-  const rows = await db
-    .select({ pageKey: captureStills.pageKey, path: captureStills.path, status: captureStills.status, error: captureStills.error, url: captureStills.url, commit: captureStills.commit, dirty: captureStills.dirty })
-    .from(captureStills)
-    .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira")))
-    .orderBy(desc(captureStills.takenAt), desc(captureStills.id));
+  const rows = await looksOf(db, taskId);
   for (const { v, i } of behind) {
     const mine = rows.filter((r) => r.pageKey === v.key || r.path === v.path);
     const last = mine[0];
@@ -51,7 +43,7 @@ export async function viewAccessIssue(db: Db, p: Pick<Project, "settings">, task
     // PLA-346: nor does a later failed look when a good photo of this view exists at the delivered commit, taken with
     // a clean folder (the commit of the failed look itself when the delivery names none).
     const at = commit?.trim() || last.commit;
-    if (at && mine.some((r) => r.status === "ok" && !r.dirty && !!r.commit && sameCommit(r.commit, at))) continue;
+    if (at && mine.some((r) => r.status === "ok" && !r.dirty && sameCommit(r.commit, at))) continue;
     // A photo that landed on another page (url kept on an error row) is how an app sends away an account it does not
     // let in; the row's own words say which page.
     if (!accessDenied(last.error) && !last.url) continue;
