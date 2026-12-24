@@ -31,6 +31,7 @@ import { Btn, Label } from "./parts";
 import { publicarHojaWords } from "@/lib/publicar-hoja";
 import { PublicarCamino, PublicarCuerpo, PublicarSalio } from "./publicar-hoja";
 import { Aviso, Filas, HIcon, Ok, Tick } from "./hojas-parts";
+import { useGuardarMeta } from "./use-guardar-meta";
 
 // NEWPROJ-6: the readiness list's way to the project's Ajustes door (opening it closes the sheet).
 const AjustesLink = ({ slug }: { slug: string }) => (
@@ -604,7 +605,6 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobad
 export const Meta = ({ p, onClose }: { p: OrgProject; onClose: () => void }) => {
   const w = words(HOJAS_WORDS);
   const mw = metasWords();
-  const client = useQueryClient();
   const goalId = p.rumbo?.goal_id ?? null;
   const list = useQuery({ queryKey: ["goals"], queryFn: () => api.goals() });
   const all = list.data?.goals ?? [];
@@ -617,16 +617,7 @@ export const Meta = ({ p, onClose }: { p: OrgProject; onClose: () => void }) => 
   const [date, setDate] = useState(p.rumbo?.target_on ?? "");
   const [parents, setParents] = useState<string[] | null>(null);
   const chosen = parents ?? actual?.parent_ids ?? [];
-  const save = useMutation({
-    mutationFn: (body: GoalWrite) => (goalId ? api.patchGoal(goalId, body) : api.createGoal({ ...body, project: p.slug })),
-    onSuccess: () => {
-      toast(goalId ? w.goalUpdated : w.goalCreated);
-      void client.invalidateQueries({ queryKey: ["company"] });
-      void client.invalidateQueries({ queryKey: ["goals"] });
-      onClose();
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? w.goalFailedCode(e.code) : w.goalFailed),
-  });
+  const save = useGuardarMeta(p, onClose);
   const metasHref = hrefOf({ view: "metas" });
   return (
     <Hoja label={w.goalLabel} title={w.whereGoes(p.title)} onClose={onClose} wide>

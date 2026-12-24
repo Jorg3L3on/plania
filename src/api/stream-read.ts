@@ -17,12 +17,12 @@ const doneList = sql.join(DONE_LIKE.map((x) => sql`${x}`), sql`, `);
 export const LANDED_HOURS = 26;
 
 /**
- * PLA-I120-1: the idea stages a thing did not go through, of those before `until`: the ones its route leaves out, and
- * the ones that left no doc (an idea ordered straight to the board has no research to show).
+ * PLA-I120-1: the idea stages a thing does not go through: the ones its route leaves out, also those still ahead, and
+ * of the ones before `until`, those that left no doc (an idea ordered straight to the board has no research to show).
  */
 export function stagesSkipped(route: readonly string[] | null, docTitles: ReadonlySet<string>, until: Stage): Stage[] {
   const out: readonly Stage[] = skippedOf(route);
-  return STAGES.slice(1, STAGES.indexOf(until)).filter((s) => out.includes(s) || !docTitles.has(STAGE_DOCS[s as Exclude<Stage, "ready">].doc));
+  return STAGES.slice(1).filter((s) => out.includes(s) || (STAGES.indexOf(s) < STAGES.indexOf(until) && !docTitles.has(STAGE_DOCS[s as Exclude<Stage, "ready">].doc)));
 }
 
 export async function streamRead(db: Db, now = new Date()) {

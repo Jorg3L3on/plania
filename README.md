@@ -1078,9 +1078,10 @@ The screen speaks the install's language, Spanish or English, chosen at first st
 system themes. Times arrive as UTC and show in the browser's local time.
 
 - `/` (Proyectos) is the home page: every project on one page, its work on the stage where it stands, and what waits on
-  the owner. La máquina is a small city on the right of the headline: a window per port, database and working copy,
-  amber when it has no owner, and a link to its page. «Agregar proyecto» opens a wizard in three steps. With no project
-  the page is the first-delivery guide. `/ceo`, its old address, redirects here.
+  the owner. A press on a thing opens it in place, with its question to answer. La máquina is a small city on the right
+  of the headline: a window per port, database and working copy, amber when it has no owner, and a link to its page.
+  «Agregar proyecto» opens a wizard in three steps. With no project the page is the first-delivery guide. `/ceo`, its
+  old address, redirects here.
 - `/inbox` lists everything waiting on the owner: open questions, human actions, a release and footprint.
   The header shows the count. `/tokens` issues and revokes agent tokens.
 - `/p/<slug>` opens the project in La corriente (`/?proyecto=<slug>`), and `?task=KEY` opens that step, idea or

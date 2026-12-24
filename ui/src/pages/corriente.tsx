@@ -49,7 +49,8 @@ import { PedirFlota } from "@/components/corriente/pedir-flota";
 import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Piezas } from "@/components/corriente/piezas";
 import { ProjectBar } from "@/components/corriente/strip";
-import { Stream, type StreamLinks } from "@/components/corriente/stream";
+import { Stream } from "@/components/corriente/stream";
+import type { StreamLinks } from "@/components/corriente/via";
 import { Cabeza, Todo, nudgeWhy, type TodoLinks } from "@/components/corriente/todo";
 import { Panel } from "@/components/corriente/panel";
 import { PasoLado } from "@/components/corriente/lado";
@@ -761,7 +762,6 @@ export const CorrientePage = () => {
           maquina={<LaMaquina nowMs={now} />}
           todos={todos}
           projects={listed}
-          now={now}
           timeZone={timeZone}
           acts={acts}
           links={streamLinks}

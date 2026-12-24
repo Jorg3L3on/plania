@@ -27,17 +27,27 @@ Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned 
 `/` with no project is Todos, the home page: every project on one page. The header holds only its three places, Todos,
 Metas (`/?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
 
-- **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
-  on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
-  (a play that starts exactly that step, or puts it first) and `wait`. Things whose paths do not touch share a line. A
-  busy row says «Ver N más», and never hides what waits on the owner or is being worked on.
-- **The path**: a check per stage it went through, a ring per one it skipped: left out by its route, or passed with no
-  stage doc (`stagesSkipped`, `src/api/stream-read.ts`). Work that came from no idea starts at Lista.
+- **Rows** (`ui/src/lib/todos.ts`, pure): one per project, and in it a line per thing (`cosasOf`, the project list's own
+  rule), «Las vías» (`components/corriente/via.tsx`). A line is the thing's name, a track of seven stops with the one
+  where it stands lit, and its one action. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red),
+  `ready` (a button that starts exactly that step, or puts it first) and `wait`; each lit stop also has its own sign, so
+  no kind depends on the colour alone. A busy row says «Ver N más», and never hides what waits on the owner or is being
+  worked on.
+- **The track**: a filled stop per stage it went through, a ring per one it skipped: left out by its route, or passed
+  with no stage doc (`stagesSkipped`, `src/api/stream-read.ts`, which also names the ones its route leaves out ahead).
+  Work that came from no idea starts at Lista. Under the mouse, a stop says its name.
+- **An open line**: a press anywhere on a line but its action opens it in place, one at a time: the track large, with a
+  link to what was done at each stop behind it and «Sigue» on the next, then what it waits for. Esc closes it and gives
+  the focus back. What was typed and not sent stays while the page is open.
+- **One kind at a time** (`kindsOf`, `onlyKind`): buttons beside «Activos», only when there is more than one kind. They
+  count as the headline does.
 - **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline
   reads it. The app bar's Te toca (`/te-toca`, below; the old `/?v=tetoca` lands there) has its own.
-- **Hecho hoy**: the server sends what landed in the last 26 h and the screen keeps the owner's own day.
-- **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
-  makes. Deliveries still open where they are reviewed.
+- **Hecho hoy** (`ancla.tsx`): the server sends what landed in the last 26 h and the screen keeps the owner's own day. Its
+  list opens in a panel beside the count; on a phone the project's line only says how many.
+- **Answers in place** (`responder.tsx`, `fijar-meta.tsx`): inside the open line, with the calls Te toca makes: a question
+  is one field, a choice or a plan brings its card, and a missing goal is one sentence, with «Añadir fecha y porqué» to
+  the whole sheet. Deliveries still open where they are reviewed.
 - **Stopped**: the headline and one «Reanudar la compañía»; nothing can be started, questions can be answered.
 - **La máquina** (`components/home/la-maquina.tsx`, `ui/src/lib/ciudad.ts`): a small city on the right of the headline,
   above «Agregar proyecto»: a tower for the live ports, one for the databases and one for the working copies, a window per
@@ -57,6 +67,8 @@ Metas (`/?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3
   step at a time, Atrás and the step's own action at the foot. It carries the dark tokens itself, so it stays night in
   the light theme too. Both also share the fields that add a project (`components/agregar/campos.tsx`), their state
   (`use-agregar-proyecto.ts`) and the added project (`proyecto-agregado.tsx`).
+
+Under 1240 px the track goes below its thing, and on a phone the project's name goes over its lines.
 
 Styles: `ui/src/todos.css` (`tds-*`; `td-*` is the project's own list). Tests: `test/i120-todos.test.ts`,
 `test/inicio-secciones.test.ts` (the guide and La máquina), `test/guia-wizard.test.ts` (the wizard) and

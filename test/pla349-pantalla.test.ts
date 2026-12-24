@@ -74,10 +74,7 @@ test("the screen's source: the card's title is an h3 in a ficha, the photo capti
   const css = read("index.css");
   assert.match(css, /\.cor-ajustes-cuando-fila code \{ flex: 1 1 100%;/);
   assert.match(css, /\.cor-pend-pie \{ position: sticky; bottom: 0;/);
-  // In the answer panel of Proyectos the pinned answers are solid, in the panel's own colour: the night --cor-surface is
-  // see-through and the card read through the buttons.
-  const todos = read("todos.css");
-  const panel = /\n\.tds-pop \{[^}]*background: (#[0-9a-f]{6});/.exec(todos)?.[1];
-  assert.ok(panel);
-  assert.match(todos, new RegExp(`\\.tds-pop-card \\.cor-pend-pie \\{ position: sticky;[^}]*background: ${panel};`));
+  // In a line of Proyectos the card opens at its whole height, so its answers stay in the flow: pinned, the night's
+  // see-through --cor-surface let the card read through the buttons.
+  assert.match(read("todos.css"), /\.tds-tarjeta \.cor-pend-pie \{ position: static;[^}]*background: none;/);
 });
