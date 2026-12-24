@@ -7,15 +7,15 @@
 // Nothing here stops a close or sends a step back: the owner decides with the result in front of him.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { captureStills, checks, events, results, tasks, type CaptureRoom, type Project } from "../../db/schema.js";
+import { checks, events, results, tasks, type CaptureRoom, type Project } from "../../db/schema.js";
 import { writeTx, type Ctx } from "../../mcp/tx.js";
 import { ST } from "../../state/status.js";
 import { defineWords, say } from "../../words.js";
 import { loadRoomDatos } from "../prueba.js";
 import { runCapture, type CaptureDeps, type CaptureInput, type CaptureSummary, type KeptBrowsers, type ViewPage } from "../run.js";
-import { capturesDir, imageUrl, tieToRoom } from "../store.js";
+import { capturesDir, imageUrl, stillsOfTasks, tieToRoom } from "../store.js";
 import { sameCommit } from "../version.js";
 import { judge } from "./comprobar.js";
 import { pageReadScript, type PageRead } from "./pagina.js";
@@ -125,7 +125,7 @@ async function take(db: Db, { project: p, initiative: i, room, branch, base_url,
   const steps = (await db.select().from(tasks).where(and(eq(tasks.parentId, i.id), eq(tasks.kind, "ticket"), sql`${tasks.status} <> ${ST.wontDo}`)).orderBy(asc(tasks.phase), asc(tasks.createdAt))).filter((t) => t.muestra?.vistas.length);
   // The rows each step's pages need, in the order the steps were built. A room that was already tested has them.
   const url = env[p.settings.capture?.database?.env_var ?? "DATABASE_URL"];
-  const [before] = await db.select({ id: captureStills.id }).from(captureStills).where(and(eq(captureStills.roomId, room.id), inArray(captureStills.taskId, steps.length ? steps.map((s) => s.id) : [i.id]))).limit(1);
+  const before = (await stillsOfTasks(db, steps.map((t) => t.id))).some((x) => x.roomId === room.id);
   if (url && !before) for (const s of steps) if (s.muestra!.datos) await (deps.loadDatos ?? loadRoomDatos)(url, room.path, s.muestra!.datos);
 
   const capture = deps.capture ?? runCapture;

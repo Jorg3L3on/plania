@@ -55,6 +55,7 @@ const STEPS = [
   { title: "Tu función y Contra la crítica", checks: ["Tu función está arriba", "Una prueba con dos cuentas confirma que nunca aparece en pantalla la línea de otra persona"], frase: "Lo tuyo va primero: Tu función y Contra la crítica.", scroll: "#funcion" },
   { title: "Lo que sigue y Si te gustó", checks: ["Se ve «Si te gustó»"], frase: "Al final: Lo que sigue y Si te gustó.", scroll: "main" },
   { title: "Dónde verla", checks: ["Dice «En la plataforma de siempre»"], frase: "Debajo está Dónde verla.", scroll: "main" },
+  { title: "Sinopsis", checks: ["Se ve la sinopsis"], frase: "Al final está Sinopsis.", scroll: "main" },
 ];
 let n = 0;
 /** An initiative delivered at one commit, with a room row for it (no folder: the rehearsal app is what runs). */
@@ -135,7 +136,7 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
     assert.equal(v.error, null);
     await settle(i);
     const r = (await finalResult(db, "zigzag", i.key))!;
-    assert.deepEqual([r.state, r.commit, r.count, r.dropped, r.reviewer], ["ready", sha("a"), { total: 5, there: 5, half: 0, missing: 0 }, 0, "none"]);
+    assert.deepEqual([r.state, r.commit, r.count, r.dropped, r.reviewer], ["ready", sha("a"), { total: 6, there: 6, half: 0, missing: 0 }, 0, "none"]);
     assert.deepEqual(r.room, { id: i.room.id, commit: sha("a"), open: true });
     assert.deepEqual(r.items.map((x) => [x.name, x.state, x.sentence, x.step]), [
       ["Tu función", "there", null, i.steps[0]],
@@ -143,6 +144,7 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
       ["Lo que sigue", "there", null, i.steps[1]],
       ["Si te gustó", "there", null, i.steps[1]],
       ["Dónde verla", "there", null, i.steps[2]],
+      ["Sinopsis", "there", null, i.steps[3]],
     ]);
     for (const x of r.items) assert.ok(x.photo?.commit === sha("a") && x.photo.proof === "current" && x.photo.part!.h > 20 && x.photo.image_url, x.name);
     assert.notDeepEqual(r.items[0]!.photo!.part, r.items[1]!.photo!.part, "each framed on its own part of the page");
@@ -160,10 +162,12 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
         ["Lo que sigue", "missing", [["missing", 2, "No se ve «Lo que sigue» en la página."]]],
         ["Si te gustó", "there", []],
         ["Dónde verla", "half", [["overlap", 2, "Otra parte se encima en «Dónde verla» y tapa «En la plataforma de siempre, hasta enero.»."]]],
+        // What lets the pointer through hides too, when its layers add up (the backdrop of FIL-I95 on a computer).
+        ["Sinopsis", "half", [["overlap", 2, "Otra parte se encima en «Sinopsis» y tapa «Sinopsis»."]]],
       ],
     );
     assert.ok(v.items.every((x) => x.proof), "even a missing thing has the photo of the page it is missing from");
-    assert.match(verdictLine(v), /^De las 5 cosas que pediste: 1 está, 3 a medias, 1 falta\. No hubo revisor/);
+    assert.match(verdictLine(v), /^De las 6 cosas que pediste: 1 está, 4 a medias, 1 falta\. No hubo revisor/);
     // The one asked thing with a check of its own that is there closes it; the rest stay open, waiting.
     assert.deepEqual([await checksOf(i.steps[0]!), await checksOf(i.steps[1]!)], [[{ n: 1, done: false, waiting: false }, { n: 2, done: false, waiting: false }], [{ n: 1, done: true, waiting: false }]]);
   });
@@ -198,12 +202,12 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
       { asked: key("Tu función"), kind: "repeated", text: "Arena, gusanos y mucho silencio" },
     ]);
     assert.deepEqual(got.kept.map((k) => k.sentence), ["«Relacionadas» sigue debajo de «Si te gustó»: son dos listas para lo mismo."]);
-    assert.deepEqual(got.dropped.map((d) => d.why), ["not_on_page", "not_on_page", "not_on_page", "already_found"]);
+    assert.deepEqual(got.dropped.map((d) => d.why), ["asked_for", "not_on_page", "not_on_page", "already_found"]);
     await settle(i, "ran", 1);
     const r = (await finalResult(db, "zigzag", i.key))!;
     assert.deepEqual([r.reviewer, r.dropped], ["ran", 4], "three nobody confirmed and one claim in its report; the known one is no claim");
-    assert.deepEqual(r.items.map((x) => [x.name, x.state, x.findings.map((f) => f.kind)]), [["Tu función", "half", ["disagree", "repeated"]], ["Contra la crítica", "half", ["covered"]], ["Lo que sigue", "missing", ["missing"]], ["Si te gustó", "half", ["leftover"]], ["Dónde verla", "half", ["overlap"]]]);
-    assert.doesNotMatch(JSON.stringify(r), /Sinopsis|botón rojo/);
+    assert.deepEqual(r.items.map((x) => [x.name, x.state, x.findings.map((f) => f.kind)]), [["Tu función", "half", ["disagree", "repeated"]], ["Contra la crítica", "half", ["covered"]], ["Lo que sigue", "missing", ["missing"]], ["Si te gustó", "half", ["leftover"]], ["Dónde verla", "half", ["overlap"]], ["Sinopsis", "half", ["overlap"]]]);
+    assert.doesNotMatch(JSON.stringify(r), /«Sinopsis» sigue|botón rojo/);
     // The round ended: nothing more goes in.
     assert.equal(await code(propose(i, qa, [{ asked: key("Si te gustó"), kind: "overlap" }])), "VERDICT_NOT_OPEN");
   });
@@ -222,10 +226,10 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
   });
 
   test("a page the change broke is said; a copy that never answered is not blamed on the change", { timeout: 120_000 }, async () => {
-    const broken = await initiative("/roto", sha("f"), STEPS.slice(2));
+    const broken = await initiative("/roto", sha("f"), STEPS.slice(2, 3));
     const v = await round(broken);
     assert.deepEqual(v.items.map((x) => [x.state, x.sentence]), [["missing", "La página donde debe estar «Dónde verla» no abre."]]);
-    const down = await initiative("/ficha", sha("9"), STEPS.slice(2));
+    const down = await initiative("/ficha", sha("9"), STEPS.slice(2, 3));
     const w = await testInRoom(db, { project: await findProject(db, "zigzag"), initiative: down, room: down.room, branch: "b", base_url: "http://127.0.0.1:9", env: {}, ctx: CLOSE });
     assert.ok(w.error);
     await settle(down);

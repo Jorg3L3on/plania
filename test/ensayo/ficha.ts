@@ -3,10 +3,14 @@
 const css = `<style>
   main{max-width:700px;margin:0 auto;padding:0 16px}section{margin:0 0 24px}h1,h2{margin:0 0 8px}p{margin:0 0 8px}
   .cartas{display:flex;gap:8px}.cartas a{display:block}.cartas svg{display:block;width:60px;height:80px;background:#8020a0}
+  /* Decoration that lets the pointer through: the grain and the tint hide nothing; the picture under two shades does. */
+  .grano,.velo,.velo *{position:absolute;inset:0;pointer-events:none}.grano{opacity:.08;background:#fff}.tinte{background:linear-gradient(180deg,rgb(14 17 20/.5),rgb(14 17 20/0))}
+  .foto{width:100%;height:100%;opacity:.6}.sombra{background:linear-gradient(90deg,rgb(14 17 20/.85),rgb(14 17 20/.2)),linear-gradient(180deg,rgb(14 17 20/.7),rgb(14 17 20/.2))}
   nav{display:none}
   @media (max-width:500px){nav{display:flex;position:fixed;left:0;right:0;bottom:0;height:80px;background:#101418;color:#fff}}
 </style>`;
 const cards = (names: string[]) => `<div class="cartas">${names.map((n) => `<a href="/inicio"><svg></svg>${n}</a>`).join("")}</div>`;
+const PIXEL = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%23802040'/%3E%3C/svg%3E";
 const FRASE = "Arena, gusanos y mucho silencio entre todos.";
 
 export function fichaDePelicula(rota: boolean): string {
@@ -19,6 +23,6 @@ export function fichaDePelicula(rota: boolean): string {
   ${rota ? `<section style="height:200px"><h2>Relacionadas</h2>${cards(["Marte", "Gravedad", "Luna", "Interior"])}</section>` : ""}
   <section style="position:relative;height:120px"><h2>Dónde verla</h2><p>En la plataforma de siempre, hasta enero.</p>${rota ? `<div style="position:absolute;left:0;top:30px;width:420px;max-width:100%;height:50px;background:#d02020"></div>` : ""}</section>
   ${rota ? "" : `<section style="height:160px"><h2>Lo que sigue</h2><p>La segunda parte, el año que viene.</p></section>`}
-  <section style="height:160px"><h2>Sinopsis</h2><p>Un joven hereda un planeta y un problema.</p></section>
-  </main><nav><a href="/inicio">Inicio</a><a href="/inicio">Buscar</a></nav></body></html>`;
+  <section style="position:relative;height:160px"><h2>Sinopsis</h2><p>Un joven hereda un planeta y un problema.</p><div class="velo">${rota ? `<img class="foto" alt="" src="${PIXEL}"><div class="sombra"></div>` : `<canvas class="foto"></canvas><div class="tinte"></div>`}</div></section>
+  <div class="grano"></div></main><nav><a href="/inicio">Inicio</a><a href="/inicio">Buscar</a></nav></body></html>`;
 }

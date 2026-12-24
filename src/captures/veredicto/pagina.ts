@@ -144,6 +144,42 @@ export const pageReadScript = (find: { selectors: string[]; words: string[] } = 
     if (alpha(s.backgroundColor) >= least || s.backgroundImage.includes('url(')) return true;
     return [...e.childNodes].some((c) => c.nodeType === 3 && clean(c.data));
   };
+  // How much a layer of decoration hides at the very least, 0 to 1: its picture's or its gradient's clearest spot, faded
+  // as it and what holds it are. What cannot be known (a blend, a mask, a picture that cannot be read) hides nothing.
+  const veils = new Map();
+  const veil = (e) => {
+    if (veils.has(e)) return veils.get(e);
+    let fade = 1;
+    for (let p = e; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.mixBlendMode !== 'normal' || (s.maskImage && s.maskImage !== 'none') || (s.clipPath && s.clipPath !== 'none')) fade = 0;
+      fade *= parseFloat(s.opacity);
+    }
+    const s = getComputedStyle(e);
+    let through = 1 - alpha(s.backgroundColor);
+    for (const g of s.backgroundImage.split(/,\\s*(?=[a-z-]+-gradient\\(|url\\()/)) {
+      const stops = g.includes('-gradient(') ? g.match(/rgba?\\([^)]+\\)|(?:color|oklch|oklab|lab|lch)\\([^)]+\\)|transparent/g) : null;
+      if (stops) through *= 1 - Math.min(...stops.map(alpha));
+    }
+    if (/^(IMG|CANVAS)$/.test(e.tagName) && fade) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = c.height = 8;
+        const d = c.getContext('2d');
+        d.drawImage(e, 0, 0, 8, 8);
+        const px = d.getImageData(0, 0, 8, 8).data;
+        let least = 255;
+        for (let k = 3; k < px.length; k += 4) least = Math.min(least, px[k]);
+        through *= 1 - least / 255;
+      } catch {
+        // Another site's picture cannot be read, but a JPEG has no clear spot whoever serves it.
+        if (e.complete && e.naturalWidth && /\\.jpe?g(?![a-z])/i.test(decodeURIComponent(e.currentSrc))) through = 0;
+      }
+    }
+    const v = fade * (1 - through);
+    veils.set(e, v);
+    return v;
+  };
   // The part of a text that shows inside the boxes that cut it (a rail that scrolls sideways, a line cut short).
   const seen = (e) => {
     const range = document.createRange();
@@ -168,13 +204,15 @@ export const pageReadScript = (find: { selectors: string[]; words: string[] } = 
       const x = b.l + (b.r - b.l) * fx, y = b.t + (b.b - b.t) * fy;
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
       points += 1;
+      let clear = 1, hides = null;
       for (const o of document.elementsFromPoint(x, y)) {
         if (o === e || o.contains(e) || e.contains(o)) break;
         const bar = barOf(o);
         if (bar && bar.side === 'window') continue;
         // Glass is still in the way of what is read behind it: a bar counts from a faint colour on.
         if (bar) { if (painted(o, 0.2) || getComputedStyle(o).backdropFilter !== 'none' && !!getComputedStyle(o).backdropFilter) { hits[bar.side] += 1; break; } continue; }
-        if (still.has(o) && !clean(o.textContent)) continue;
+        // Decoration lets the pointer through: one layer is a tint, several one over the other can hide a text whole.
+        if (still.has(o) && !clean(o.textContent)) { const v = veil(o); if (v) { hides ||= o; clear *= 1 - v; } if (clear > 0.3) continue; hits.other.set(hides, (hits.other.get(hides) || 0) + 1); break; }
         if (painted(o, 0.6)) { hits.other.set(o, (hits.other.get(o) || 0) + 1); break; }
       }
     }
