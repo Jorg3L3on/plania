@@ -18,7 +18,10 @@ test("the Te toca count: it rolls, and nothing loops on a page open all day", ()
 
 test("La máquina's warning crossfades when it changes, and not on first paint", () => {
   const parts = read("components/home/la-maquina.tsx");
-  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("function fmtKb"));
+  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("const Apagadas"));
   assert.match(cambia, /<AnimatePresence initial=\{false\} mode="popLayout">/);
-  assert.match(parts, /<Cambia clave=\{orden\}>/);
+  assert.match(parts, /<Cambia clave=\{pendiente\}>/);
+  assert.doesNotMatch(parts, /repeat|infinite/, "no loop on a page open all day");
+  const css = read("todos.css");
+  assert.match(css, /prefers-reduced-motion: reduce\) \{[^@]*\.tds-v:is\(:hover, :active\) \{ transform: none; \}/);
 });

@@ -39,10 +39,15 @@ Metas (`/?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3
 - **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
   makes. Deliveries still open where they are reviewed.
 - **Stopped**: the headline and one «Reanudar la compañía»; nothing can be started, questions can be answered.
-- **La máquina** (`components/home/la-maquina.tsx`): a strip on the right of the headline, above «Agregar proyecto», with
-  the live ports (two by name, then how many more), the databases with the worktrees' size and Orden. Its one link, «Ver
-  la máquina, N avisos», opens the machine's page (`/machine`). It sits centred on the headline, under «Reanudar la
-  compañía» while the company is stopped, and after the projects on a phone.
+- **La máquina** (`components/home/la-maquina.tsx`, `ui/src/lib/ciudad.ts`): a small city on the right of the headline,
+  above «Agregar proyecto»: a tower for the live ports, one for the databases and one for the working copies, a window per
+  thing. Amber has no owner or is stale, green is a live port, blue-grey is in use. A fourth tower appears only when
+  something else (a container, a browser) needs a look. More than fit end in «+N», which opens the machine's page
+  (`/machine`), as «Ver la máquina» does; that link also counts the findings no window stands for (a failed backup).
+  Pressing a window, or «N sin dueño», opens its card (`la-maquina-ficha.tsx`): what it is, whose, and the command that
+  removes it, to copy. Plania never runs it. On a phone the databases' tower goes in front and the card is a sheet.
+  It sits centred on the headline, under «Reanudar la compañía» while the company is stopped, and after the projects on a
+  phone.
 - **The first delivery** (`components/home/guia-primera-entrega.tsx`, `ui/src/lib/inicio-secciones.ts`): with no project
   the guide is the page, under its own welcome; with one it is a line above the headline until the first task goes out.
   Its wizard is `components/home/guia-wizard.tsx`.

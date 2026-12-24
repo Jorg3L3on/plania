@@ -1,4 +1,5 @@
-// La máquina's warnings on Proyectos (components/home/la-maquina.tsx): the count per kind and the total beside its name.
+// La máquina's warnings on Proyectos (components/home/la-maquina.tsx): an orphan or stale row is a window there, and the
+// findings no window stands for (`hallazgos`) are counted on the link to the machine's page.
 // Pure and type-only imports, so the node tests load it (test/avisos-maquina.test.ts).
 import type { MachineFinding, MachineTotals } from "./types.js";
 
