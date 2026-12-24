@@ -17,6 +17,7 @@ export async function readReviewMode(db: Q): Promise<ReviewMode> {
 
 /** An upsert of the one row that sets only this. */
 export async function setReviewMode(db: Q, review: ReviewMode): Promise<ReviewMode> {
+  // oxlint-disable-next-line plania/write-through-writetx -- the owner's own preference, like setting.ts: no task, no event
   await db
     .insert(ownerProfile)
     .values({ id: 1, review, updatedAt: sql`now()` })

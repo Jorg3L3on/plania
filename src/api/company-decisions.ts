@@ -57,6 +57,7 @@ import { MODULE_REVIEW_WORDS, finalFotos, finalCards, type CloseCard, type Final
 import { finalResult, type FotosDelCambio } from "../captures/proof.js";
 import type { Result } from "../captures/veredicto/tipos.js";
 import { isFinalReview } from "../runner/review-marks.js";
+// oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
 import { answerReview } from "./review-answer.js";
 import { questionsWithPo } from "../asking/at-end.js";
 import { cleanMarcas, marcasText, sinMarcas } from "../captures/preguntas.js";

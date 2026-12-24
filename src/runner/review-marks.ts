@@ -29,5 +29,5 @@ export async function approvedCommit(db: Q, questionId: string): Promise<string 
 }
 
 /** Whether a question's answer already went to whoever builds, as a column of a query on questions. */
-export const sentToFix = (question: { id: SQL.Aliased | unknown; taskId: unknown }): SQL<boolean> =>
+export const sentToFix = (question: { id: unknown; taskId: unknown }): SQL<boolean> =>
   sql<boolean>`exists (select 1 from events e where e.task_id = ${question.taskId} and e.type = ${REVIEW_EV.fixes} and e.payload->>'question_id' = ${question.id}::text)`;

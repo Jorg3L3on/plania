@@ -21,8 +21,11 @@ import type { ResultItem } from "../captures/veredicto/tipos.js";
 import { initiativeHead, sameCommit } from "../captures/version.js";
 import type { Db } from "../db/client.js";
 import { agents, events, tasks, type Project, type Task } from "../db/schema.js";
+// oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
 import { answerInTx } from "../mcp/questions.js";
+// oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
 import { webCtx, writeTx } from "../mcp/tx.js";
+// oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
 import { createTask, setTask } from "../mcp/writes.js";
 import { ownerName } from "../owner.js";
 import { queueWake, serviceAgent } from "../runner/events.js";

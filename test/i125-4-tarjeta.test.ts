@@ -97,7 +97,7 @@ describe("the answers", () => {
       assert.ok(said.includes(path.join(TMP, "cine")), "and its file on this machine");
     }
     for (const k of [0, 2, 4, 5]) assert.equal(await statusOf(i.steps[k]!), "In review", "what is right is not touched");
-    assert.deepEqual((await wakes([half, missing])).map((w) => [w.key, w.role]), [[half, "taller"], [missing, "taller"]].sort());
+    assert.deepEqual((await wakes([half, missing])).map((w) => [w.key, w.role]), [[half, "taller"], [missing, "taller"]].sort((a, b) => a[0]!.localeCompare(b[0]!)));
     // Delivering them again changes nothing and wakes nobody.
     const before = (await raw.query("select count(*)::int as n from events where task_id = any(select id from tasks where parent_id = $1)", [i.id])).rows[0].n;
     await deliverFixes(db, await findProject(db, "cine"), i.decision.slice(2));
@@ -175,7 +175,7 @@ describe("Plania Light", () => {
     const d = await cardOf(i.decision);
     const card = (await buildCards(db, [d])).get(d.id)!.card;
     assert.match(card.body, /^Está construida y ya la probé\. De 6 cosas, 2 no quedaron\./);
-    assert.deepEqual(card.findings, ["Tú contra la crítica · a medias: La crítica sale con dos notas distintas: 88 % y 8/10.", "Si te gustó · no está: «Si te gustó» no aparece en la ficha."]);
+    assert.deepEqual(card.findings, ["Tú contra la crítica · a medias: La crítica sale con dos notas distintas: 88 % y 8/10.", "Si te gustó · falta: «Si te gustó» no aparece en la ficha."]);
     assert.ok(card.photos.length > 0);
     assert.deepEqual(inputOf(d, { action: "approve" } as never), { action: "elegir", option: 1, commit: sha("a") });
     // The same words on a newer version are another card: an answer to the old one no longer applies.
