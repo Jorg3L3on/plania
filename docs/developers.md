@@ -38,7 +38,7 @@ a one-line fix; CI no longer does it for you.
 |---|---|---|---|
 | `ci.yml` · Build and tests (ubuntu-latest) | `pnpm build` (both type-checks, the screen) + `pnpm test:critical` | every pull request; required | 2 min |
 | `ci.yml` · Canary (ubuntu-latest) | `test/canary.test.ts`, beside the job above | every pull request; required | 2 min |
-| `install.yml` | the real installer on clean Linux, macOS and Windows runners | pull requests that touch the installers, by hand, before a release | 6 min |
+| `install.yml` | the real installer on clean Linux, macOS and Windows runners | pull requests to `main` that touch the installers (to any other branch: Linux only), by hand, before a release | 6 min; Linux alone 2 |
 | `full.yml` · Full suite | every test file | by hand (Actions → Full suite → Run workflow), before a release | 15 min |
 | this machine | `pnpm test`, every test file, including the macOS-only ones (`lsof`, keychain, file modes) | before a merge | 15 min |
 
