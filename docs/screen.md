@@ -7,10 +7,11 @@ PLA-I86-11, from PLA-I86-6's plan and mockup pass 1. Decision record: [ADR 0019]
 PLA-373 made the new screen the only one and removed the switch from the header's «…» menu, along with the old nav
 (Compañía · Bandeja · Progreso · Máquina) and the old phone tab bar. The screen no longer reads the setting:
 
-- the header nav is Proyectos (`/`, the home page), Te toca and Brief (PLA-I123-1): icons in one capsule, counts beside them, names
-  under them on hover or keyboard focus (`ScreenHeaderNav`); on the phone a tab bar with the names always shown
+- the header nav is Proyectos (`/`, the home page), Te toca and Brief (PLA-I123-1): icons in one capsule, counts beside them. A
+  name opens beside its icon on hover or keyboard focus, and the page he is on keeps its own open (`ScreenHeaderNav`); on
+  the phone a tab bar with the names always shown
   (`ScreenTabBar`). Pedir is not in the bar: the round button at the bottom right (`PedirFlotante`), ⌘K and `/` open it;
-- Bandeja, Progreso and Máquina live in «…» (`data-menu`);
+- Bandeja, Progreso and Máquina live in the «Más» menu (`data-menu`);
 - `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/?v=pedir`).
 - `/ceo`, the page's address before it became the home, and `/corriente` redirect to `/` with their search and hash, so
   saved links and the notices already sent still open the same thing. The old home page (Inicio) is gone.

@@ -11,13 +11,6 @@ const PATHS = {
     </>
   ),
   chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
-  more: (
-    <>
-      <circle cx="5" cy="12" r="1.4" />
-      <circle cx="12" cy="12" r="1.4" />
-      <circle cx="19" cy="12" r="1.4" />
-    </>
-  ),
   folder: <path d="M3 6h7l2 2h9v11H3z" />,
   bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
   gear: (
@@ -161,3 +154,12 @@ export function Ico({ name, size = 16, className, style }: { name: IcoName; size
     </svg>
   );
 }
+
+/** «Más»: three lines, the last one short, that turn into an X while the menu is open (barra-inicio.css, bi-mico). */
+export const MenuIco = ({ size }: { size: number }) => (
+  <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="bi-mico">
+    <path d="M4 6h16" />
+    <path d="M4 12h16" />
+    <path d="M4 18h16" pathLength={16} />
+  </svg>
+);

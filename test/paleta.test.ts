@@ -212,17 +212,19 @@ test("one Pedir: the bar at the foot and the project's own button are gone; the 
   assert.match(src, /slashFocuses\(/);
 });
 
-test("the bar: one capsule whose names open beside their icons, the dot that says «En vivo» and «…» inside it (PLA-I124-1)", () => {
+test("the bar: one capsule whose names open beside their icons, the live dot and «Más» inside it, still under the pointer (PLA-I124-1)", () => {
   const css = leer("barra-inicio.css");
   assert.match(css, /\.bi-place \{[^}]*min-width: 44px; height: 44px;/);
-  assert.match(css, /\.bi-abre-t \{ max-width: 0; margin-left: 0; opacity: 0; overflow: hidden;/, "a name is closed at rest");
-  assert.match(css, /\.bi-abre:focus-visible \.bi-abre-t, \.bi-abre\[data-state="open"\] \.bi-abre-t \{ max-width: 160px;/);
-  assert.match(css, /@media \(hover: hover\) \{ \.bi-abre:hover \.bi-abre-t \{ max-width: 160px;/, "a finger's tap does not leave a name open");
-  assert.match(css, /@media \(hover: none\) \{ \.bi-nav \.bi-abre-t \{ max-width: none;/, "with no hover the places keep their names in sight");
+  assert.match(css, /\.bi-abre-t \{ display: grid; grid-template-columns: minmax\(0, 0fr\); margin-left: 0; opacity: 0; overflow: hidden;/, "a name is closed at rest");
+  assert.match(css, /\.bi-abre-t \{[^}]*transition: grid-template-columns var\(--bi-abre-dur\)/, "it opens to its own width, in one time set in one place");
+  assert.match(css, /\.bi-abre:focus-visible \.bi-abre-t, \.bi-abre\[aria-current="page"\] \.bi-abre-t \{ grid-template-columns: minmax\(0, 1fr\);/, "the place he is in keeps its name open");
+  assert.match(css, /@media \(hover: hover\) \{ \.bi-abre:hover \.bi-abre-t \{ grid-template-columns: minmax\(0, 1fr\);/, "a finger's tap does not leave a name open");
+  assert.match(css, /@media \(hover: none\) \{ \.bi-nav \.bi-abre-t \{ grid-template-columns: minmax\(0, 1fr\);/, "with no hover the places keep their names in sight");
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.bi-place,/);
   const shell = leer("components/app-shell.tsx");
-  assert.match(shell, /className="bi-place bi-abre bi-live" role="status" aria-label=\{label\} tabIndex=\{0\}/);
-  assert.match(shell, /className="bi-place bi-abre bi-mas" aria-label=\{w\.more\} data-control="mas"/);
+  assert.match(shell, /className="bi-live" role="status" data-live-state=[^]*?<span className="sr-only">\{label\}<\/span>/, "a light: its word is only read aloud");
+  assert.match(shell, /className="bi-mas" aria-label=\{w\.more\} data-control="mas">\s*<MenuIco/);
+  assert.doesNotMatch(css, /\.bi-(live|mas)[^{,]*:hover/, "neither the light nor the menu's button changes under the pointer");
   assert.match(shell, /<div className="bi-capsula">\s*<ScreenHeaderNav[^]*?<LiveIndicator \/>\s*<MoreMenu/);
   assert.doesNotMatch(shell, /Tooltip/, "nothing in the bar is a tooltip");
   assert.doesNotMatch(shell, /PaletaBoton/);
