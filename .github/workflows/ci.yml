@@ -21,12 +21,14 @@ permissions:
 env:
   PLANIA_TEST_PGUSER: postgres
 
+# The runners are GitHub's ARM ones: free for a public repository like the x64 ones, each core a whole one, and the
+# owner's Mac is ARM too. full.yml and install.yml stay on x64, so a release is still tested there.
 # The account runs about 20 jobs at once, over every repository. Seven at a time here leaves room for a second pull
 # request; more parts would make pull requests wait for each other.
 jobs:
   static:
     name: Lint and build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Check out
@@ -47,7 +49,7 @@ jobs:
   # lands in one part. The full suite is `pnpm test` (local) and full.yml.
   critical:
     name: Critical tests (${{ matrix.part }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -74,7 +76,7 @@ jobs:
   # that is still cold its first check is slow enough for another path to send the step back before it.
   canary-part:
     name: Canary scenarios (${{ matrix.part }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -111,7 +113,7 @@ jobs:
     name: Build and tests (ubuntu-latest)
     if: ${{ always() }}
     needs: [static, critical]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
       - name: Every part passed
@@ -123,7 +125,7 @@ jobs:
     name: Canary (ubuntu-latest)
     if: ${{ always() }}
     needs: [canary-part]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
       - name: Every part passed
