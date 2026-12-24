@@ -4,7 +4,8 @@
 //   the page key  given once, at sign-in, to Plania's own page, which keeps it in its storage (a browser keeps that by
 //                 port too) and sends it as X-Plania-Page. Nothing answers it to somebody who only has the cookie.
 // hasSession asks for both. What a browser loads by itself cannot carry a header: the stream and the downloads take the view
-// key in their address (?ver=, it opens nothing else), and a picture opens with the cookie alone (PICTURES).
+// key in their address (?ver=, it opens nothing else), and a picture opens with the cookie alone (PICTURES). An address
+// stays in lists and logs, so that key is <until, unix ms>.<sig> and lasts minutes (PLA-399); the page asks for another.
 // A session ends in 30 days, when he signs out, or when he signs out everywhere (src/auth/revoked.ts).
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
@@ -16,6 +17,7 @@ export const SESSION_COOKIE = "plania_session";
 // and of path /, so nothing served on another port of the same name can put a second one in front of it.
 export const SECURE_SESSION_COOKIE = `__Host-${SESSION_COOKIE}`;
 export const SESSION_MAX_AGE = 2592000; // 30 days
+const GO_ON_MS = 23 * 86_400_000; // signing in with a week or more left goes on with the same session
 
 function secret(): string {
   const s = process.env.SESSION_SECRET;
@@ -50,7 +52,15 @@ export function verifySession(value: string | undefined, now = Date.now()): bool
 export const PAGE_KEY_HEADER = "X-Plania-Page";
 export const VIEW_KEY_HEADER = "X-Plania-View";
 export const pageKey = (session: string): string => sign(`page ${session}`);
-export const viewKey = (session: string): string => sign(`view ${session}`);
+export const VIEW_KEY_MS = 5 * 60_000;
+export function viewKey(session: string, now = Date.now()): string {
+  const until = now + VIEW_KEY_MS;
+  return `${until}.${sign(`view ${until} ${session}`)}`;
+}
+function viewKeyHolds(session: string, given: string | undefined, now = Date.now()): boolean {
+  const m = /^(\d{1,15})\.([\w-]+)$/.exec(given ?? "");
+  return !!m && Number(m[1]) > now && same(sign(`view ${m[1]} ${session}`), m[2]);
+}
 
 const at = (paths: string[]): RegExp => new RegExp(`^/api/(${paths.join("|").replaceAll(":", "[^/]+")})$`);
 /** What a browser loads by itself and is not a picture: the live stream and the downloads. */
@@ -85,7 +95,7 @@ export function hasSession(c: Context): boolean {
   const s = sessionIn(c.req.header("Cookie"));
   if (!s) return false;
   const how = opensAs(c.req.method, c.req.path);
-  return how === "picture" || same(pageKey(s.value), c.req.header(PAGE_KEY_HEADER)) || (how === "view" && same(viewKey(s.value), c.req.query("ver")));
+  return how === "picture" || same(pageKey(s.value), c.req.header(PAGE_KEY_HEADER)) || (how === "view" && viewKeyHolds(s.value, c.req.query("ver")));
 }
 
 // PLA-30: the cookie is Secure only when the browser really is on HTTPS: HTTPS directly, or HTTPS that a
@@ -108,12 +118,20 @@ export const sessionCookieOptions = (req: Request) =>
     maxAge: SESSION_MAX_AGE,
   }) as const;
 
-/** Signs this browser in: the cookie, and the keys for the page that asked. */
+/** Signs this browser in: the cookie, and the keys for the page that asked. PLA-399: a browser that is already in (another
+ *  tab, where storage is closed and each keeps its own key; the dev server's port of the same name) goes on with that
+ *  session: a new cookie would take the other page's place and leave its key worth nothing. */
 export function startSession(c: Context): void {
-  const value = createSession();
+  const current = sessionIn(c.req.header("Cookie"));
+  const value = current && sessionParts(current.value)!.issued + GO_ON_MS > Date.now() ? current.value : createSession();
   keepSession(c, value);
   c.header(PAGE_KEY_HEADER, pageKey(value));
   c.header(VIEW_KEY_HEADER, viewKey(value));
+}
+/** A new view key, for the page that already holds its own (GET /api/session). */
+export function giveViewKey(c: Context): void {
+  const s = sessionIn(c.req.header("Cookie"));
+  if (s) c.header(VIEW_KEY_HEADER, viewKey(s.value));
 }
 /** The cookie alone, under the name this connection takes: it never goes with a key. */
 export function keepSession(c: Context, value: string): void {

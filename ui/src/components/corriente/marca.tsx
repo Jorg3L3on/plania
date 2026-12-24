@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { conVer } from "@/lib/llave";
+import { descarga } from "@/lib/llave";
 import { api, ApiError } from "@/lib/api";
 import { linkTo } from "@/lib/corriente";
 import { changesOf, estiloWords } from "@/lib/estilo";
@@ -200,7 +200,7 @@ export function Marca({ p }: { p: { slug: string; title: string } }) {
           {r.repo === "ok" && r.logo && (
             <>
               {trip?.pr && <A sm href={trip.pr} data-control="marca-ver-pr"><Ic n="external" />{w.trip.pr}</A>}
-              <a className="mq-b sm" href={conVer(zipUrl(p.slug))} download data-control="marca-zip"><Ic n="download" />{w.sheet.zip}</a>
+              <a className="mq-b sm" {...descarga(zipUrl(p.slug))} data-control="marca-zip"><Ic n="download" />{w.sheet.zip}</a>
               {r.pedido ? (
                 <OnWay r={r} w={w} nw={nw} />
               ) : (
@@ -463,7 +463,7 @@ function PhoneBar({ r, w, nw, slug, pend, onSend, onReread, onMore, onAll }: { r
       <button type="button" className="mq-ico big" aria-label={nw.phone.more} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}><Ic n="more" /></button>
       {open && (
         <div className="mn-menu up" role="menu">
-          <a role="menuitem" href={conVer(zipUrl(slug))} download onClick={() => setOpen(false)}><Ic n="download" /><span>{w.sheet.zip}</span></a>
+          <a role="menuitem" {...descarga(zipUrl(slug), () => setOpen(false))}><Ic n="download" /><span>{w.sheet.zip}</span></a>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onReread(); }}><Ic n="refresh" /><span>{w.reread}</span></button>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onMore(); }}><Ic n="plus" /><span>{w.extras.title}</span></button>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onAll(); }}><Ic n="list" /><span>{w.extras.all}</span></button>

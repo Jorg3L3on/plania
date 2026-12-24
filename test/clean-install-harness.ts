@@ -114,6 +114,10 @@ export async function startServer(w: CleanInstall): Promise<{ startupProblem: st
   const problem = await startupProblem(process.env.DATABASE_URL);
   if (problem) return { startupProblem: problem };
 
+  // As scripts/dev.ts does before it listens (PLA-399).
+  const { loadRevoked } = await import("../src/auth/revoked.js");
+  const { withDb } = await import("../src/db/client.js");
+  await withDb((db) => loadRevoked(db));
   const { serve } = await import("@hono/node-server");
   const { app } = await import("../src/app.js");
   const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });

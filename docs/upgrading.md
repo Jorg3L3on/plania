@@ -30,7 +30,11 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
   live app opens on `en-vivo.localhost`, a name Plania itself does not answer on ([docs/phone-access.md](phone-access.md)).
 - **Every device signs in once more.** A session now has a second half that only Plania's page keeps, and the ones from before
   do not have it. A script that made its own cookie sends `Origin` and `X-Plania-Page` too (`scripts/brief-run.ts` shows how).
-- Plania also listens on `[::1]`. If another program holds that address on Plania's port, the log says so at start.
+- Plania also listens on `[::1]`. If another program holds that address on Plania's port, Plania does not start and the log
+  says so (PLA-399). Look before upgrading: `lsof -nP -iTCP:3737 -sTCP:LISTEN` should name only Plania's process. A
+  `pnpm server:restart` that meets one goes back to the earlier commit, which starts beside that program: stop it first.
+- Plania answers only on this machine's names, `*.ts.net` and the host of `PLANIA_PUBLIC_URL`. Another proxy in front needs
+  that variable (PLA-399).
 - The camera uses the Chrome already on the machine. `pnpm camera:install` downloads the exact Chromium it was made for;
   `pnpm camera:rehearse` says whether the camera works here.
 

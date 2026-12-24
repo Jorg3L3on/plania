@@ -14,8 +14,8 @@ import { clearLightSettings, lightSettingsView, saveLightSettings, testLight } f
 import { clearFailures, noteFailure, waitSeconds } from "../auth/login-limit.js";
 import { storedPasswordHash } from "../install-state.js";
 import { LANGUAGES, installLanguage, languageChosen, saveLanguage } from "../language.js";
-import { endAll, endOne } from "../auth/revoked.js";
-import { endSession, hasSession, sessionIn, sessionParts, startSession } from "../auth/session.js";
+import { endAll, endOne, onSessionEnd } from "../auth/revoked.js";
+import { endSession, giveViewKey, hasSession, sessionIn, sessionParts, startSession } from "../auth/session.js";
 import { issueToken, listTokens, revokeToken, TOKEN_SCOPES } from "../auth/tokens.js";
 import { withDb, type Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
@@ -257,7 +257,11 @@ api.use("*", async (c, next) => {
   return next();
 });
 
-api.get("/session", (c) => c.body(null, 204));
+api.get("/session", (c) => {
+  giveViewKey(c);
+  c.header("Cache-Control", "no-store");
+  return c.body(null, 204);
+});
 // PLA-394: every session on every device is over, this one too.
 api.post("/sessions/end-all", async (c) => {
   await withDb((db) => endAll(db));
@@ -799,13 +803,19 @@ api.get("/events", (c) =>
     const unsubscribe = bus.subscribe((event) => {
       void stream.writeSSE({ event: "change", data: JSON.stringify(event) });
     });
-    // A session that ended (PLA-394) hears nothing more.
-    const heartbeat = setInterval(() => void (hasSession(c) ? stream.writeSSE({ event: "ping", data: "{}" }) : stream.abort()), HEARTBEAT_MS);
+    // A session that ended (PLA-394) hears nothing more, from that moment (PLA-399); one that ran out, at the next ping.
+    // The key in the address was for opening it.
+    const live = () => sessionIn(c.req.header("Cookie")) !== null;
+    const heartbeat = setInterval(() => void (live() ? stream.writeSSE({ event: "ping", data: "{}" }) : stream.abort()), HEARTBEAT_MS);
+    const unhear = onSessionEnd(() => {
+      if (!live()) stream.abort();
+    });
     await stream.writeSSE({ event: "ready", data: "{}" });
     // Keep the stream open until the browser goes away.
     await new Promise<void>((resolve) =>
       stream.onAbort(() => {
         clearInterval(heartbeat);
+        unhear();
         unsubscribe();
         resolve();
       }),

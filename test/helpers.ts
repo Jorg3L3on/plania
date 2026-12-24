@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import pg from "pg";
+import { noneRevoked } from "../src/auth/revoked.js";
 import { PAGE_KEY_HEADER, pageKey, sessionIn } from "../src/auth/session.js";
 import { resetPool } from "../src/db/client.js";
 import { MemoryCaminoKeyStore, useCaminoKeyStore } from "../src/camino/keys.js";
@@ -52,6 +53,8 @@ export function useTestEnv(): void {
   process.env.PLANIA_CI_TOKEN = TEST_CI_TOKEN;
   process.env.SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes";
   process.env.PLANIA_JOBS = "0";
+  // PLA-399: a server that has not read the list of ended sessions lets nobody in; here it read an empty one.
+  noneRevoked();
   // PLA-I108-7: without PLANIA_TZ the server counts in the machine's zone; tests do not depend on the machine
   // they run on. A test of the zone itself deletes this or passes its own env.
   process.env.PLANIA_TZ ??= "UTC";

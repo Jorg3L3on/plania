@@ -40,7 +40,8 @@ test("PLA-111 F-39: the exit waits for the server's requests in flight, once, an
 
 test("PLA-111 F-39: the server and the copies' signal hook both drain", async () => {
   const dev = await readFile(new URL("../scripts/dev.ts", import.meta.url), "utf8");
-  assert.match(dev, /setHttpServer\(http as never, http6 as never\)/);
+  assert.match(dev, /const \[http, \.\.\.more\] = await holdLoopback\(/);
+  assert.match(dev, /setHttpServer\(http as never, \.\.\.\(more as never\[\]\)\)/);
   assert.match(dev, /process\.once\(sig, \(\) => exitAfterDrain\(/);
   const prueba = await readFile(new URL("../src/captures/prueba.ts", import.meta.url), "utf8");
   assert.match(prueba, /exitAfterDrain\(sig === "SIGINT" \? 130 : 143\)/);

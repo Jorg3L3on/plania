@@ -2,16 +2,17 @@
 // Serves /mcp, the API and the built SPA (dist/ui) from one process.
 //   pnpm start            → port 3737, the launchd service
 //   pnpm dev:api          → port 3738, behind Vite's dev proxy
-// Bound to 127.0.0.1 so nothing outside this machine can reach it.
+// Bound to 127.0.0.1 and ::1 so nothing outside this machine can reach it.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { app } from "../src/app.js";
 import { pagePolicy } from "../src/auth/origin.js";
+import { loadRevoked } from "../src/auth/revoked.js";
+import { holdLoopback, insist } from "../src/ops/start.js";
 import { startJobs } from "../src/jobs/index.js";
 import { withDb } from "../src/db/client.js";
 import { loadOwnerName } from "../src/owner.js";
@@ -31,7 +32,6 @@ import { kitSync } from "./kit.js";
 
 const { values } = parseArgs({ options: { port: { type: "string", default: "3737" } }, strict: false });
 const port = Number(values.port);
-const hostname = "127.0.0.1";
 
 const distDir = path.resolve(import.meta.dirname, "../dist/ui");
 const indexPath = path.join(distDir, "index.html");
@@ -107,17 +107,24 @@ server.get("*", (c) => {
   return c.html(readFileSync(indexPath, "utf8"));
 });
 
-const http = serve({ fetch: server.fetch, port, hostname }, () => console.log(`plania on http://localhost:${port}`));
-// PLA-111 (F-39): a restart lets the requests in flight finish before the process exits.
-// PLA-394: a browser tries ::1 before 127.0.0.1 for «localhost». Left free, any program of this machine (an app being
-// built) could listen there on Plania's port and be Plania to the owner's browser, with his password and his keys.
-const http6 = serve({ fetch: server.fetch, port, hostname: "::1" });
-http6.on("error", (e: NodeJS.ErrnoException) => {
-  // A machine without IPv6 has nothing to hold.
-  if (e.code === "EADDRNOTAVAIL" || e.code === "EAFNOSUPPORT") return;
-  console.error(e.code === "EADDRINUSE" ? `[server] another program already listens on [::1]:${port}: http://localhost:${port} may open that program and not Plania. Use http://127.0.0.1:${port} and stop it.` : `[server] not on [::1]:${port}: ${e.message}`);
+// PLA-399: the sessions he ended, before anybody is answered: without them one he ended would count again. If the database
+// never gives them, no Plania rather than one that lets them in; the service starts it again.
+await insist(() => withDb((db) => loadRevoked(db))).catch((e) => {
+  console.error(`Plania does not start: the list of ended sessions could not be read: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
 });
-setHttpServer(http as never, http6 as never);
+// PLA-I2-2: the password, tokens, time zone and wakes the first-start screen stored. Read before the jobs start,
+// since an install made by first start has wakes on with PLANIA_JOBS unset; and before anybody is answered, since without
+// the password the first-start screen looks open.
+await insist(() => withDb((db) => loadInstallState(db)), { tries: 5 }).catch((e) => console.log(`[install] state not loaded: ${e instanceof Error ? e.message : String(e)}`));
+
+const [http, ...more] = await holdLoopback(server.fetch as never, port).catch((e: Error) => {
+  console.error(e.message);
+  process.exit(1);
+});
+console.log(`plania on http://localhost:${port}`);
+// PLA-111 (F-39): a restart lets the requests in flight finish before the process exits.
+setHttpServer(http as never, ...(more as never[]));
 // PLA-I2-9: still up after a while: this commit (or version) is the one a failed restart goes back to.
 if (recordsGoodStart(port)) {
   setTimeout(() => {
@@ -139,10 +146,6 @@ drainOnParentRequest();
 
 // PLA-I2-14: the owner's display name, read once at start (setOwnerName keeps it current after that).
 void withDb((db) => loadOwnerName(db)).catch((e) => console.log(`[owner] name not loaded: ${e instanceof Error ? e.message : String(e)}`));
-
-// PLA-I2-2: the password, tokens, time zone and wakes the first-start screen stored. Read before the jobs start,
-// since an install made by first start has wakes on with PLANIA_JOBS unset.
-await withDb((db) => loadInstallState(db)).catch((e) => console.log(`[install] state not loaded: ${e instanceof Error ? e.message : String(e)}`));
 
 // PLA-152 (guided test 3): the agents read their role prompts from the live `Prompt: <role>` docs, which only a
 // kit sync writes. Deploys by git pull + restart never ran it, so merged kit/roles changes sat two weeks without

@@ -55,16 +55,36 @@ Bearer token are not affected.
 **The cookie alone opens nothing but pictures.** Those headers mean something only when a browser sends them. A cookie also
 goes to every port of its host, so one click in an app of this machine can hand it to that app's own server, which then
 writes any header it likes. So signing in answers two keys to the page that asked (`X-Plania-Page`, `X-Plania-View`),
-which it keeps in its storage: a browser keeps that by port. The page sends the first with every request; the second goes
-in the address (`?ver=`) of the live stream and the downloads and opens only those. Without them the answer is
+which it keeps by port, in its storage (the first) or while it is open (the second). The page sends the first with every
+request; the second goes in the address (`?ver=`) of the live stream and the downloads, opens only those, and lasts five
+minutes, since an address stays in the browser's lists: the page is given another when it needs one. Without them the answer is
 `401 UNAUTHORIZED`, and nothing gives them to who only has the cookie (`src/auth/session.ts`, `ui/src/lib/llave.ts`).
 
 **Ending a session.** «Salir» ends that session on the server, so a copy of its cookie is worth nothing. «Salir en todos los
-dispositivos», in the same menu, ends every session on every device at once; use it if a phone is lost. Both last through a
-restart.
+dispositivos», in the same menu, ends every session on every device at once; use it if a phone is lost. An open page stops
+hearing at that moment. Both last through a restart: Plania reads the list of ended sessions before it answers anybody, and
+does not start without it. If the database does not take one, it waits in a file in `~/.config/plania` and is written later
+(PLA-399).
+
+**When Plania asks for the password again:**
+
+- After 30 days, and after either of the above.
+- In Safari, in a tab, after seven days of using Safari without touching Plania: Safari then deletes what a page keeps, so the
+  page's key goes and the cookie stays. Signing in once goes on with the same session. The app on the iPhone's home screen
+  counts its own days of use and is not expected to lose it (WebKit's words). Not seen on a real iPhone.
+- In every new tab, where the browser lets pages keep nothing (some private windows, site data blocked): each tab has its own
+  key. Signing in in one does not put out the others.
+- Between the dev server (5173) and the service (3737) on one host name, the first time on each: they share the cookie and
+  not the key. With the same `SESSION_SECRET` both stay in. With different ones each sign-in puts out the other: open one of
+  them at `127.0.0.1`.
+
+**The names it answers on (PLA-399).** `localhost`, `*.localhost` (but the live app's), `127.0.0.1`, `[::1]`, any `*.ts.net`
+name, and the host of `PLANIA_PUBLIC_URL`. Any other gets `403 FOREIGN_ORIGIN`: a page elsewhere can point a name of its own
+at this machine and try passwords. With another proxy in front, put its address in `PLANIA_PUBLIC_URL`.
 
 Plania listens on `[::1]` as well as on `127.0.0.1`: a browser tries that address first for `localhost`, and left free
-another program could answer there as Plania. If something already holds it, the server's log says so at start.
+another program could answer there as Plania and be given the password. If something already holds either, Plania does not
+start, and the server's log says which address and how to find the program.
 
 ## 2. VAPID keys for push (once)
 
@@ -182,8 +202,6 @@ What this does not cover:
   the owner's cookie. With it the app's server can see Plania's pictures by their addresses (screenshots, logos,
   references), and nothing else, until that session ends.
 - A page of the app on a name Plania is on (the tailnet's one name, or a tab of its own at `localhost`) can sign the owner
-  out, by clearing that name's cookies or pushing his out with many of its own. He signs in again; nothing is given away. With more than 16 KB of cookies on
-  that name the browser gets a 431 instead of Plania until they are cleared: on an iPhone, Ajustes → Safari → Avanzado →
-  Datos de sitios web, or remove the home-screen icon and add it again.
+  out, by clearing that name's cookies or pushing his out with many of its own. He signs in again; nothing is given away.
 - A program on this machine can send wrong passwords to the sign-in, and ten in a minute close it for that minute. A page in
   a browser cannot.
