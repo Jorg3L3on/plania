@@ -3,7 +3,7 @@
 //   sameCommit(a, b)          two names of one commit; an unknown one matches nothing
 //   initiativeHead(db, ini)   the commit an initiative's branch ends at, as Plania's own records last saw it
 //   stepHead(db, t)           the commit a step delivered
-import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { branches, captureRooms, events, projects, pullRequests, results, tasks, type Task } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
 import { CLOSE_EV } from "../runner/close-ready.js";
@@ -20,7 +20,8 @@ export function sameCommit(a: string | null | undefined, b: string | null | unde
 }
 
 /** The commit an initiative's branch ends at. Several records see it, each at its moment (the poller's branch and pull
- *  request, a step's delivery or join, the close, a room): the newest sighting wins. No git and no network, so a page
+ *  request, a step's delivery or join, the close, a room): the newest sighting wins. A close, and the room it makes, read
+ *  the branch when the close started and say so minutes later: their sighting is as old as that start (PLA-I125-7). No git and no network, so a page
  *  read never waits. Null: nobody has seen it, and then no photo is current. */
 export async function initiativeHead(db: Q, initiativeId: string): Promise<string | null> {
   const [i] = await db
@@ -52,17 +53,18 @@ export async function initiativeHead(db: Q, initiativeId: string): Promise<strin
     .limit(1);
   const sp = step?.payload as { to?: string; commit?: string } | undefined;
   add(sp?.to ?? sp?.commit, step?.at);
-  // The close's QA run ends long after the close read the branch: what it saw is as old as its first word of it.
   const closed = await db
-    .select({ payload: events.payload, at: events.createdAt })
+    .select({ type: events.type, payload: events.payload, at: events.createdAt })
     .from(events)
-    .where(and(eq(events.taskId, i.id), inArray(events.type, [CLOSE_EV.checked, CLOSE_EV.passed, CLOSE_EV.failed])))
-    .orderBy(events.id);
-  const closeCommit = (e: (typeof closed)[number] | undefined) => (e?.payload as { commit?: string } | undefined)?.commit;
-  const last = closeCommit(closed.at(-1));
-  if (last) add(last, closed.find((e) => closeCommit(e) === last)!.at);
-  const [room] = await db.select({ sha: captureRooms.commit, at: captureRooms.createdAt }).from(captureRooms).where(eq(captureRooms.taskId, i.id)).orderBy(desc(captureRooms.createdAt)).limit(1);
-  add(room?.sha, room?.at);
+    .where(and(eq(events.taskId, i.id), inArray(events.type, [CLOSE_EV.started, CLOSE_EV.checked, CLOSE_EV.passed, CLOSE_EV.failed])))
+    .orderBy(desc(events.id));
+  const readAt = (when: Date) => closed.find((e) => e.type === CLOSE_EV.started && e.at <= when)?.at;
+  const last = closed.find((e) => e.type !== CLOSE_EV.started);
+  if (last) add((last.payload as { commit?: string }).commit, readAt(last.at) ?? last.at);
+  // A room that failed may be of a commit the branch never had. One made for the live app was made at the commit known
+  // then: it says nothing new, and with no close before it, it is only what there is when nothing else speaks.
+  const [room] = await db.select({ sha: captureRooms.commit, at: captureRooms.createdAt }).from(captureRooms).where(and(eq(captureRooms.taskId, i.id), ne(captureRooms.state, "failed"))).orderBy(desc(captureRooms.createdAt)).limit(1);
+  if (room) add(room.sha, readAt(room.at) ?? new Date(0));
   // A tie (times are read to the millisecond) goes to the one added last: what Plania itself delivered, closed or made a
   // room of knows the branch better than what the poller read of it.
   return seen.reduce<(typeof seen)[number] | null>((best, s) => (best && best.at > s.at ? best : s), null)?.sha ?? null;

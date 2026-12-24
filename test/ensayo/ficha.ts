@@ -20,7 +20,7 @@ export function fichaDePelicula(rota: boolean): string {
   ${rota ? `<section style="height:200px"><p>Mi registro</p><h2>Duna</h2><p>${FRASE}</p></section>` : `<section style="height:100px"><h2>Reparto</h2><p>Tres actores que nadie conoce.</p></section>`}
   <section style="height:${rota ? 120 : 300}px"><h2>Contra la crítica</h2><p>Dos puntos por encima.</p></section>
   <section style="height:200px"><h2>Si te gustó</h2>${cards(["Arrakis", "Solaris", "Contacto"])}</section>
-  ${rota ? `<section style="height:200px"><h2>Relacionadas</h2>${cards(["Marte", "Gravedad", "Luna", "Interior"])}</section>` : ""}
+  ${rota ? `<section style="height:200px"><h2>Relacionadas</h2>${cards(["Solaris", "Marte", "Arrakis", "Interior"])}</section>` : ""}
   <section style="position:relative;height:120px"><h2>Dónde verla</h2><p>En la plataforma de siempre, hasta enero.</p>${rota ? `<div style="position:absolute;left:0;top:30px;width:420px;max-width:100%;height:50px;background:#d02020"></div>` : ""}</section>
   ${rota ? "" : `<section style="height:160px"><h2>Lo que sigue</h2><p>La segunda parte, el año que viene.</p></section>`}
   <section style="position:relative;height:160px"><h2>Sinopsis</h2><p>Un joven hereda un planeta y un problema.</p><div class="velo">${rota ? `<img class="foto" alt="" src="${PIXEL}"><div class="sombra"></div>` : `<canvas class="foto"></canvas><div class="tinte"></div>`}</div></section>

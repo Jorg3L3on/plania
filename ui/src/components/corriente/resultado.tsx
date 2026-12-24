@@ -25,6 +25,7 @@ import {
   notaRevisor,
   quedo,
   resultadoWords,
+  sinComprobar,
   vistaInicial,
   type ItemState,
   type Resultado,
@@ -38,7 +39,7 @@ import { FotosFinal } from "./fotos-final";
 import { Btn, BtnLink, Opt } from "./parts";
 import { Senaladas } from "./sala/senaladas";
 
-const ICONO: Record<ItemState, string> = { there: "✓", half: "!", missing: "×" };
+const ICONO: Record<ItemState, string> = { there: "✓", half: "!", missing: "×", unsure: "?" };
 const Marca = ({ state }: { state: ItemState }) => (
   <i className="res-marca" data-state={state} role="img" aria-label={resultadoWords().state[state]}>
     {ICONO[state]}
@@ -160,7 +161,9 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
   // PLA-I125-6: on a second round, only what is different from what they had already seen; the rest is one line.
   const again = cambiado(r);
   const right = again ? quedo(r).filter((i) => !again.includes(i)) : quedo(r);
-  const shown = again ?? wrong;
+  // PLA-I125-7: what could not be checked goes after what is not right: it is theirs to look at.
+  const unsure = sinComprobar(r);
+  const shown = again ?? [...wrong, ...unsure];
   const waived = r.round?.waived.length ?? 0;
   const noLive = r.proof?.live ?? null;
   const widths = anchosDe(r);
@@ -188,7 +191,7 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
   const sinFoto = (i: ResultadoItem) => (i.state === "missing" ? w.notOnPage : w.noPhoto);
 
   const rows = (
-    <ul className="res-filas" data-no-quedo={wrong.length} data-cambiado={again?.length}>
+    <ul className="res-filas" data-no-quedo={wrong.length} data-sin-comprobar={unsure.length || undefined} data-cambiado={again?.length}>
       {shown.map((i) => {
         const f = fotoDe(i);
         return (
@@ -244,9 +247,9 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
           <BtnLink kind="amber" {...live} data-control="probar-en-vivo">
             {w.tryLive}
           </BtnLink>
-          {wrong.length > 0 && (
+          {wrong.length + unsure.length > 0 && (
             <details className="res-pliegue">
-              <summary>{w.found(wrong.length)}</summary>
+              <summary>{[wrong.length && w.found(wrong.length), unsure.length && w.foundUnsure(unsure.length)].filter(Boolean).join(" · ")}</summary>
               {rows}
             </details>
           )}

@@ -19,7 +19,7 @@ import { stepProof, type FotoCambio } from "../captures/proof.js";
 import { CARD_BODY_MAX, CARD_PHOTOS_MAX, CARD_TEXT_MAX, cardSchema, type Card, type CardAction, type PendingAnswer } from "../lib/light-contract.js";
 import { isOneBranch } from "../runner/one-branch.js";
 import { installLanguage } from "../language.js";
-import { comprobado, encabezado, noQuedo, notaRevisor, resultadoDe, resultadoWords } from "../../ui/src/lib/resultado.js";
+import { comprobado, encabezado, noQuedo, notaRevisor, resultadoDe, resultadoWords, sinComprobar } from "../../ui/src/lib/resultado.js";
 import { cleanBlock, cleanText, finalCheck } from "./clean.js";
 
 /** A UUID (version 8) made from a text: the same text always gives the same one, and it says nothing about it. */
@@ -100,7 +100,7 @@ async function cardOf(db: Db, d: Decision, project: { id: string; slug: string; 
   // right, each one with its sentence, and its photos first.
   const lang = installLanguage();
   const res = resultadoDe(d);
-  const wrong = res ? noQuedo(res) : [];
+  const wrong = res ? [...noQuedo(res), ...sinComprobar(res)] : [];
   if (res?.state === "ready") steps = [...wrong.map((i) => ({ title: i.name, line: null, fotos: i.photos as FotoCambio[] })), ...steps];
   const photos = new Map<string, PhotoSource>();
   const shown: Card["photos"] = [];

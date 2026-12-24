@@ -20,8 +20,8 @@ export type Section = {
   box: Box;
   texts: string[];
   facts: Fact[];
-  /** Links with a picture each (posters, products), when it is a list of them. */
-  cards: number;
+  /** Links with a picture each (posters, products), when it is a list of them: what each is called and where it goes. */
+  items: { name: string; href: string }[];
   /** What a bar fixed to the window hides of it: its name as the page opens, or its end once scrolled all the way. */
   covered: { by: "top" | "bottom"; when: "open" | "end" } | null;
   /** A text of it that something else on the page is painted over. */
@@ -268,7 +268,11 @@ export const pageReadScript = (find: { selectors: string[]; words: string[] } = 
       n: i, sel: cssPath(s), names, top: !!main && s.contains(main), within: els.flatMap((o, k) => (o !== s && o.contains(s) ? [k] : [])), box: boxOf(s),
       texts: [...new Set(mine.filter((l) => !l.e.closest('button')).map((l) => l.text))].slice(0, 80).map((t) => t.slice(0, 400)),
       facts: facts.filter((f) => f.home === i).map(({ home, ...f }) => f).slice(0, 30),
-      cards: [...s.querySelectorAll('a[href]')].filter((a) => shown(a) && (a.querySelector('img, picture, svg') || (item(a) && item(a).querySelector('img, picture')))).length,
+      items: [...s.querySelectorAll('a[href]')].filter((a) => shown(a) && (a.querySelector('img, picture, svg') || (item(a) && item(a).querySelector('img, picture')))).slice(0, 60).map((a) => {
+        const pic = a.querySelector('img[alt]') || (item(a) && item(a).querySelector('img[alt]'));
+        const h = a.querySelector('h2, h3, h4, h5, h6, strong, b');
+        return { name: ((h && words(h)) || words(a) || clean(a.getAttribute('aria-label')) || clean(pic && pic.getAttribute('alt'))).slice(0, 80), href: a.origin + a.pathname + a.search };
+      }),
       covered: covered[i], under: under[i],
     };
   });

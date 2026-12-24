@@ -15,7 +15,10 @@
 //   closePhotos(db, slug, ini)        the close's own photos of the whole app at that commit
 //   stepLooks(db, slug, t, head)      every look of a step, each said current or not: the step's page
 //   reelPhoto(db, slug, t)            the release card's picture of a ticket
-//   pinnedStill(db, taskId, ...)      the photo the owner put a pin on
+//   pinnedStill(db, taskId, ...)      the photo the owner put a pin on: the one his card showed
+//
+// PLA-I125-7: that rule is held by the types: fotoOf calls a photo current only when it is given a StillOf, and only
+// src/captures/of-version.ts makes one.
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { captureRooms, projects, tasks, type CaptureStill, type Task } from "../db/schema.js";
@@ -24,11 +27,12 @@ import { ownCommitOf } from "../runner/one-branch.js";
 import { ST } from "../state/status.js";
 import { escaleraOf, type Escalera } from "./escalera.js";
 import type { Muestra } from "./muestra.js";
+import { stillsOf, type StillOf } from "./of-version.js";
 import { imageUrl, stillsById, stillsOfTasks } from "./store.js";
 import { countOf, verdictAt, verdictSeen } from "./veredicto/leer.js";
 import { vueltaOf } from "./veredicto/vuelta.js";
 import type { Result, ResultFinding, ResultItem } from "./veredicto/tipos.js";
-import { initiativeHead, sameCommit, stepHead } from "./version.js";
+import { initiativeHead, stepHead } from "./version.js";
 
 export type Part = { x: number; y: number; w: number; h: number };
 export type FotoCambio = {
@@ -84,7 +88,10 @@ export function seVeOf(t: Pick<Task, "seVe" | "cambio" | "muestra">): boolean | 
   return t.muestra ? true : null;
 }
 
-const fotoOf = (slug: string, r: CaptureStill, proof: FotoCambio["proof"], as?: View): FotoCambio => ({
+function fotoOf(slug: string, r: StillOf, proof: "current", as?: View): FotoCambio;
+function fotoOf(slug: string, r: CaptureStill, proof: "work", as?: View): FotoCambio;
+function fotoOf(slug: string, r: CaptureStill, proof: FotoCambio["proof"], as?: View): FotoCambio {
+  return {
   id: r.id,
   key: as?.key ?? r.pageKey,
   label: as?.label ?? r.pageLabel,
@@ -97,10 +104,12 @@ const fotoOf = (slug: string, r: CaptureStill, proof: FotoCambio["proof"], as?: 
   commit: r.commit,
   taken_at: r.takenAt.toISOString(),
   proof,
-});
+  };
+}
 
-/** One photo per view and size: a room's before a look's, the newest first; then the work photos of what is missing. */
-function pick(slug: string, views: View[] | null, own: CaptureStill[], shared: CaptureStill[], current: (r: CaptureStill) => boolean): Pick<StepProof, "fotos" | "trabajo"> {
+/** One photo per view and size: a room's before a look's, the newest first; then the work photos of what is missing.
+ *  commits: the names of the version being looked at. */
+function pick(slug: string, views: View[] | null, own: CaptureStill[], shared: CaptureStill[], commits: (string | null)[]): Pick<StepProof, "fotos" | "trabajo"> {
   const slot = (key: string, vp: string) => `${key}\n${vp}`;
   const taken = new Set<string>();
   const fotos: FotoCambio[] = [];
@@ -115,29 +124,28 @@ function pick(slug: string, views: View[] | null, own: CaptureStill[], shared: C
   // only stands, as a work photo, for the view it names: its address may be a guess.
   const given = (r: CaptureStill) => !!r.proof?.given;
   const mine = (views ? own.filter((r) => viewOf(r)) : own).filter((r) => !given(r) || !views || views.some((v) => v.key === r.pageKey));
-  const now = mine.filter((r) => current(r) && !given(r));
+  const now = stillsOf(mine, ...commits);
   for (const r of [...now.filter((x) => x.roomId), ...now.filter((x) => !x.roomId)]) put(fotos, fotoOf(slug, r, "current", viewOf(r)));
   // The photos of the whole app at this version stand for a view that is only an address.
-  for (const v of views ?? []) if (plain(v)) for (const r of shared) if (r.path === v.path && current(r)) put(fotos, fotoOf(slug, r, "current", v));
-  for (const r of mine) if (!current(r) || given(r)) put(trabajo, fotoOf(slug, r, "work", viewOf(r)));
+  for (const v of views ?? []) if (plain(v)) for (const r of stillsOf(shared, ...commits)) if (r.path === v.path) put(fotos, fotoOf(slug, r, "current", v));
+  const proven = new Set<CaptureStill>(now);
+  for (const r of mine) if (!proven.has(r)) put(trabajo, fotoOf(slug, r, "work", viewOf(r)));
   const order = (k: string) => (views ? views.findIndex((v) => v.key === k) : 0);
   const sort = (l: FotoCambio[]) => l.sort((a, b) => order(a.key) - order(b.key) || a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport));
   return { fotos: sort(fotos), trabajo: sort(trabajo) };
 }
 
-/** Whether a commit is the step's delivered one. PLA-I109-1: after a join the head is the commit the join made on the
+/** The names of the version a step delivered. PLA-I109-1: after a join the head is the commit the join made on the
  *  initiative's branch, and a look of the step's own commit is current for it: the merge adds its siblings' work. */
-async function currentFor(db: Q, taskId: string, head: string | null): Promise<(commit: string | null) => boolean> {
-  const own = head ? await ownCommitOf(db, taskId, head).catch(() => null) : null;
-  return (commit) => sameCommit(commit, head) || sameCommit(commit, own);
+async function namesOf(db: Q, taskId: string, head: string | null): Promise<(string | null)[]> {
+  return [head, head ? await ownCommitOf(db, taskId, head).catch(() => null) : null];
 }
 
 /** A step's proof: its photos of the commit it delivered, and the work photos of the views that have none. */
 export async function stepProof(db: Db, slug: string, t: Pick<Task, "id" | "muestra">): Promise<StepProof> {
   const commit = await stepHead(db, t);
-  const is = await currentFor(db, t.id, commit);
   const own = (await stillsOfTasks(db, [t.id], { clean: true })).filter(ofStep);
-  return { commit, ...pick(slug, t.muestra?.vistas ?? null, own, [], (r) => is(r.commit)) };
+  return { commit, ...pick(slug, t.muestra?.vistas ?? null, own, [], await namesOf(db, t.id, commit)) };
 }
 
 /** The initiative's steps in plan order, each with what the owner sees of it at the version he is asked about. Null when
@@ -158,11 +166,10 @@ export async function finalProof(db: Db, slug: string, key: string, since: Date 
   const commit = await initiativeHead(db, ini.id);
   const all = await stillsOfTasks(db, [ini.id, ...steps.map((s) => s.id)], { clean: true });
   const shared = all.filter((r) => r.taskId === ini.id && !isPin(r));
-  const current = (r: CaptureStill) => sameCommit(r.commit, commit);
   const dated = (f: FotoCambio): FotoCambio => ({ ...f, old: since !== null && new Date(f.taken_at) < since });
   const pasos = steps.map((s): PasoCambio => {
     const se_ve = seVeOf(s);
-    const got = se_ve === false ? { fotos: [], trabajo: [] } : pick(slug, s.muestra?.vistas ?? null, all.filter((r) => r.taskId === s.id && ofStep(r)), shared, current);
+    const got = se_ve === false ? { fotos: [], trabajo: [] } : pick(slug, s.muestra?.vistas ?? null, all.filter((r) => r.taskId === s.id && ofStep(r)), shared, [commit]);
     return { key: s.key, title: s.title, frase: s.muestra?.frase ?? null, se_ve, fotos: got.fotos.map(dated), trabajo: got.trabajo.map(dated) };
   });
   return { key: ini.key, commit, pasos };
@@ -187,12 +194,12 @@ export async function finalResult(db: Db, slug: string, key: string): Promise<Re
   const v = seen?.verdict;
   const round = await vueltaOf(db, ini.id, commit, v?.items ?? []);
   // PLA-I125-6: with nothing tested, the steps' own photos are what there is: of this version, of an earlier one, or none.
-  const shown = v && !v.error && v.items.length ? "final" : photosIn(await finalProof(db, slug, key));
+  const shown = v && !v.error && v.items.length && v.stills.length ? "final" : photosIn(await finalProof(db, slug, key));
   const proof = await escaleraOf(db, ini.id, commit, v ?? null, shown);
   if (!v) return { key: ini.key, state: "waiting", commit, at: null, room: null, count: countOf([]), items: [], reviewer: null, dropped: 0, error: null, proof, round };
   const [room] = v.room ? await db.select({ id: captureRooms.id, commit: captureRooms.commit, state: captureRooms.state }).from(captureRooms).where(eq(captureRooms.id, v.room)).limit(1) : [];
   const ids = [...new Set(v.items.flatMap((i) => [i.proof?.still, ...(i.shots ?? []).map((s) => s.still), ...i.findings.map((f) => f.still)]).filter((x): x is string => !!x))];
-  const stills = new Map((ids.length ? await stillsById(db, ids) : []).filter((r) => r.status === "ok" && sameCommit(r.commit, commit)).map((r) => [r.id, r]));
+  const stills = new Map(stillsOf(await stillsById(db, ids), commit).map((r) => [r.id, r]));
   const photo = (still: string | null | undefined, part: Part | null) => {
     const r = still ? stills.get(still) : undefined;
     return r ? { ...fotoOf(slug, r, "current"), part } : null;
@@ -206,7 +213,7 @@ export async function finalResult(db: Db, slug: string, key: string): Promise<Re
     at: seen.at.toISOString(),
     room: room ? { id: room.id, commit: room.commit, open: room.state === "ready" } : null,
     count: countOf(v.items),
-    items: v.items.map((i) => ({ key: i.key, step: i.step, name: i.name, words: i.words, state: i.state, sentence: i.sentence, photo: photo(i.proof?.still, i.proof?.part ?? null), photos: photosOf(i), findings: i.findings.map((f): ResultFinding => ({ kind: f.kind, sentence: f.sentence, viewports: f.viewports, photo: photo(f.still, f.part) })) })),
+    items: v.items.map((i) => ({ key: i.key, step: i.step, name: i.name, words: i.words, state: i.state, sentence: i.sentence, unsure: i.unsure ?? null, photo: photo(i.proof?.still, i.proof?.part ?? null), photos: photosOf(i), findings: i.findings.map((f): ResultFinding => ({ kind: f.kind, sentence: f.sentence, viewports: f.viewports, photo: photo(f.still, f.part) })) })),
     reviewer: v.reviewer,
     dropped: v.dropped,
     error: v.error,
@@ -226,7 +233,7 @@ export async function resultItems(db: Db, initiativeId: string): Promise<Pick<Re
 export async function closePhotos(db: Db, slug: string, initiativeId: string): Promise<FotoCambio[]> {
   const commit = await initiativeHead(db, initiativeId);
   if (!commit) return [];
-  return pick(slug, null, (await stillsOfTasks(db, [initiativeId], { clean: true })).filter((r) => !isPin(r)), [], (r) => sameCommit(r.commit, commit)).fotos;
+  return pick(slug, null, (await stillsOfTasks(db, [initiativeId], { clean: true })).filter((r) => !isPin(r)), [], [commit]).fotos;
 }
 
 // PLA-I105-4: a photo the builder took of its own copy while building (a look), the newest per view and size.
@@ -234,7 +241,7 @@ export async function closePhotos(db: Db, slug: string, initiativeId: string): P
 export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; width: number | null; height: number | null; part: Part | null; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
 export async function stepLooks(db: Db, slug: string, taskId: string, head: (looks: number) => Promise<string | null>): Promise<MiraFoto[]> {
   const rows = (await stillsOfTasks(db, [taskId]).catch(() => [])).filter(ofStep);
-  const is = await currentFor(db, taskId, await head(rows.length));
+  const current = new Set<CaptureStill>(stillsOf(rows, ...(await namesOf(db, taskId, await head(rows.length)))));
   const seen = new Set<string>();
   return rows
     .filter((r) => {
@@ -242,8 +249,8 @@ export async function stepLooks(db: Db, slug: string, taskId: string, head: (loo
       return seen.has(id) ? false : !!seen.add(id);
     })
     .map((r) => {
-      const { proof: _proof, ...f } = fotoOf(slug, r, "current");
-      return { ...f, dirty: r.dirty, current: !r.dirty && is(r.commit) };
+      const { proof: _proof, ...f } = fotoOf(slug, r, "work");
+      return { ...f, dirty: r.dirty, current: current.has(r) };
     })
     .sort((a, b) => a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport) || a.viewport.localeCompare(b.viewport, "en"));
 }
@@ -254,7 +261,14 @@ export async function reelPhoto(db: Db, slug: string, t: Pick<Task, "id" | "mues
   return (await stepProof(db, slug, t)).fotos.find((f) => f.viewport === "desktop") ?? null;
 }
 
-/** The photo a pin of the owner's sits on: the newest clean one of that view and size. */
-export async function pinnedStill(db: Q, taskId: string, view: string, viewport: string): Promise<CaptureStill | null> {
-  return (await stillsOfTasks(db, [taskId], { clean: true })).find((r) => ofStep(r) && r.pageKey === view && r.viewport === viewport) ?? null;
+/** The photo a pin of the owner's sits on: the one his card showed of that view and size. The final review's first (a step
+ *  of an initiative is reviewed there), then the step's own; a work photo only where neither had a current one. */
+export async function pinnedStill(db: Db, taskId: string, view: string, viewport: string): Promise<CaptureStill | null> {
+  const [t] = await db.select({ id: tasks.id, key: tasks.key, parentId: tasks.parentId, muestra: tasks.muestra, slug: projects.slug }).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId)).where(eq(tasks.id, taskId)).limit(1);
+  if (!t) return null;
+  const [ini] = t.parentId ? await db.select({ key: tasks.key }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1) : [];
+  const final = ini ? (await finalProof(db, t.slug, ini.key))?.pasos.find((p) => p.key === t.key) : undefined;
+  const own = await stepProof(db, t.slug, t);
+  const shown = [final?.fotos, own.fotos, final?.trabajo, own.trabajo].flatMap((l) => l ?? []).find((f) => f.key === view && f.viewport === viewport);
+  return shown ? ((await stillsById(db, [shown.id]))[0] ?? null) : null;
 }

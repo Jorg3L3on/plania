@@ -7,3 +7,17 @@ export const flat = (s: string): string =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}$%/]+/gu, " ")
     .trim();
+
+/** The page's own line where it says some words, as the page writes them; the whole line when they do not end on a word. */
+export function asShown(texts: string[], wanted: string): string | null {
+  const w = flat(wanted);
+  const line = texts.find((t) => ` ${flat(t)} `.includes(` ${w} `));
+  if (!line || !w) return null;
+  const words = line.split(/\s+/);
+  for (let i = 0; i < words.length; i++) for (let j = i + 1; j <= words.length; j++) if (flat(words.slice(i, j).join(" ")) === w && flat(words[i]!)) return words.slice(i, j).join(" ");
+  return line;
+}
+
+/** PLA-I125-7: a sentence with words read from a page, for text an agent reads. Whoever wrote the page wrote them, so they
+ *  go between marks no page can close, on one line; the text around them says what the marks mean. */
+export const fromPage = (s: string): string => `⟦${s.replace(/[⟦⟧]/g, "").replace(/\s+/g, " ").trim()}⟧`;

@@ -139,13 +139,29 @@ export const CASOS: Caso[] = [
       }),
   },
   {
+    key: "cuenta-sin-permiso",
+    name: "Cuenta que no puede pasar",
+    from: "PLA-I125-7",
+    correct: "No photo: login_required, the setup's, when the app refuses the account (401, 403) or draws its sign-in at the page's own address. A page that asks for a password for something else is photographed.",
+    run: (e) =>
+      withBrowser(e, async (b) => {
+        for (const p of ["/vetado", "/vencido", "/entrar-aqui"]) await refused(e, b, p, "login_required", { session: true });
+        for (const p of ["/cambiar-clave", "/alta"]) (await take(e, b, p, { session: true })).foto.shows(200, 200, VERDE, p);
+      }),
+  },
+  {
     key: "no-existe",
     name: "Página que no existe",
     from: "PLA-I92-3, PLA-383, PLA-I114-5",
     correct: "No photo: page_not_found, whether the app says so with its status, a mark or a heading. A list with no results is a real page.",
     run: (e) =>
       withBrowser(e, async (b) => {
-        for (const p of ["/no-hay-tal-pagina", "/perdida-200", "/perdida-marca"]) await refused(e, b, p, "page_not_found");
+        for (const p of ["/no-hay-tal-pagina", "/perdida-200", "/perdida-marca"]) {
+          await refused(e, b, p, "page_not_found");
+          // PLA-I125-7: a view that shows a state on purpose is no excuse for it.
+          await refused(e, b, p, "page_not_found", { estado: "sin resultados", empty_ok: true });
+        }
+        (await take(e, b, "/sin-resultados", { estado: "sin resultados", empty_ok: true })).foto.shows(200, 200, VERDE, "the empty list, shown on purpose");
         (await take(e, b, "/sin-resultados")).foto.shows(200, 200, VERDE, "the empty list");
       }),
   },

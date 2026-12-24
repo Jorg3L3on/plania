@@ -270,6 +270,9 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
   const marks = useMarcas(d.project, d.fotos?.key ?? null);
   const marcas = marks.length ? { marcas: paraMandar(marks) } : {};
   const held = marks.length > 0 && esFinal(d);
+  // PLA-I125-7: a final review (only one carries a result) is answered about the version this card shows, whichever of
+  // its buttons is pressed.
+  const version = d.resultado?.commit ? { commit: d.resultado.commit } : {};
   const body = (
     <>
       {options.length > 0 && (
@@ -285,7 +288,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
       {d.kind === "proposal" && d.recommended_reason && <p className="cor-cap">{w.recommends(d.recommended_reason)}</p>}
       <div className="cor-acts">
         {options.length > 0 && d.actions.includes("elegir") && (
-          <Btn kind="primary" disabled={busy || pick === null || (held && pick === OK_OPTION)} onClick={() => pick !== null && acts.decisions.decide(d, { action: "elegir", option: pick, ...marcas }, `elegir-${pick}`)} data-action="elegir">
+          <Btn kind="primary" disabled={busy || pick === null || (held && pick === OK_OPTION)} onClick={() => pick !== null && acts.decisions.decide(d, { action: "elegir", option: pick, ...version, ...marcas }, `elegir-${pick}`)} data-action="elegir">
             {busy ? "…" : w.answer}
           </Btn>
         )}
@@ -297,7 +300,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
             disabled={busy || held}
             title={words(AL_FINAL_WORDS).aprobarPublicarHint}
             onClick={() => {
-              acts.decisions.decide(d, { action: "elegir", option: OK_OPTION }, "aprobar-publicar");
+              acts.decisions.decide(d, { action: "elegir", option: OK_OPTION, ...version }, "aprobar-publicar");
               void navigate(publicar);
             }}
             data-action="aprobar-publicar"
@@ -374,7 +377,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
           onSubmit={(e) => {
             e.preventDefault();
             if (text.trim().length < 2) return;
-            acts.decisions.decide(d, { action: "responder", text: text.trim(), ...marcas }, "responder");
+            acts.decisions.decide(d, { action: "responder", text: text.trim(), ...version, ...marcas }, "responder");
             setOwn(false);
             setText("");
           }}

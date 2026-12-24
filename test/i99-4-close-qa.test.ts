@@ -41,8 +41,12 @@ const repo = { branch: "plania/zig-x" };
 const git = async (args: string[]) => {
   if (args[0] === "rev-parse" && args[1] === "--abbrev-ref") return { code: 0, stdout: `${repo.branch}\n`, stderr: "" };
   if (args[0] === "rev-parse" && args[1] === "HEAD") return { code: 0, stdout: `${HEAD}\n`, stderr: "" };
+  // PLA-I125-7: the files the change touches, and how many lines each has at its commit.
+  if (args[0] === "diff") return { code: 0, stdout: Object.keys(CHANGED).join("\0"), stderr: "" };
+  if (args[0] === "grep") { const f = args.at(-1)!.replace(":(literal)", ""); return { code: 0, stdout: `${args.at(-3)}:${f}:${CHANGED[f]}\n`, stderr: "" }; }
   return { code: 0, stdout: "", stderr: "" };
 };
+const CHANGED: Record<string, number> = { "src/agenda/form.tsx": 40, "src/agenda/save.ts": 20, "app/(citas)/[id]/page.tsx": 9 };
 // The injected runner: queueQa records every run it is asked for; runResult answers what the test says.
 const queued: { qa: string; key: string }[] = [];
 const runs = new Map<string, { status: string; text: string | null }>();
@@ -183,6 +187,25 @@ test("check 2: a failing verdict sends the step its blocking finding names back 
   assert.equal(queued.length, 2, "one QA run per close: the first, and the one after the step came back");
 });
 
+test("PLA-I125-7: only a real line of a file of the change is a place in the code: nothing else reaches the owner or sends a step back", async () => {
+  const i = await initiative(2);
+  await sweep();
+  const [a, b] = i.steps as [string, string];
+  const says = (where: string) => ({ step: a, what: `En ${where}`, where, blocks: true });
+  const bad = ["pantalla /agenda (page.tsx:1)", "page.tsx:1", "src/otro.ts:3", "src/agenda/save.ts:21", "src/agenda/save.ts:0", "src/agenda/save.ts:14 en la foto", "src/agenda/save.ts:14, page.tsx:1", ""];
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: bad.map(says) }) });
+  await sweep();
+  assert.deepEqual([await statusOf(a), await statusOf(b)], ["In review", "In review"]);
+  const passed = (await eventsOf(i.key, "close.passed"))[0]!;
+  assert.deepEqual([passed.qa.findings, passed.qa.dropped], [[], bad.length]);
+  const j = await initiative(1);
+  await sweep();
+  const good = ["`app/(citas)/[id]/page.tsx:9`", "./src/agenda/save.ts:14-18", "src/agenda/save.ts:14, src/agenda/form.tsx:1"];
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "pass", notes: "", findings: good.map((w) => ({ ...says(w), step: j.steps[0], blocks: false })) }) });
+  await sweep();
+  assert.deepEqual((await eventsOf(j.key, "close.passed"))[0]!.qa.findings.map((f: Json) => f.where), good);
+});
+
 test("a QA run that ends without a report is tried once more; then the owner reviews with the photos", async () => {
   const i = await initiative(1);
   await sweep();
@@ -201,9 +224,9 @@ test("the QA run is told the goal, each step's Done when and the photo files; pa
   const p = await findProject(db, "zigzag");
   const still = (
     await raw.query(
-      `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, actor)
-       values ($1, $2, gen_random_uuid(), 'home', 'Inicio', '/', 'desktop', 1440, 'ok', $3, '{"agent":"plania"}') returning id`,
-      [p.id, await idOf(i.key), `${"a".repeat(64)}.png`],
+      `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, commit, actor)
+       values ($1, $2, gen_random_uuid(), 'home', 'Inicio', '/', 'desktop', 1440, 'ok', $3, $4, '{"agent":"plania"}') returning id`,
+      [p.id, await idOf(i.key), `${"a".repeat(64)}.png`, HEAD],
     )
   ).rows[0].id as string;
   await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'close.qa_queued', '{"agent":"plania"}', $4)`, [

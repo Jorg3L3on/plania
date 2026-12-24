@@ -159,6 +159,10 @@ const PAGES: Record<string, string> = {
   "/ficha": fichaDePelicula(false),
   "/ficha-rota": fichaDePelicula(true),
   "/desvio-js": page(`<p>Un momento</p><script>setTimeout(() => location.replace('/inicio'), 200)</script>`),
+  // The sign-in drawn at the page's own address, and two pages that ask for a password without being one.
+  "/entrar-aqui": page(`<h1>Bienvenido</h1><form><input name="correo" type="email"><input name="clave" type="password"><label><input type="checkbox">Recordarme</label><button>Entrar</button></form>`),
+  "/cambiar-clave": page(`${block(VERDE, 300)}<form><input name="actual" type="password"><input name="nueva" type="password"><button>Cambiar</button></form>`),
+  "/alta": page(`${block(VERDE, 300)}<form><input name="nombre"><input name="correo" type="email"><input name="clave" type="password"><button>Crear cuenta</button></form>`),
   "/desvio-entrar": page(`<p>Un momento</p><script>setTimeout(() => location.replace('${LOGIN}'), 200)</script>`),
 };
 
@@ -197,6 +201,8 @@ export async function abrirEnsayo(): Promise<Ensayo> {
       // Slow enough that two photos taken at once are under way at the same time.
       return later(600, () => html(page(`<h1>${user}</h1>${block(CUENTAS[user]!, 300)}`)));
     }
+    if (at === "/vetado") return html(page("<h1>Solo administradores</h1>"), 403);
+    if (at === "/vencido") return html(page("<h1>Tu sesión venció</h1>"), 401);
     if (at.startsWith("/citas/")) {
       const color = rows.get(at.slice("/citas/".length));
       return color ? html(page(`<h1>Cita</h1>${block(color, 300)}`)) : html(page("<h1>Nada</h1>"), 404);

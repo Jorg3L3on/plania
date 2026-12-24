@@ -533,7 +533,7 @@ describe("the pins", () => {
     const no = (await actOnDecision(db, d.id, { action: "elegir", option: 1, marcas: [PIN] } as never)) as Json;
     assert.deepEqual([no.ok ?? false, no.error], [false, "INVALID_OPTION"]);
     assert.equal(await answerOf(i), null);
-    const yes = (await actOnDecision(db, d.id, { action: "elegir", option: 1 } as never)) as Json;
+    const yes = (await actOnDecision(db, d.id, { action: "elegir", option: 1, commit: d.resultado!.commit } as never)) as Json;
     assert.equal(yes.ok, true, JSON.stringify(yes));
     assert.equal(await answerOf(i), "Se ve bien");
     assert.equal((await sala.leerSala(db, "tienda", i.key)).phase, "stopped", "never opened");

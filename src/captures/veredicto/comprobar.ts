@@ -1,11 +1,12 @@
 // PLA-I125-3: the verdict, from what was asked and what the pages said (src/captures/veredicto/pagina.ts). Pure.
-//   judge(asked, readings, extra)    each asked thing: there, half done or missing, with what is wrong and its proof
+//   judge(asked, readings, extra)    each asked thing: there, half done, missing or not known, with what is wrong and its
+//                                    proof. «There» needs a place on a page: what was never located is unsure, never right
 //   confirm(proposal, ...)           a reviewer's proposal checked against the same pages: a finding, or nothing
 // A finding needs something of what was asked: the rest of the page is not under test. Whatever is not certain from the
 // page alone (two lists that do the same, a label of one word) is left for the reviewer to propose, and the page confirms.
 import { defineWords, say } from "../../words.js";
 import type { Box, Fact, Section } from "./pagina.js";
-import { flat } from "./texto.js";
+import { asShown, flat } from "./texto.js";
 import type { Asked, Finding, FindingKind, Item, Proposal, Reading, Shot, Unopened } from "./tipos.js";
 
 export const VERDICT_WORDS = defineWords({
@@ -19,7 +20,7 @@ export const VERDICT_WORDS = defineWords({
     repeated: (other: string, name: string, text: string) => `${other} repite lo que ya dice «${name}»: «${text}».`,
     scales: (label: string, a: string, inA: string, b: string, inB: string) => `«${label}» sale en dos escalas: ${a} en ${inA} y ${b} en ${inB}.`,
     disagree: (label: string, a: string, inA: string, b: string, inB: string) => `«${label}» no coincide: ${a} en ${inA} y ${b} en ${inB}.`,
-    leftover: (other: string, name: string, below: boolean) => `${other} sigue ${below ? "debajo" : "arriba"} de «${name}»: son dos listas para lo mismo.`,
+    leftover: (other: string, name: string, below: boolean, same: string[], n: number) => `${other}, ${below ? "debajo" : "arriba"} de «${name}», enseña ${n === 1 ? "algo que" : `${n} cosas que`} ya ${n === 1 ? "está" : "están"} ahí: ${same.map((x) => `«${x}»`).join(", ")}${n > same.length ? "…" : "."}`,
     covered: (name: string, by: "top" | "bottom", when: "open" | "end") => `${by === "bottom" ? "la barra de abajo" : "la barra de arriba"} tapa ${when === "open" ? `«${name}» al abrir la página` : `el final de «${name}», aunque bajes hasta el fondo`}.`,
     overlap: (name: string, text: string, other: string | null) => `${other ?? "otra parte"} se encima en «${name}» y tapa ${flat(text) === flat(name) ? "su título" : `«${text}»`}.`,
   },
@@ -33,7 +34,7 @@ export const VERDICT_WORDS = defineWords({
     repeated: (other: string, name: string, text: string) => `${other} repeats what «${name}» already says: «${text}».`,
     scales: (label: string, a: string, inA: string, b: string, inB: string) => `«${label}» shows on two scales: ${a} in ${inA} and ${b} in ${inB}.`,
     disagree: (label: string, a: string, inA: string, b: string, inB: string) => `«${label}» does not agree: ${a} in ${inA} and ${b} in ${inB}.`,
-    leftover: (other: string, name: string, below: boolean) => `${other} is still ${below ? "below" : "above"} «${name}»: two lists for the same thing.`,
+    leftover: (other: string, name: string, below: boolean, same: string[], n: number) => `${other}, ${below ? "below" : "above"} «${name}», shows ${n === 1 ? "1 thing that is" : `${n} things that are`} already there: ${same.map((x) => `«${x}»`).join(", ")}${n > same.length ? "…" : "."}`,
     covered: (name: string, by: "top" | "bottom", when: "open" | "end") => `the bar at the ${by === "bottom" ? "foot" : "top"} covers ${when === "open" ? `«${name}» as the page opens` : `the end of «${name}», even scrolled all the way`}.`,
     overlap: (name: string, text: string, other: string | null) => `${other ?? "another part"} is on top of «${name}» and covers ${flat(text) === flat(name) ? "its title" : `«${text}»`}.`,
   },
@@ -80,6 +81,17 @@ export function compare(a: Fact, b: Fact): "same" | "scales" | "differ" | null {
   if (plain === score[0]) return "same";
   // A bare number is out of five, ten or a hundred when that gives the very same rating.
   return [5, 10, 100].some((top) => top !== score[1] && plain <= top && plain / top === score[0] / score[1]) ? "scales" : "differ";
+}
+
+/** What two lists both show: the same name, or the same place when each of a list's items goes to one of its own. At least
+ *  two things and half of the shorter list, or it is a coincidence and not the same list twice. */
+export function sharedItems(a: Section, b: Section): string[] {
+  // A round read before the items were kept has none.
+  const [x, y] = [a.items ?? [], b.items ?? []];
+  const own = (l: Section["items"], href: string) => l.filter((i) => i.href === href).length === 1;
+  const both = x.filter((i) => y.some((j) => (!!flat(i.name) && flat(i.name) === flat(j.name)) || (i.href === j.href && own(x, i.href) && own(y, j.href))));
+  const names = [...new Set(both.map((i) => i.name || i.href))];
+  return names.length >= 2 && names.length * 2 >= Math.min(x.length, y.length) ? names : [];
 }
 
 type Raw = Omit<Finding, "sentence" | "viewports"> & { say: string; viewport: string };
@@ -169,6 +181,9 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
       const f: Finding = { kind: "unopened", asked: a.key, id: `unopened|${a.key}|`, sentence: upper(w.unopened(a.name)), viewports: sizes, still: null, part: null, by: "page" };
       return { ...base, state: "missing", sentence: f.sentence, findings: [f], proof: null };
     }
+    const read = readings.some((r) => r.step === a.step);
+    // Nobody opened a page of its own step: that the others do not show it says nothing about it.
+    if (!places.length && !read) return { ...base, state: "unsure", sentence: null, findings: [], unsure: { reason: "no_page", owner: "you" }, proof: null };
     if (!places.length && (a.visible || a.selector)) {
       const f: Finding = { kind: "missing", asked: a.key, id: `missing|${a.key}|`, sentence: upper(w.missing(a.name)), viewports: sizes, still: own?.still ?? null, part: null, by: "page" };
       const proof = own?.still ? { still: own.still, part: null } : null;
@@ -186,8 +201,9 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
     const proof = shown ? { still: shown.still!, part: shown.part } : best ? { still: best.r.still!, part: best.at.box } : own?.still ? { still: own.still, part: null } : null;
     return {
       ...base,
-      state: findings.length ? "half" : "there",
+      state: findings.length ? "half" : places.length ? "there" : "unsure",
       sentence: findings[0]?.sentence ?? null,
+      ...(findings.length || places.length ? {} : { unsure: { reason: "not_named", owner: "you" } as const }),
       findings,
       proof,
       shots: shotsOf(a, proof, places, pages, sizes),
@@ -227,9 +243,13 @@ export function confirm(p: Proposal, asked: Asked[], readings: Reading[], have: 
     if (p.kind === "covered" && s.covered) raws.push(raw(a, r, "covered", s.covered.when, w.covered(a.name, s.covered.by, s.covered.when), s.box, "reviewer"));
     if (p.kind === "overlap" && s.under) raws.push(raw(a, r, "overlap", flat(s.under.text), w.overlap(a.name, cut(s.under.text), s.under.by === null ? null : nameOf(r.page.sections[s.under.by])), s.box, "reviewer"));
     if (p.kind === "repeated") {
-      if (!p.text || flat(p.text).length < 12) { why = "says_too_little"; continue; }
-      const holds = (x: Section) => textsOf(r, x).some((t) => ` ${flat(t)} `.includes(` ${flat(p.text!)} `));
-      if (holds(s)) for (const o of others) if (holds(o)) raws.push(repeated(a, r, s, o, p.text, "reviewer"));
+      // The page's own rule (wrongWith): long enough to be one thing said twice, and in one other part only. What is shown
+      // is what the page says there, never what was sent.
+      if (!p.text || !isLong(p.text)) { why = "says_too_little"; continue; }
+      const mine = asShown(textsOf(r, s), p.text);
+      const also = r.page.sections.filter((o) => apart(o, s) && asShown(o.texts, p.text!));
+      if (mine && also.length === 1 && others.includes(also[0]!)) raws.push(repeated(a, r, s, also[0]!, mine, "reviewer"));
+      else if (mine && also.length > 1) why = "says_too_little";
     }
     if (p.kind === "disagree") {
       if (!p.label) { why = "says_too_little"; continue; }
@@ -241,12 +261,11 @@ export function confirm(p: Proposal, asked: Asked[], readings: Reading[], have: 
       for (const o of others) {
         // What the plan names is meant to be there.
         if (asked.some((x) => named(o, x.name) || [x.words, ...x.promises].some((t) => o.names.some((n) => ` ${flat(t)} `.includes(` ${flat(n)} `))))) { why = "asked_for"; continue; }
-        if (s.cards >= 3 && o.cards >= 3) raws.push(raw(a, r, "leftover", flat(nameOf(o)), w.leftover(nameOf(o), a.name, o.box.y > s.box.y), o.box, "reviewer"));
+        const same = sharedItems(s, o);
+        if (same.length) raws.push(raw(a, r, "leftover", flat(nameOf(o)), w.leftover(nameOf(o), a.name, o.box.y > s.box.y, same.slice(0, 3).map((x) => cut(x, 40)), same.length), o.box, "reviewer"));
       }
     }
   }
-  // What is missing the page already said by itself: a proposal of it is known, or it is not true.
-  if (p.kind === "missing") return { why: have.some((f) => f.asked === a.key && f.kind === "missing" && (!p.text || flat(f.sentence).includes(flat(p.text)))) ? "already_found" : "not_on_page" };
   const [finding] = merge(raws, sizes);
   if (!finding) return { why };
   return have.some((f) => f.id === finding.id) ? { why: "already_found" } : { finding };

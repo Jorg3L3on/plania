@@ -22,7 +22,8 @@ const placesOf = (s: Pick<Task, "muestra">): Lugar[] =>
     return { view: v.key, label: v.label, path, part: v.scroll ?? (anchor ? `#${anchor}` : null), by_id: !v.scroll && !!anchor, follow, steps: !!v.acciones?.length };
   });
 
-const STATE = { there: "ok", half: "half", missing: "missing" } as const;
+// PLA-I125-7: what could not be checked has no state here either: nothing says it is right or wrong.
+const STATE = { there: "ok", half: "half", missing: "missing", unsure: null } as const;
 
 export async function pedidosOf(db: Db, initiativeId: string): Promise<Pedido[]> {
   const steps = await db

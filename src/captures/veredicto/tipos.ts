@@ -26,8 +26,13 @@ export type Asked = {
   checks: number[];
 };
 
-export const STATES = ["there", "half", "missing"] as const;
+/** there: Plania located it on a page it opened. half, missing: the page shows what is wrong. unsure: nothing on any page
+ *  says one or the other, so it counts neither as right nor as wrong and closes no Done when item (PLA-I125-7). */
+export const STATES = ["there", "half", "missing", "unsure"] as const;
 export type State = (typeof STATES)[number];
+/** Why a thing could not be checked. not_named: the plan gives neither a name the page shows nor one part to look at.
+ *  no_page: the plan names no page of its step to open. The screen says it (ui/src/lib/resultado.ts). */
+export type Unsure = { reason: "not_named" | "no_page"; /** Whose turn it is: only a person can look for it. */ owner: "you" };
 export const FINDING_KINDS = ["missing", "unopened", "disagree", "repeated", "leftover", "covered", "overlap"] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
 
@@ -55,6 +60,8 @@ export type Item = Pick<Asked, "key" | "step" | "name" | "words" | "checks"> & {
   /** One plain sentence of what is wrong; null when it is there. */
   sentence: string | null;
   findings: Finding[];
+  /** Only with state unsure. */
+  unsure?: Unsure;
   proof: Shot | null;
   /** PLA-I125-4: the same thing on each size it was photographed at, for the view of all the photos. A verdict stored
    *  before has none. */
@@ -66,8 +73,9 @@ export type Unopened = { step: string; view: string; viewport: string; owner: st
 /** What one round read, kept beside the photos so a proposal is checked against exactly what was seen. */
 export type Round = { commit: string; room: string; asked: Asked[]; readings: Reading[]; unopened: Unopened[] };
 
-/** What a reviewer may propose: the kinds a page can confirm. The page decides (proponer.ts). */
-export const PROPOSAL_KINDS = ["missing", "disagree", "repeated", "leftover", "covered", "overlap"] as const;
+/** What a reviewer may propose: the kinds a page can confirm. The page decides (proponer.ts). Not missing: the page has
+ *  already said by itself what it does not show, so a proposal of it could never add anything (PLA-I125-7). */
+export const PROPOSAL_KINDS = ["disagree", "repeated", "leftover", "covered", "overlap"] as const;
 export type Proposal = { asked: string; kind: (typeof PROPOSAL_KINDS)[number]; other?: string; text?: string; label?: string; viewport?: string };
 
 /** pending: its run has not ended. ran: it reported. no_report: it ended without one. none: the project has no reviewer. */
@@ -91,7 +99,7 @@ export type Verdict = {
 
 /** What the final review's card reads (finalResult, src/captures/proof.ts). */
 export type ResultFinding = { kind: FindingKind; sentence: string; viewports: string[]; photo: FotoCambio | null };
-export type ResultItem = { key: string; step: string; name: string; words: string; state: State; sentence: string | null; photo: FotoCambio | null; /** One per size, the computer's first. */ photos: FotoCambio[]; findings: ResultFinding[] };
+export type ResultItem = { key: string; step: string; name: string; words: string; state: State; sentence: string | null; unsure: Unsure | null; photo: FotoCambio | null; /** One per size, the computer's first. */ photos: FotoCambio[]; findings: ResultFinding[] };
 export type Result = {
   key: string;
   /** ready: the verdict of the version being looked at. failed: that version could not be tested (error says why).
@@ -103,7 +111,7 @@ export type Result = {
   at: string | null;
   /** The room it was tested in, and the version that room holds (always commit). open: the owner can still enter it. */
   room: { id: string; commit: string; open: boolean } | null;
-  count: { total: number; there: number; half: number; missing: number };
+  count: { total: number; there: number; half: number; missing: number; unsure: number };
   items: ResultItem[];
   reviewer: ReviewerState | null;
   dropped: number;

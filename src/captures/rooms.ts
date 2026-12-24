@@ -6,6 +6,12 @@
 //   prepareRoom(db, {project, initiative, commit})   the room of that commit: the live one, or a new one
 //   holdRoom(id, work)                               keeps a room while something runs in it
 //   sweepRooms(db)                                   ends the rooms of a version that is no longer the branch's head
+//   endRooms(db, project)                            ends all of a project's, before the project itself goes
+//
+// PLA-I125-7: a room is handed back only while it is still that version: at its commit, with its files as the commit has
+// them (what the app rewrote is put back). Its data is the version's until the live app has run in it: from then on it is
+// what the owner left there, which their own next visit wants and Plania's test (clean) does not, so the test gets a new
+// room.
 //
 // A room holds no server and no port: whoever uses it starts the app in it (the close's photos, src/runner/close.ts).
 // It fails with a reason from the closed list and whose failure that is (src/captures/reasons.ts), and it expires when the
@@ -25,8 +31,9 @@ import { defaultSelfDbBuild, livePort, selfCopyDatabase, selfCopyEnvFile, type S
 import { OPEN_INITIATIVE } from "../state/status.js";
 import { dropIniBase, entregaUrl, envValue, makeCopyDatabase, prepareModules, syncEnvFile } from "./prueba.js";
 import { ownerOf, type FailureOwner, type FailureReason } from "./reasons.js";
+import { isUsed, usedData } from "./room-data.js";
 import type { Exec } from "./run.js";
-import { initiativeHead } from "./version.js";
+import { initiativeHead, sameCommit } from "./version.js";
 
 export type RoomDeps = {
   git?: GitFn;
@@ -45,6 +52,9 @@ export type RoomInput = {
   commit: string;
   /** Checkouts that may lend their installed modules when their lockfile is the same, tried before the repo's own. */
   lend?: string[];
+  /** The room must hold the version's own data, not what somebody left by using the app (Plania's own test). Without it
+   *  the caller is about to run the live app, and the room is marked used. */
+  clean?: boolean;
 };
 export type ReadyRoom = CaptureRoom & { path: string };
 /** env: what the app runs with in this room (its own database); port is the one it will listen on. */
@@ -73,12 +83,15 @@ class RoomError extends Error {
 // The initiatives with a room being made (one at a time each), and the rooms something is running in.
 const making = new Map<string, Promise<unknown>>();
 const held = new Map<string, number>();
+// The rooms being taken away, or gone: nobody starts anything in one, however long ago they were handed it.
+const gone = new Set<string>();
 // PLA-I125-5: the owner's live app in a room (src/captures/sala-viva.ts): it holds the room, and leaves it when Plania
 // has work to do there, since two servers cannot run in one folder.
 const guests = new Map<string, () => Promise<void>>();
 
 /** Keeps a room while work runs in it: a branch that moves on meanwhile does not take its folder away. */
 export async function holdRoom<T>(id: string, work: () => Promise<T>): Promise<T> {
+  if (gone.has(id)) throw new Error("the room was taken away: its version is no longer the one to look at");
   held.set(id, (held.get(id) ?? 0) + 1);
   try {
     await guests.get(id)?.();
@@ -96,7 +109,7 @@ const letGo = (id: string) => {
 /** Holds a room for the owner's live app, until the returned function is called. Null while something else runs there.
  *  leave: stops the app; called when Plania needs the room. */
 export function stayInRoom(id: string, leave: () => Promise<void>): (() => void) | null {
-  if (held.has(id)) return null;
+  if (held.has(id) || gone.has(id)) return null;
   held.set(id, 1);
   guests.set(id, leave);
   return () => {
@@ -109,9 +122,13 @@ export function stayInRoom(id: string, leave: () => Promise<void>): (() => void)
 /** The room of one exact commit of an initiative. A live one is handed back; a second call for the same initiative waits
  *  for the first. Never throws for a room that could not be made: the result says why and whose failure it is. */
 export async function prepareRoom(db: Db, input: RoomInput, deps: RoomDeps = {}): Promise<RoomResult> {
-  const id = input.initiative.id;
+  return turn(input.initiative.id, () => prepare(db, input, deps));
+}
+
+/** One thing at a time on an initiative's rooms: making one, or ending one. */
+async function turn<T>(id: string, work: () => Promise<T>): Promise<T> {
   const before = making.get(id) ?? Promise.resolve();
-  const mine = before.catch(() => undefined).then(() => prepare(db, input, deps));
+  const mine = before.catch(() => undefined).then(work);
   making.set(id, mine);
   try {
     return await mine;
@@ -123,7 +140,7 @@ export async function prepareRoom(db: Db, input: RoomInput, deps: RoomDeps = {})
 const save = async (db: Db, p: Pick<Project, "id" | "slug">, id: string, set: Partial<typeof captureRooms.$inferInsert>): Promise<CaptureRoom> =>
   writeTx(db, p, ctx(), async (tx) => (await tx.update(captureRooms).set(set).where(eq(captureRooms.id, id)).returning())[0]!);
 
-async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [] }: RoomInput, deps: RoomDeps): Promise<RoomResult> {
+async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [], clean: own = false }: RoomInput, deps: RoomDeps): Promise<RoomResult> {
   const env = deps.env ?? process.env;
   const git = deps.git ?? defaultGit;
   const now = deps.now ?? Date.now;
@@ -147,9 +164,16 @@ async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [
   for (const r of live) {
     // Nobody else is making one (this call holds the initiative): the server that was preparing it stopped halfway.
     if (r.state === "preparing") await fail(db, p, r, new RoomError("setup_failed", "Plania stopped while this room was being prepared"), deps);
-    else if (r.commit === commit && r.path && existsSync(r.path)) return { ok: true, room: r as ReadyRoom, reused: true, env: (port) => roomEnv(p, r, port, deps) };
-    else if (!held.has(r.id)) await expire(db, p, r, deps);
-    else if (r.commit === commit) return refuse("the room of this version lost its folder while it was in use");
+    else if (r.commit !== commit) await expire(db, p, r, deps);
+    else {
+      if (!(own && isUsed(r.data)) && (await stillThat(git, r, own))) {
+        const now = !own && r.database && !isUsed(r.data) && !held.has(r.id) ? await save(db, p, r.id, { data: usedData(r.data) }) : r;
+        return { ok: true, room: now as ReadyRoom, reused: true, env: (port) => roomEnv(p, now, port, deps) };
+      }
+      // The owner's live app leaves; anything else running there keeps it.
+      await guests.get(r.id)?.();
+      if (!(await expire(db, p, r, deps))) return refuse("the room of this version changed while it was in use");
+    }
   }
 
   const id = randomUUID();
@@ -186,18 +210,24 @@ async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [
 
     // 3. Its own database.
     let database: string | null = null;
+    // The row names the database before it exists too: one left half made is found and removed like the folder is.
+    const named = async (name: string | null | undefined) => {
+      if (name) room = await save(db, p, id, { database: name });
+    };
     let data: string | null = null;
     if (isSelfProject(repo, deps.serverRoot ?? serverRoot())) {
       // PLA-I2-9: a copy of Plania never reads the live database, not even to copy it: it is built by the migrations.
+      await named(copyDatabaseUrl(env.DATABASE_URL, suffix)?.name);
       const made = await selfCopyDatabase(env.DATABASE_URL, suffix, wt, deps.selfDb ?? defaultSelfDbBuild);
       if (!made.ok) throw new RoomError("data_failed", made.error);
-      room = await save(db, p, id, { database: made.name });
       // The env file came with the live address in it: it never stays that way, whoever starts the app later.
       const safe = selfCopyEnvFile(wt, envFile, made.env, s.port === livePort(env) ? s.port + 1 : s.port, env);
       if (!safe.ok) throw new RoomError("setup_failed", safe.error);
       database = made.name;
       data = fingerprint("migrations", commit);
     } else if (s.database) {
+      const base = envFile ? envValue(readFileSync(path.join(wt, envFile), "utf8"), s.database.env_var) : null;
+      await named(base ? entregaUrl(base, suffix)?.name : null);
       const made = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt, envFile, cfg: s.database, suffix, purpose: `Database of the room of ${initiative.key} at ${commit.slice(0, 12)}`, ...(deps.footprints === false ? { footprints: false } : {}) });
       if (!made.ok) throw new RoomError("data_failed", made.error, made.tail);
       database = made.name;
@@ -205,7 +235,7 @@ async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [
     }
     lap("database");
     timings.total = now() - t0;
-    room = await save(db, p, id, { state: "ready", database, data, timings, readyAt: new Date(now()) });
+    room = await save(db, p, id, { state: "ready", database, data: own || !database ? data : usedData(data), timings, readyAt: new Date(now()) });
     console.log(`[rooms] ${initiative.key} ready at ${commit.slice(0, 7)} in ${Math.round(timings.total / 100) / 10}s`);
     return { ok: true, room: room as ReadyRoom, reused: false, env: (port) => roomEnv(p, room, port, deps) };
   } catch (e) {
@@ -239,9 +269,47 @@ async function fail(db: Db, p: Project, r: CaptureRoom, e: RoomError, deps: Room
   return (await clean(db, p, row, deps)) ?? row;
 }
 
-async function expire(db: Db, p: Project, r: CaptureRoom, deps: RoomDeps): Promise<void> {
-  const row = await save(db, p, r.id, { state: "expired", endedAt: new Date((deps.now ?? Date.now)()) });
+/** Whether a room is still the version it was made for: its commit, and the files that commit has. What the app wrote over
+ *  is put back while nothing runs there; whole also takes away what it added (never what git ignores). */
+async function stillThat(git: GitFn, r: CaptureRoom, whole: boolean): Promise<boolean> {
+  if (!r.path || !existsSync(r.path)) return false;
+  const run = async (...args: string[]) => {
+    const out = await git(args, r.path!).catch(() => null);
+    return out?.code === 0 ? out.stdout.trim() : null;
+  };
+  if ((await run("rev-parse", "HEAD"))?.toLowerCase() !== r.commit) return false;
+  if (held.has(r.id)) return true;
+  if ((await run("reset", "--hard", r.commit)) === null) return false;
+  if (whole && (await run("clean", "-fd", "-e", ".env*", "-e", "node_modules")) === null) return false;
+  return (await run("status", "--porcelain", "--untracked-files=no")) === "";
+}
+
+/** False when something runs in it: the last look at that and the mark that nobody may start there are one step. */
+async function expire(db: Db, p: Project, r: CaptureRoom, deps: RoomDeps): Promise<boolean> {
+  if (held.has(r.id)) return false;
+  gone.add(r.id);
+  let row: CaptureRoom;
+  try {
+    row = await save(db, p, r.id, { state: "expired", endedAt: new Date((deps.now ?? Date.now)()) });
+  } catch (e) {
+    gone.delete(r.id);
+    throw e;
+  }
   await clean(db, p, row, deps);
+  return true;
+}
+
+/** Ends every room of a project that is about to be deleted: its rows go with it, and with them the only names of the
+ *  folders and the databases. Returns how many it took away. */
+export async function endRooms(db: Db, p: Project, deps: RoomDeps = {}): Promise<number> {
+  const rows = await db.select().from(captureRooms).where(and(eq(captureRooms.projectId, p.id), or(isNotNull(captureRooms.path), isNotNull(captureRooms.database))));
+  for (const r of rows)
+    await turn(r.taskId, async () => {
+      await guests.get(r.id)?.();
+      gone.add(r.id);
+      await clean(db, p, r, deps);
+    }).catch((e) => console.log(`[rooms] ${r.id.slice(0, 8)} could not be removed: ${short(e)}`));
+  return rows.length;
 }
 
 /** Takes a room's folder and database away. What could not be removed stays on the row, and the next sweep tries again. */
@@ -276,19 +344,24 @@ export async function sweepRooms(db: Db, deps: RoomDeps = {}): Promise<number> {
     .where(or(inArray(captureRooms.state, ["preparing", "ready"]), and(ne(captureRooms.state, "ready"), or(isNotNull(captureRooms.path), isNotNull(captureRooms.database)))))
     .orderBy(desc(captureRooms.createdAt));
   let ended = 0;
-  for (const { room: r, project: p, status } of rows) {
-    if (making.has(r.taskId) || held.has(r.id)) continue;
+  for (const { room, project: p, status } of rows) {
+    if (making.has(room.taskId) || held.has(room.id)) continue;
     try {
-      if (r.state === "failed" || r.state === "expired") {
-        await clean(db, p, r, deps);
-        continue;
-      }
-      if (r.state === "preparing") await fail(db, p, r, new RoomError("setup_failed", "Plania stopped while this room was being prepared"), deps);
-      else if (!(OPEN_INITIATIVE as readonly string[]).includes(status) || (await initiativeHead(db, r.taskId)) !== r.commit) await expire(db, p, r, deps);
-      else continue;
-      ended += 1;
+      const done = await turn(room.taskId, async () => {
+        // As it is now: a room that was being made when the list was read may be ready.
+        const [r] = await db.select().from(captureRooms).where(eq(captureRooms.id, room.id)).limit(1);
+        if (!r) return false;
+        if (r.state === "failed" || r.state === "expired") {
+          await clean(db, p, r, deps);
+          return false;
+        }
+        if (r.state === "preparing") return !!(await fail(db, p, r, new RoomError("setup_failed", "Plania stopped while this room was being prepared"), deps));
+        if ((OPEN_INITIATIVE as readonly string[]).includes(status) && sameCommit(await initiativeHead(db, r.taskId), r.commit)) return false;
+        return expire(db, p, r, deps);
+      });
+      if (done) ended += 1;
     } catch (e) {
-      console.log(`[rooms] ${r.id.slice(0, 8)} could not be ended: ${short(e)}`);
+      console.log(`[rooms] ${room.id.slice(0, 8)} could not be ended: ${short(e)}`);
     }
   }
   return ended;
