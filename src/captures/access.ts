@@ -46,7 +46,8 @@ export async function viewAccessIssue(db: Db, p: Pick<Project, "settings">, task
     if (stillsOf(mine, at).length) continue;
     // A photo that landed on another page (url kept on an error row) is how an app sends away an account it does not
     // let in; the row's own words say which page.
-    if (!accessDenied(last.error) && !last.url) continue;
+    // PLA-I125-7: the camera's own reason says it too, whatever the words.
+    if (last.reason !== "login_required" && !accessDenied(last.error) && !last.url) continue;
     const acct = accountOf(s, v.as);
     const roles = rolesOf(s);
     const user = acct?.user ?? s.session.user;

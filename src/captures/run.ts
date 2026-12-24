@@ -45,7 +45,6 @@ export const RUN_WORDS = defineWords({
     } as Record<Waiting["kind"], string>,
     blank: (error: string) => `la pantalla quedó en blanco (${error})`,
     asksLogin: (path: string) => `${path} pidió entrar`,
-    refused: (path: string, status: number) => `${path} no dejó pasar a la cuenta de prueba (${status})`,
     loginAgain: (path: string) => `${path} pidió entrar otra vez`,
     noMatch: (path: string, follow: string) => `En ${path} no hay nada que coincida con ${follow}`,
     leaves: (follow: string) => `${follow} lleva fuera de la copia de prueba`,
@@ -92,7 +91,6 @@ export const RUN_WORDS = defineWords({
     } as Record<Waiting["kind"], string>,
     blank: (error: string) => `the screen came out blank (${error})`,
     asksLogin: (path: string) => `${path} asked to sign in`,
-    refused: (path: string, status: number) => `${path} did not let the test account in (${status})`,
     loginAgain: (path: string) => `${path} asked to sign in again`,
     noMatch: (path: string, follow: string) => `On ${path} nothing matches ${follow}`,
     leaves: (follow: string) => `${follow} leads outside the test copy`,
@@ -414,7 +412,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
       // PLA-I92-3: a 404 is the not-found page, a failed photo with its own reason.
       if (status === 404) throw new NotFound(w.notFound(pg.path, "404"));
       // PLA-I125-7: refused to the account that opened it: the setup's, which redelivering the same code never fixes.
-      if (status === 401 || status === 403) throw refusedLogin(pg, w.refused(pg.path, status), status === 401);
+      if (status === 401 || status === 403) throw refusedLogin(pg, w.answered(pg.path, status), status === 401);
       if (status !== null && status >= 400) throw new CameraFailure("page_error", w.answered(pg.path, status));
       if (pg.session && login && new URL(nav.url).pathname === login) throw new LoginAgain(w.loginAgain(pg.path));
     };

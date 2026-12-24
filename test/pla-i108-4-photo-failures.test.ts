@@ -174,6 +174,7 @@ describe("PLA-I108-4 #2: a view asks for an account with another role", () => {
     assert.equal(denied.ok, 0);
     assert.match(denied.stills[0]!.error!, /respondió 403/);
     assert.equal(accessDenied(denied.stills[0]!.error), true);
+    assert.deepEqual([denied.stills[0]!.reason, denied.stills[0]!.owner], ["login_required", "setup"]);
   });
 });
 
