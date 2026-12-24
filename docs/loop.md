@@ -473,7 +473,9 @@ it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per deliv
   `initiative.asked`), from the plan's steps and promises; `comprobar.ts` says of each thing there, half done, missing
   or could not check (nobody located it: PLA-I125-7).
   The QA run then proposes (`propose_findings`) and the page decides: what no check confirms is dropped and counted.
-  A finding in its report needs a file and line of the change; the rest is dropped too. What a round read is kept in a file
+  A finding in its report needs one real `file:line` of a file the change touches, whatever words stand around it; the rest
+  is dropped too. It goes back to the step whose commits touched the file, named or not. When git cannot say what changed,
+  every finding with a place is kept and the close says it could not check them (PLA-I125-7). What a round read is kept in a file
   per room until the round ends, so a newer round never loses what an older one confirmed.
   Without a QA agent the result says nobody reviewed it. A Done when item that only asks for a thing to be there is
   closed by the item about it (`settleVerdict`), and opened again when a later version does not show it. The verdict never
