@@ -132,6 +132,8 @@ before(async () => {
   writeFileSync(path.join(REPO, ".gitignore"), "node_modules\n");
   git(REPO, "add", "-A");
   git(REPO, "commit", "-q", "-m", "first");
+  // The close reads the branch from origin, and stops when it cannot (PLA-398): here origin is the same folder.
+  git(REPO, "remote", "add", "origin", REPO);
   pid = (await raw.query(`insert into projects (slug, title, key_prefix, settings) values ('tienda', 'Tienda', 'TND', $1) returning id`, [JSON.stringify({ qa: { verify: LIST }, local: { repo_path: REPO } })])).rows[0].id;
   await raw.query(`insert into agents (slug, name, role, kind, capabilities, project_id, role_template, adapter) values ('taller-tienda', 'Taller', 'taller', 'bot', '{engineering}', $1, 'taller', 'claude_code')`, [pid]);
   await raw.query(`update runner_settings set company_paused = false`);

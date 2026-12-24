@@ -253,7 +253,7 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
  *  so a final review showed older ones). The screen draws none of them on its own yet. */
 export type CloseCard = {
   photos: Pick<FotoCambio, "label" | "path" | "viewport" | "image_url" | "commit" | "taken_at">[];
-  findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
+  findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean; unchecked?: boolean }[];
   notes: string | null;
   qa: boolean;
 };

@@ -31,8 +31,8 @@ export type Asked = {
 export const STATES = ["there", "half", "missing", "unsure"] as const;
 export type State = (typeof STATES)[number];
 /** Why a thing could not be checked. not_named: the plan gives neither a name the page shows nor one part to look at.
- *  no_page: the plan names no page of its step to open. not_opened: its page did not open, for a reason that is not the
- *  change's. The screen says it (ui/src/lib/resultado.ts). */
+ *  no_page: the plan names no page of its step to open. not_opened: its page did not open and nothing names the
+ *  change as why, which does not say that it is not (PLA-398). The screen says it (ui/src/lib/resultado.ts). */
 export type Unsure = { reason: "not_named" | "no_page" | "not_opened"; /** Whose turn it is: only a person can look for it. */ owner: "you" };
 export const FINDING_KINDS = ["missing", "unopened", "disagree", "repeated", "leftover", "covered", "overlap"] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];

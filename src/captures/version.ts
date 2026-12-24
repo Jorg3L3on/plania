@@ -3,7 +3,7 @@
 //   sameCommit(a, b)          two names of one commit; an unknown one matches nothing
 //   initiativeHead(db, ini)   the commit an initiative's branch ends at, as Plania's own records last saw it
 //   stepHead(db, t)           the commit a step delivered
-import { and, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { branches, captureRooms, events, projects, pullRequests, results, tasks, type Task } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
 import { CLOSE_EV } from "../runner/close-events.js";
@@ -23,7 +23,10 @@ export function sameCommit(a: string | null | undefined, b: string | null | unde
  *  request, a step's delivery or join, the close, a room): the newest sighting wins. A close, and the room it makes, read
  *  the branch when the close started and say so minutes later: their sighting is as old as that start (PLA-I125-7). No git and no network, so a page
  *  read never waits. Null: nobody has seen it, and then no photo is current. */
-export async function initiativeHead(db: Q, initiativeId: string): Promise<string | null> {
+export const initiativeHead = async (db: Q, initiativeId: string): Promise<string | null> => (await initiativeHeadSeen(db, initiativeId))?.sha ?? null;
+
+/** The same, with the first time anything saw that commit there. */
+export async function initiativeHeadSeen(db: Q, initiativeId: string): Promise<Seen | null> {
   const [i] = await db
     .select({ id: tasks.id, branch: tasks.branch, projectId: tasks.projectId, settings: projects.settings })
     .from(tasks)
@@ -73,17 +76,25 @@ export async function initiativeHead(db: Q, initiativeId: string): Promise<strin
   if (room) add(room.sha, readAt(room.at) ?? new Date(0));
   // A tie (times are read to the millisecond) goes to the one added last: what Plania itself delivered, closed or made a
   // room of knows the branch better than what the poller read of it.
-  return seen.reduce<(typeof seen)[number] | null>((best, s) => (best && best.at > s.at ? best : s), null)?.sha ?? null;
+  const head = seen.reduce<Seen | null>((best, s) => (best && best.at > s.at ? best : s), null);
+  return head && seen.filter((s) => sameCommit(s.sha, head.sha)).reduce((first, s) => (s.at < first.at ? { sha: head.sha, at: s.at } : first), head);
 }
+type Seen = { sha: string; at: Date };
 
 /** The commit a step delivered: the range finish recorded, else its pull request's head (the open one first), else the
  *  commit its newest passing result names (a project with no pull requests). Null while nothing says. */
-export async function stepHead(db: Q, t: Pick<Task, "id">): Promise<string | null> {
+export const stepHead = async (db: Q, t: Pick<Task, "id">): Promise<string | null> => (await stepHeadSeen(db, t))?.sha ?? null;
+
+/** The same, with when it was delivered. */
+export async function stepHeadSeen(db: Q, t: Pick<Task, "id">): Promise<Seen | null> {
   const to = (await stepRangeOf(db, t.id))?.to;
-  if (to) return to;
-  const prs = await db.select({ head: pullRequests.headSha, state: pullRequests.state }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), isNotNull(pullRequests.headSha), or(eq(pullRequests.state, "open"), eq(pullRequests.state, "merged")))).orderBy(desc(pullRequests.updatedAt));
+  if (to) {
+    const [e] = await db.select({ at: events.createdAt }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, STEP_COMMITS_EVENT), sql`${events.payload}->>'to' = ${to}`)).orderBy(events.id).limit(1);
+    return { sha: to, at: e?.at ?? new Date(0) };
+  }
+  const prs = await db.select({ head: pullRequests.headSha, state: pullRequests.state, at: pullRequests.updatedAt }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), isNotNull(pullRequests.headSha), or(eq(pullRequests.state, "open"), eq(pullRequests.state, "merged")))).orderBy(desc(pullRequests.updatedAt));
   const pr = prs.find((p) => p.state === "open") ?? prs[0];
-  if (pr?.head) return pr.head;
-  const [r] = await db.select({ commit: results.commit }).from(results).where(and(eq(results.taskId, t.id), eq(results.verdict, "pass"), isNotNull(results.commit))).orderBy(desc(results.createdAt)).limit(1);
-  return r?.commit ?? null;
+  if (pr?.head) return { sha: pr.head, at: pr.at };
+  const [r] = await db.select({ commit: results.commit, at: results.createdAt }).from(results).where(and(eq(results.taskId, t.id), eq(results.verdict, "pass"), isNotNull(results.commit))).orderBy(desc(results.createdAt)).limit(1);
+  return r?.commit ? { sha: r.commit, at: r.at } : null;
 }

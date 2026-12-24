@@ -255,6 +255,14 @@ test("PLA-I125-7: a push after the close: approving names the version there is n
   const brief = (await REGISTRY.answer.run(db, { project: "tienda", id: third } as never, { kind: "question", answered: false, options: ["Se ve bien", "Quiero cambios"] } as never, { option: 1 } as never, "es", {} as never)) as Json;
   assert.equal(brief.error, "REVIEW_COMMIT_REQUIRED", JSON.stringify(brief));
   assert.deepEqual(await open(), [third]);
+  // PLA-398: his own words name no version and need none: they reach the product owner and decide nothing by themselves.
+  const free = (await threadAction(db, ref, { message_id: m.id, action: "responder", text: "Apruébala, me gusta" })) as Json;
+  assert.equal(free.ok, true, JSON.stringify(free));
+  const { rows: said } = await raw.query(`select answer from questions where id = $1`, [third]);
+  assert.match(said[0].answer, /^Apruébala, me gusta/);
+  assert.deepEqual((await raw.query(`select type from events where payload->>'question_id' = $1 and type like 'review.%'`, [third])).rows, []);
+  await sweepLandings(db);
+  assert.deepEqual(gh.merges(), []);
 });
 
 test("check 2: «Quiero cambios» lands nothing; the step that comes back brings a new review, and the old one is withdrawn", async () => {

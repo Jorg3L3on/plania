@@ -143,6 +143,11 @@ describe("a visual item is ticked by photos", () => {
     await raw.query("update capture_stills set side = null, page_key = 'inicio', page_label = 'Inicio', status = 'error', file = null, error = 'no abre', commit = null, taken_at = now() + interval '2 minutes' where id = $1", [lost]);
     const failed = (await latestStills(db, P, { taskKey: key }))!.pages.find((x) => x.key === "inicio")!.phone;
     assert.deepEqual([failed.still?.id, failed.error?.message], [now, "no abre"]);
+    // PLA-398: one from before this delivery is of what there was then, also while there is no photo of it yet.
+    await raw.query("update capture_stills set status = 'error', file = null where id = $1", [now]);
+    await raw.query("update capture_stills set commit = 'ffff1112222' where id = $1", [now]);
+    await raw.query("update capture_stills set taken_at = now() - interval '1 day' where id = $1", [lost]);
+    assert.deepEqual((await latestStills(db, P, { taskKey: key }))!.pages.filter((x) => x.phone.error || x.phone.still), []);
     await raw.query("delete from capture_stills where id = any($1)", [[old, now, lost]]);
   });
 

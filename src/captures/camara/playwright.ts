@@ -213,6 +213,21 @@ class PlaywrightPage implements BrowserPage {
     if (cookies.length) await this.context.addCookies(cookies as Parameters<BrowserContext["addCookies"]>[0]);
   }
 
+  // PLA-398
+  async signedOut<T>(url: string, expression: string, timeoutMs: number = READY_TIMEOUT_MS): Promise<T | null> {
+    const other = await PlaywrightPage.start(this.open);
+    try {
+      await other.setViewport(this.size);
+      await other.goto(url, timeoutMs);
+      await other.settle(timeoutMs).catch(() => undefined); // still loading: what it shows by now is what it says
+      return await other.evaluate<T>(expression);
+    } catch {
+      return null;
+    } finally {
+      await other.context.close().catch(() => undefined);
+    }
+  }
+
   watch(): (keep?: boolean) => number[] {
     const seen: number[] = [];
     const page = this.page;

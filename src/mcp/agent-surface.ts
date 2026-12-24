@@ -1,5 +1,5 @@
 import { ST } from "../state/status.js";
-import { nextStepRange, oneBranchOf, pendingRange, STEP_COMMITS_EVENT } from "../runner/one-branch.js";
+import { nextStepRange, oneBranchOf, pendingRange, STEP_COMMITS_EVENT, stepRangesOf } from "../runner/one-branch.js";
 import type { Db } from "../db/client.js";
 import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -567,6 +567,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
   const repo = repoPathOf(p.slug, p.settings ?? null);
   const git = deps.git ?? bigGit;
   let added: string[] | null = null;
+  let span: { from: string; to: string } | null = null;
   for (const [b, h] of [
     [`origin/${base}`, `origin/${branch}`],
     [base, branch],
@@ -575,6 +576,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
     const r = await git(["diff", "--name-only", "--diff-filter=A", "--no-renames", `${b}...${h}`], repo).catch(() => null);
     if (r && r.code === 0) {
       added = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+      span = { from: b, to: h };
       break;
     }
   }
@@ -612,8 +614,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
   };
   // PLA-396: a ticket with no parent, built on an initiative's branch (a fix found while building it), was refused for
   // the migrations that initiative's phases hold, though it added none. A number a phase holds on this very branch (its
-  // own, its workspace's or its initiative's) is that phase's. Two added files with one number are a real clash, on a
-  // shared branch too: neither rule above excuses them, so the holder's number is taken and both files are named.
+  // own, its workspace's or its initiative's) is that phase's.
   const here = branch.replace(/^origin\//, "");
   const onThisBranch = (n: number) =>
     held.some(
@@ -624,16 +625,22 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
         !!h.parentId &&
         [h.branch, (h.workspace as Workspace | null)?.branch, parentBranch.get(h.parentId)].some((b) => b?.trim().replace(/^origin\//, "") === here),
     );
-  const twice = (n: number) => found.filter((m) => m.n === n).length > 1;
+  // PLA-398: both rules went by the number alone, so a file this very ticket added passed under a number a phase holds and
+  // had not used yet. A number excuses only the file its holder added.
+  const theirs = async (m: { file: string; n: number }): Promise<boolean> => (sibling(m.n) || onThisBranch(m.n)) && !(await addedHere(db, git, repo, span!, t, m.file, held.filter((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo)));
+  // Two files with one number in one folder are a real clash whoever finishes, the holder too. The two halves of one
+  // migration (x.up.sql, x.down.sql) are one.
+  const folder = (f: string) => f.slice(0, f.lastIndexOf("/"));
+  const stem = (f: string) => f.slice(f.lastIndexOf("/") + 1).split(".")[0];
+  const clash = (m: { file: string; n: number }) => found.some((o) => o.n === m.n && folder(o.file) === folder(m.file) && stem(o.file) !== stem(m.file));
   const migrations: typeof found = [];
-  for (const m of found) {
-    if (!twice(m.n) && (sibling(m.n) || onThisBranch(m.n))) continue;
-    if (!(await carried(m))) migrations.push(m);
-  }
+  for (const m of found) if (clash(m) || (!(await theirs(m)) && !(await carried(m)))) migrations.push(m);
   if (!migrations.length) return;
   const taken = migrations.flatMap((m) => {
+    const mine = held.some((h) => h.value === m.n && h.taskId === t.id);
     const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo);
-    return other && !held.some((h) => h.value === m.n && h.taskId === t.id) ? [{ file: m.file, number: m.n, task_key: other.key }] : [];
+    if (clash(m)) return other || mine ? [{ file: m.file, number: m.n, task_key: other?.key ?? t.key }] : [];
+    return other && !mine ? [{ file: m.file, number: m.n, task_key: other.key }] : [];
   });
   if (taken.length) {
     throw new ToolError("MIGRATION_NUMBER_TAKEN", {
@@ -641,7 +648,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
       files: taken.map((x) => x.file),
       held_by: taken.map((x) => ({ number: x.number, task_key: x.task_key })),
       // PLA-396: the old hint always said to renumber, which is wrong for a file the ticket did not add.
-      hint: "Another ticket holds that migration number. If this ticket added the file (when two files share the number, only the one it added): call reserve_sequence {name: 'migration', task_key} for a new number, rename the file to it, push, then call finish again. If this ticket did not add the file (it came from the holder's branch through a merge), do not rename it: fetch the holder's branch in the project's checkout so finish can see the file there, then call finish again.",
+      hint: "Another ticket holds that migration number. If this ticket added the file (when two files share the number, only the one it added): call reserve_sequence {name: 'migration', task_key} for a new number, rename the file to it, push, then call finish again. If this ticket did not add the file (it came from the holder's branch through a merge), do not rename it: fetch the holder's branch in the project's checkout so finish can see the file there, then call finish again. On a branch you share with the holder, the file is known as theirs once they deliver it, or when the commit that adds it names their ticket.",
     });
   }
   const free = migrations.filter((m) => !held.some((h) => h.value === m.n && h.taskId === t.id));
@@ -653,6 +660,24 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
       hint: `Reserve each number for this ticket: reserve_sequence {name: 'migration', task_key: '${t.key}', value: <number>}. If it says SEQUENCE_TAKEN, reserve without value, rename the file to the number it gives, push, then call finish again.`,
     });
   }
+}
+
+// PLA-398: whether this ticket, and not one of the number's holders, added a file to the branch they share. The commit that
+// added it says: it names one of the two, it is in what a holder delivered, or it is older than this ticket's start.
+// Nothing of that means this ticket is the one delivering it. What git cannot say blames nobody, like the diff above.
+async function addedHere(db: Db, git: GitFn, repo: string, span: { from: string; to: string }, t: { id: string; key: string; claimedAt: Date | null }, file: string, holders: { taskId: string | null; key: string | null }[]): Promise<boolean> {
+  const log = await git(["log", "--no-renames", "--diff-filter=A", "--format=%H%x00%at%x00%B%x01", `${span.from}..${span.to}`, "--", file], repo).catch(() => null);
+  const [sha, at, message = ""] = (log?.code === 0 ? log.stdout.split("\x01")[0]!.trim() : "").split("\0");
+  if (!sha) return false;
+  const within = async (a: string, b: string) => (await git(["merge-base", "--is-ancestor", a, b], repo).catch(() => null))?.code === 0;
+  const names = (key: string | null) => !!key && new RegExp(`(^|[^A-Za-z0-9-])${key}(?![0-9])`, "i").test(message);
+  if (names(t.key)) return true;
+  for (const h of holders) for (const r of h.taskId ? await stepRangesOf(db, h.taskId) : []) if ((await within(sha, r.to)) && !(r.from && (await within(sha, r.from)))) return false;
+  if (holders.some((h) => names(h.key))) return false;
+  const [start] = await db.select({ at: events.createdAt }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, "task.status"), sql`${events.payload}->>'to' = ${ST.inProgress}`)).orderBy(events.id).limit(1);
+  const since = start?.at ?? t.claimedAt;
+  // Git keeps whole seconds.
+  return !since || Number(at) > Math.floor(since.getTime() / 1000);
 }
 
 // PLA-I87-16: the checks this finish leaves open are named before anything slow runs. In a real run the first finish ran

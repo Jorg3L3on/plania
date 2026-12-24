@@ -1,11 +1,13 @@
 // PLA-I125-4: what the owner answers on an initiative's final review, now that Plania tells them what it found
 // (finalResult, src/captures/proof.ts). An answer is about one exact version, the one its result is of:
 //   approve   the answer that lands the initiative. It names the version they looked at, tested or not, and is refused
-//             when the branch has moved on. Everything not right that they approve anyway is their waiver, written as one.
+//             when the branch has moved on. Everything not right, or that Plania could not check, that they approve anyway is
+//             their waiver, written as one: who, which thing, which version, on which review.
 //   fix       «Arreglarlo»: each thing goes to whoever built it, with its sentence and its proof, in their own ticket.
 //             It does not pass through the product owner: there is nothing left to decide.
 //   waive     «Así está bien»: that thing stays as it is, in that version.
-//   other     their own words go to the product owner, as always, with what was found and not waived.
+//   other     their own words go to the product owner, as always, with what was found and not waived. They need no version:
+//             they approve nothing, waive nothing and send nothing back, whatever they say (PLA-398).
 // Only the owner's screen comes here (answerInTx refuses anybody else on a human-only question).
 //
 //   answerReview(db, p, q, input)   writes the answer and everything it decides, in one write
@@ -158,13 +160,13 @@ export async function answerReview(db: Db, p: Project, q: { id: string; taskId: 
   if (input.commit && !sameCommit(input.commit, r?.commit)) return no("REVIEW_VERSION_CHANGED", w.moved, 409, { commit: r?.commit ?? null });
   const commit = input.commit ? r!.commit! : null;
 
-  // PLA-I125-7: what could not be checked is not wrong, so approving waives nothing about it and no words of theirs carry
-  // it as something found; they may still have looked and chosen for it.
+  // PLA-I125-7: what could not be checked is not wrong, so no words of theirs carry it as something found. Approving takes
+  // it as good, which the card says, and it is recorded like any other waiver (PLA-398).
   const open = (r?.items ?? []).filter((i) => i.state !== "there");
   const wrong = open.filter((i) => i.state !== "unsure");
   const marcas = cleanMarcas(input.marcas);
   const fixKeys = new Set(input.kind === "fix" ? (input.fix ?? []) : []);
-  const fineKeys = new Set(input.kind === "approve" ? wrong.map((i) => i.key) : (input.bien ?? []));
+  const fineKeys = new Set(input.kind === "approve" ? open.map((i) => i.key) : (input.bien ?? []));
   if ([...fixKeys, ...fineKeys].some((k) => !open.some((i) => i.key === k)) || [...fixKeys].some((k) => fineKeys.has(k))) return no("REVIEW_ITEM_UNKNOWN", w.unknown);
   if (fineKeys.size && !commit) return no("REVIEW_COMMIT_REQUIRED", w.noCommit);
   const fix = open.filter((i) => fixKeys.has(i.key));
@@ -195,7 +197,7 @@ export async function answerReview(db: Db, p: Project, q: { id: string; taskId: 
       const room = r?.room?.id ?? null;
       if (fixes.length) await emit(REVIEW_EV.fixes, on, { question_id: q.id, commit, room, steps: fixes });
       for (const i of fine) await emit(REVIEW_EV.waived, on, { question_id: q.id, commit, room, item: i.key, step: i.step, name: i.name, state: i.state, sentence: i.sentence });
-      if (commit) await settleChecks(tx, emit, p, ini!.id, commit, new Set([...fineKeys, ...(input.kind === "approve" ? open.filter((i) => i.state === "unsure").map((i) => i.key) : [])]));
+      if (commit) await settleChecks(tx, emit, p, ini!.id, commit, fineKeys);
       if (input.kind === "approve" && commit) await emit(REVIEW_EV.approved, on, { question_id: q.id, commit, room, count: r!.count });
       await answerInTx(tx, emit, p, { question_id: q.id, answer: text }, webCtx);
     });

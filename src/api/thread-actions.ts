@@ -373,10 +373,11 @@ async function reply(db: Db, msg: ThreadMessage, text: string): Promise<ActionDo
   const [q] = await db.select().from(questions).where(eq(questions.id, msg.questionId)).limit(1);
   if (!q) return refuse("NO_QUESTION", w().questionGone);
   if (q.answeredAt) return refuse("ALREADY_ANSWERED", w().answered, { answer: q.answer });
-  // PLA-I125-7: a final review is answered about one version, whatever door the words come in by. Loaded when asked for:
-  // the decisions' file reaches this one.
+  // PLA-I125-7: a final review is approved about one version, whatever door the words come in by, and a thread names none:
+  // approving here is refused; any other words go to the product owner and decide nothing by themselves (PLA-398). Loaded
+  // when asked for: the decisions' file reaches this one.
   const review = await (await import("./company-decisions.js")).answerReviewHere(db, q.id, text);
-  if (review) return "error" in review ? refuse(review.error, review.hint) : record(db, msg, { action: "responder", at: new Date().toISOString(), result: { question_id: q.id, answer: text } });
+  if (review) return "error" in review ? refuse(review.error, review.hint) : record(db, msg, { action: "responder", at: new Date().toISOString(), result: { question_id: q.id, answer: (review.state.result as { answer?: string }).answer ?? text } });
   const [project] = await db.select().from(projects).where(eq(projects.id, q.projectId)).limit(1);
   await answer(db, { project: project!.slug, question_id: q.id, answer: text }, { ...webCtx, tool: "screen.thread_answer" });
   return record(db, msg, { action: "responder", at: new Date().toISOString(), result: { question_id: q.id, answer: text } });

@@ -135,6 +135,9 @@ describe("the answers", () => {
     const after = await Promise.all(j.steps.map(checkOf));
     assert.deepEqual(after.map((x) => !!x.waived), [false, true, false, true, true, false]);
     assert.match(after[4]!.waived.reason, /^Así está bien/);
+    // PLA-398: each one it settles says who, which thing, which version and on which review.
+    const { rows } = await raw.query("select actor, payload from events where task_key = $1 and type = 'review.waived' order by id", [j.key]);
+    assert.deepEqual(rows.map((e) => [e.actor.agent, e.payload.item, e.payload.state, e.payload.commit, e.payload.question_id]), [[1, "unsure"], [3, "unsure"], [4, "missing"]].map(([k, state]) => ["owner", `${j.steps[k as number]}#1`, state, sha("a"), j.decision.slice(2)]));
     // A step delivered again after that result waits for Plania once more.
     const k = await tarjeta(raw, db, "cine", "Sin comprobar, otra vez", { cosas });
     await raw.query("update checks set waiting_photos_at = now() + interval '1 minute' where task_id = (select id from tasks where key = $1)", [k.steps[1]]);

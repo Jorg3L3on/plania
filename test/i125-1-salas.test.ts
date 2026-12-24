@@ -29,6 +29,7 @@ const { initiativeHead, sameCommit } = await import("../src/captures/version.js"
 const { recordStill, StillWithoutCommit } = await import("../src/captures/store.js");
 const reasons = await import("../src/captures/reasons.js");
 const { holdRoom, prepareRoom, roomSuffix, stayInRoom, sweepRooms } = await import("../src/captures/rooms.js");
+const { defaultGit } = await import("../src/runner/worktree.js");
 const { deleteProject } = await import("../src/runner/delete-project.js");
 const { resetPlantillasForTests } = await import("../src/captures/prueba.js");
 
@@ -389,6 +390,27 @@ describe("the rooms", { skip: needs({ posix: true }) }, () => {
     const b = await ask();
     assert.notEqual(b.id, a.id);
     assert.equal(existsSync(path.join(b.path, "generado/cliente.js")), true);
+  });
+
+  test("PLA-398: a room whose own files could not be listed is made again, never emptied and handed back", async () => {
+    const i = await initiative("salas", []);
+    const before = await project();
+    const migrate = { ...before.settings.capture!.database!, migrate_command: `${before.settings.capture!.database!.migrate_command} && mkdir -p generado && echo cliente > generado/cliente.js` };
+    const p = { ...before, settings: { ...before.settings, capture: { ...before.settings.capture!, database: migrate } } };
+    let blind = true;
+    const own = async (args: string[], cwd: string) => {
+      if (blind && args[0] === "ls-files") return { code: 128, stdout: "", stderr: "fatal" };
+      return defaultGit(args, cwd);
+    };
+    const ask = async () => {
+      const r = await prepareRoom(db, { project: p, initiative: i, commit: commits[0]!, clean: true }, { ...deps(), git: own });
+      assert.ok(r.ok, JSON.stringify(r));
+      return r;
+    };
+    const a = await ask();
+    blind = false;
+    const b = await ask();
+    assert.deepEqual([b.reused, b.room.id === a.room.id, existsSync(path.join(b.room.path, "generado/cliente.js"))], [false, false, true]);
   });
 
   test("PLA-I125-7: once the live app has used its data, Plania's own test gets a new room; the owner's next visit gets theirs", async () => {

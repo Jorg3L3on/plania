@@ -6,7 +6,7 @@ import { PENDIENTE_WORDS } from "./pendiente-words.js";
 /** What the module review card carries from the close (src/api/module-review.ts, CloseCard). */
 export type CierreCard = {
   photos: { label: string; path: string; viewport: string; image_url: string; commit?: string | null; taken_at?: string }[];
-  findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
+  findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean; unchecked?: boolean }[];
   notes: string | null;
   qa: boolean;
 };
@@ -17,18 +17,19 @@ export type Hallazgo = { donde: string; texto: string; lugar: string; bloquea: b
 export function cierreHallazgos(c: Pick<CierreCard, "findings">, language: Language = getLanguage()): Hallazgo[] {
   const w = words(PENDIENTE_WORDS, language);
   return [...c.findings]
-    .sort((a, b) => Number(b.blocks) - Number(a.blocks))
+    .sort((a, b) => Number(b.blocks && !b.unchecked) - Number(a.blocks && !a.unchecked))
     .map((f) => ({
       donde: f.step_title ? w.cierrePaso(f.step_title) : w.cierreGeneral,
       texto: f.what,
       lugar: f.where,
-      bloquea: f.blocks,
-      etiqueta: f.blocks ? w.cierreBloquea : w.cierreNota,
+      // PLA-398: one nobody could check never says that something has to be fixed.
+      bloquea: f.blocks && !f.unchecked,
+      etiqueta: f.unchecked ? w.cierreSinComprobar : f.blocks ? w.cierreBloquea : w.cierreNota,
     }));
 }
 
 /** The one line the findings fold behind («… 3 hallazgos, 1 hay que corregirlo»), or null when no QA run walked the
  *  initiative. The findings themselves open behind «Ver»: the card stays one screen tall with the answer buttons in view. */
 export function cierreQaLinea(c: Pick<CierreCard, "findings" | "qa">, language: Language = getLanguage()): string | null {
-  return c.qa ? words(PENDIENTE_WORDS, language).cierreQa(c.findings.length, c.findings.filter((f) => f.blocks).length) : null;
+  return c.qa ? words(PENDIENTE_WORDS, language).cierreQa(c.findings.length, c.findings.filter((f) => f.blocks && !f.unchecked).length) : null;
 }

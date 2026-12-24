@@ -430,7 +430,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   const real = async () => {
     await lost();
     // PLA-I125-7: some apps draw the sign-in in place, at the address that was asked for.
-    if (pg.session && (await page.evaluate<boolean>(signInFormScript(login)).catch(() => false)) === true) throw new LoginAgain(w.asksLogin(pg.path));
+    if (pg.session && (await drewSignIn(page, nav.url, login, readyMs))) throw new LoginAgain(w.asksLogin(pg.path));
   };
   // PLA-I92-3 (guided test 7): an app answers 200 with its not-found page too (Next's notFound() once streaming began);
   // its title or heading says so.
@@ -537,28 +537,37 @@ async function whiteScreen(page: BrowserPage): Promise<string | null> {
   return say(RUN_WORDS).blank(error.slice(0, 160));
 }
 const BLANK_SCRIPT = `!((document.body && document.body.innerText) || '').trim() && !document.querySelector('img, svg, canvas, video, iframe')`;
-/** PLA-I125-7: the app drew its sign-in at the address that was asked for. Who you are and one password is also how a
- *  signed-in page asks to change an address or to add a user, so the form alone does not say it: it is a sign-in when it
- *  goes to the login's address, when its button says so, or when its button says nothing («Continuar») and the page is
- *  only that. A way to sign out on the page, or a password asked for as a new one, means the session was accepted. */
+/** PLA-I125-7, PLA-398: the app drew its sign-in at the address that was asked for. Who you are and one password is also
+ *  how a signed-in page asks to change an address or to connect an account, and no list of button words tells them apart.
+ *  What does is whether the session made a difference: a visitor with none is shown the very same form there. A way to
+ *  sign out on the page, or a password asked for as a new one, means the session was accepted. */
+async function drewSignIn(page: BrowserPage, url: string, login: string | undefined, limitMs: number): Promise<boolean> {
+  const read = signInFormScript(login);
+  const form = await page.evaluate<SignInForm | null>(read).catch(() => null);
+  if (!form || typeof form !== "object" || form.out) return false;
+  if (form.login) return true;
+  const other = await page.signedOut?.<SignInForm | null>(url, read, limitMs);
+  return !!other && other.path === form.path && other.says === form.says;
+}
+type SignInForm = { path: string; says: string; login: boolean; out: boolean };
 const signInFormScript = (login: string | undefined) => `(() => { /* __planiaSignIn */
   const seen = (e) => !e.checkVisibility || e.checkVisibility();
   const plain = (s) => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
   const says = (e) => plain(e.innerText || e.value || e.getAttribute('aria-label') || e.title);
-  const IN = /^(entrar|entra|inicia(r)? (la )?sesion|ingresar|ingresa|acceder|accede|log ?in|sign ?in)\\b/;
   const OUT = /^(cerrar (la )?sesion|salir|log ?out|sign ?out)\\b/;
-  const NEUTRAL = /^(continuar|siguiente|enviar|aceptar|continue|next|submit|ok|go)?[^a-z]*$/;
   const typed = (root) => [...root.querySelectorAll('input, select, textarea')].filter((e) => seen(e) && !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox'].includes(e.type));
   const form = [...document.querySelectorAll('input[type=password]')].filter(seen).map((p) => {
     const f = p.form && typed(p.form);
     return f && f.length === 2 && f[1] === p && ['text', 'email', 'tel'].includes(f[0].type) && !f[0].readOnly && !f[0].disabled && p.autocomplete !== 'new-password' ? p.form : null;
   }).find(Boolean);
-  if (!form || [...document.querySelectorAll('a, button, [role=button], [role=menuitem], input[type=submit]')].some((e) => OUT.test(says(e)))) return false;
+  if (!form) return null;
   const login = ${JSON.stringify(login ?? null)};
-  if (login && form.getAttribute('action') && new URL(form.getAttribute('action'), location.href).pathname === login) return true;
-  const send = [...form.querySelectorAll('button, input[type=submit], input[type=image]')].filter((e) => seen(e) && (e.type || 'submit') !== 'button').map(says);
-  if (send.some((t) => IN.test(t))) return true;
-  return send.every((t) => NEUTRAL.test(t)) && typed(document).length === 2 && !document.querySelector('nav a[href], [role=navigation] a[href]');
+  return {
+    path: location.pathname,
+    says: JSON.stringify([[...document.querySelectorAll('h1, h2')].filter(seen).map(says), says(form), [...form.querySelectorAll('button, input')].filter(seen).map((e) => [e.type, e.name, e.placeholder || '', e.type === 'submit' ? says(e) : ''])]),
+    login: !!login && !!form.getAttribute('action') && new URL(form.getAttribute('action'), location.href).pathname === login,
+    out: [...document.querySelectorAll('a, button, [role=button], [role=menuitem], input[type=submit]')].some((e) => OUT.test(says(e))),
+  };
 })()`;
 const ASKS_PASSWORD_SCRIPT = `[...document.querySelectorAll('input[type=password]')].some((e) => !e.checkVisibility || e.checkVisibility())`;
 
@@ -974,6 +983,7 @@ export function longerNav(page: BrowserPage, ms: number): BrowserPage {
     ...(page.session ? { session: () => page.session!() } : {}),
     ...(page.restore ? { restore: (c: SavedCookie[]) => page.restore!(c) } : {}),
     ...(page.watch ? { watch: () => page.watch!() } : {}),
+    ...(page.signedOut ? { signedOut: <T>(url: string, js: string, limit?: number) => page.signedOut!<T>(url, js, limit) } : {}),
   };
 }
 
