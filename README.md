@@ -130,6 +130,9 @@ In a package, install with `pnpm install --prod --frozen-lockfile` and add `--se
 6. While Plania has no owner, prints a one-time code for the first-start screen (only its hash is stored). Running
    the install again prints a new one and the old one stops working.
 
+Photos of your apps need a browser on the machine. Any Chrome or Chromium works; `pnpm camera:install` downloads the one
+Plania is tested with (free, 190 MB to download, in Playwright's own folder), and `PLANIA_CHROME_PATH` names another.
+
 Then `pnpm start`, and open `http://localhost:3737` in a browser on the same machine. The first-start screen asks
 for the code, your name, a password (12 characters or more) and your time zone (taken from the browser), and links
 the machine check so you see what is missing before finishing. In one write it makes the home project, the `ceo` and

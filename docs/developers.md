@@ -18,6 +18,8 @@ pnpm start   # serve API, MCP and the built SPA on http://localhost:3737
 pnpm test    # MCP, API, live-event, hooks, seed and backup tests; rebuilds this checkout's local plania_test_<hash> database each run
 pnpm test:critical  # only the files in test/critical.txt, what CI requires on a pull request
 pnpm test:exits     # each test file on its own without --test-force-exit; names any file that never exits
+pnpm camera:install   # once: the Chromium the photos are taken with (190 MB to download, free)
+pnpm camera:rehearse  # the camera against test/ensayo in that browser, one line per case (about half a minute)
 ```
 
 Running test files by hand, pass the package's flags: `node --import tsx --test --test-concurrency=1
@@ -71,6 +73,30 @@ pnpm scan:diff --json <repo-path> --base main --head HEAD
 ```
 
 It prints `file:line` and a rule id. It does not print the matched value. Exit 0 when there are no findings, 1 when there is at least one, 2 when the scan does not finish (usage, git, or gitleaks). The allowlist is `~/.config/plania/scan-allowlist` or `PLANIA_SCAN_ALLOWLIST`: a literal value, `/regex/`, or `path:` entry per line.
+
+## The camera and its rehearsal (PLA-I125-2)
+
+**No fix to the photos lands without its rehearsal case.** A photo that came out wrong first becomes a page in
+`test/ensayo/app.ts` and a case in `test/ensayo/casos.ts` that fails; then the camera is changed until it passes, with
+every other case still passing. This holds for a fix to `src/captures/camara/`, to `shoot` in `src/captures/run.ts` and
+to `src/captures/not-found.ts`.
+
+- The camera is one interface, `Browser` and `BrowserPage` in `src/captures/camara/tipos.ts`. Playwright is behind it
+  (`playwright.ts`, the `playwright-core` package at an exact version). Nothing else imports Playwright.
+- **When a page is ready** is decided in `lista.ts` and nowhere else: no request under way for half a second, fonts in,
+  every picture in the photo decoded, nothing `aria-busy`, and then, with animations stopped, two identical frames. A page
+  that never gets there gives no photo: it fails with a reason and an owner. No fixed sleep, no list of words an app may
+  say while it loads.
+- **A whole page** is photographed window by window and joined (`entera.ts`), so bars appear once, pictures that load on
+  scroll are in, and nothing sized to the window grows.
+- **The browser**: `pnpm camera:install` downloads the Chromium this Playwright version was made for. Without it the
+  camera uses a Chrome or Chromium already on the machine; `PLANIA_CHROME_PATH` names one and wins.
+- **The rehearsal** is the only place that needs a real browser. `pnpm camera:rehearse --only <case>` runs one,
+  `--photos <folder>` keeps what it took so you can look at it. It opens no database. Every other test passes a pretend
+  browser (`test/pla-i125-2-camara.test.ts`); the few that drive a real one skip when there is none.
+- **Every night** after 01:00 the server runs it (`src/jobs/ensayo.ts`) and keeps the result in `machine_state`
+  (`camera_rehearsal`). The Brief reads it: a case that failed, or a rehearsal that could not run, is an item. A release
+  package carries no `test/` folder, so there the job does nothing.
 
 ## Lint, dead code and the seeded tests (PLA-I98)
 
