@@ -1031,11 +1031,6 @@
   "test/brief-wake.test.ts": {
     "typescript(require-array-sort-compare)": 4
   },
-  "test/canary.test.ts": {
-    "eslint(no-unused-vars)": 1,
-    "typescript(no-redundant-type-constituents)": 1,
-    "unicorn(no-useless-spread)": 1
-  },
   "test/canary/harness.ts": {
     "typescript(no-misused-promises)": 1,
     "typescript(no-misused-spread)": 1
