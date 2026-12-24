@@ -45,7 +45,7 @@ export function notFoundOf(t: PageHeads | null | undefined, opts: { heading?: bo
 export function pageSaysNotFound(t: PageHeads | null | undefined): string | null {
   const first = (t?.heads ?? "").split("\n").map((x) => x.trim()).find(Boolean) ?? "";
   if (first.length > 60) return null;
-  return /^(error\s*)?404\b(?!\s+[a-z])|(?<![a-záéíóúñ])(p[aá]gina|ruta) (no (fue )?encontrada|no existe)(?![a-záéíóúñ])|no (se )?encontr(amos|ó) (la|esta|esa) p[aá]gina|\bpage not found\b|\bpage (could not be found|does not exist|doesn't exist)\b/i.test(first) ? first : null;
+  return /^(error\s*)?404\b(?!\s+[a-z])|(?<![a-záéíóúñ])(p[aá]gina|ruta) (no (fue )?encontrada|no existe)(?![a-záéíóúñ])|no (se )?encontr(amos|ó) (la|esta|esa) p[aá]gina|\bpage not found\b|\bpage (could not be found|does not exist|doesn\x27t exist)\b/i.test(first) ? first : null;
 }
 
 /** PLA-I125-7: the same for a view that shows a state on purpose (estado). «No se encontraron películas» is that state, in

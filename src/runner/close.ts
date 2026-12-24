@@ -453,7 +453,7 @@ async function driveCloseQa(
 
 /** «src/agenda/save.ts:14», alone or several with commas; null when it says anything else. */
 function placesOf(where: string): { file: string; line: number }[] | null {
-  const all = where.split(/[,;]\s*/).filter(Boolean).map((x) => /^`?(?:\.\/)?([^\s:`]+):(\d+)(?:[-:]\d+)?`?$/.exec(x.trim()));
+  const all = where.split(/[,;]\s*/).filter(Boolean).map((x) => /^\x60?(?:\.\/)?([^\s:\x60]+):(\d+)(?:[-:]\d+)?\x60?$/.exec(x.trim()));
   return all.length && all.every((m) => !!m) ? all.map((m) => ({ file: m![1]!, line: Number(m![2]) })) : null;
 }
 /** PLA-I125-7: a finding stands when every place it names is a line that exists in a file this change touches. One that

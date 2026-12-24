@@ -46,12 +46,12 @@ export const pageReadScript = (find: { selectors: string[]; words: string[] } = 
     return !e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   };
   // The words of an element as its own text nodes give them, apart, so «8» and «/10» in two spans read «8 /10».
-  const words = (e) => {
+  const words = (e, read) => {
     const out = [];
     const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
     for (let t = walk.nextNode(); t; t = walk.nextNode()) {
       const p = t.parentElement;
-      if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || !shown(p)) continue;
+      if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || !shown(p) || (read && p.closest('[aria-hidden=true]'))) continue;
       const s = clean(t.data);
       if (s) out.push(s);
     }
@@ -269,9 +269,11 @@ export const pageReadScript = (find: { selectors: string[]; words: string[] } = 
       texts: [...new Set(mine.filter((l) => !l.e.closest('button')).map((l) => l.text))].slice(0, 80).map((t) => t.slice(0, 400)),
       facts: facts.filter((f) => f.home === i).map(({ home, ...f }) => f).slice(0, 30),
       items: [...s.querySelectorAll('a[href]')].filter((a) => shown(a) && (a.querySelector('img, picture, svg') || (item(a) && item(a).querySelector('img, picture')))).slice(0, 60).map((a) => {
-        const pic = a.querySelector('img[alt]') || (item(a) && item(a).querySelector('img[alt]'));
+        // The first that is more than a letter: a drawn poster shows the film's initial, and its name is beside it.
+        const li = item(a), pic = a.querySelector('img[alt]') || (li && li.querySelector('img[alt]'));
         const h = a.querySelector('h2, h3, h4, h5, h6, strong, b');
-        return { name: ((h && words(h)) || words(a) || clean(a.getAttribute('aria-label')) || clean(pic && pic.getAttribute('alt'))).slice(0, 80), href: a.origin + a.pathname + a.search };
+        const names = [h && words(h, true), words(a, true), clean(a.getAttribute('aria-label')), clean(pic && pic.getAttribute('alt')), li && words(li, true)];
+        return { name: (names.find((n) => n && n.length > 1) || '').slice(0, 80), href: a.origin + a.pathname + a.search };
       }),
       covered: covered[i], under: under[i],
     };
