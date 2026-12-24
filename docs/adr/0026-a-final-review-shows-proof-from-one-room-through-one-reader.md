@@ -34,6 +34,18 @@ its label. He can decide on any rung: a failure of Plania's never holds his answ
 card shows only what changed since his answer, and the rest is one line. What he said was fine is not asked again while it
 stays the same (`src/captures/veredicto/vuelta.ts`).
 
+**Could not check** (PLA-I125-7). «There» means Plania located the thing on a page it opened. When the plan gives neither a
+name the page shows nor one part to look at, or names no page of its step, the thing is «no se pudo comprobar», with the
+reason and that it is the owner's to look at. It counts neither as right nor as wrong and closes no Done when item.
+
+**Which version** (PLA-I125-7). Only `src/captures/of-version.ts` makes the kind of photo that can prove something or stand
+for the final version, and it asks for a commit: unknown matches none. The head of a branch is its newest sighting; what a
+close reports is as old as that close's start, and a room that failed says nothing. An answer always carries the commit the
+card showed; one with none, or of another head, lands nothing and is asked again.
+
+**A room handed back** (PLA-I125-7). Only while its folder is still at its commit with that commit's files. Once the live app
+has run there its data is what the owner left: their next visit finds it so, and Plania's own test gets a new room.
+
 **What proves nothing.** A picture a builder hands in (`look` with `from_file`) must be the size of the screen it names, is
 kept as handed in, and is only ever shown as a work photo. A photo is refused when signing in would write to a project's own
 database instead of a copy's.

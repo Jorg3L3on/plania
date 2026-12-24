@@ -470,8 +470,11 @@ it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per deliv
   commit (scope `full`) and reuses it when it is already there.
 - **The result** (PLA-I125-3, `src/captures/veredicto/`): in the same room, with the app still up, each step's own pages are
   opened at desktop and phone and read. `pedido.ts` keeps one list per initiative of what was asked (event
-  `initiative.asked`), from the plan's steps and promises; `comprobar.ts` says of each thing there, half done or missing.
+  `initiative.asked`), from the plan's steps and promises; `comprobar.ts` says of each thing there, half done, missing
+  or could not check (nobody located it: PLA-I125-7).
   The QA run then proposes (`propose_findings`) and the page decides: what no check confirms is dropped and counted.
+  A finding in its report needs a file and line of the change; the rest is dropped too. What a round read is kept in a file
+  per room until the round ends, so a newer round never loses what an older one confirmed.
   Without a QA agent the result says nobody reviewed it. A Done when item that only asks for a thing to be there is
   closed by the item about it (`settleVerdict`), and opened again when a later version does not show it. The verdict never
   stops a close: `finalResult` (`src/captures/proof.ts`) is what the final review reads.

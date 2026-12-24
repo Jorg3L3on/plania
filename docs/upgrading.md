@@ -15,7 +15,12 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
 - Apply migration `0114_owner_review.sql`: `owner_profile.review`, what a finished initiative opens with («Cómo revisas»
   in Ajustes). Empty reads as «Solo lo que no quedó». Additive, and safe to run twice.
 - An answer to a final review now names the version it was given for. A page left open since before this version
-  does not send it and is refused: reload it. An answer about a version that has moved on is refused too.
+  does not send it and is refused: reload it. An answer about a version that has moved on is refused too. An approval given
+  before this with no version is asked once more before it lands (PLA-I125-7).
+- `add_result` with kind `visual` closes a check about a screen only when it names its `commit`, and only with photos of that
+  commit (PLA-I125-7).
+- `propose_findings` answers only to the run the runner named on the connection (`X-Plania-Run`), not to a session id.
+- Deleting a project removes its rooms, folders and databases, before its rows.
 - A project with `settings.capture.database` never signs its test user in on its own database: without a copy's address the
   photo fails with «no se pudieron preparar los datos». Projects without that setting go on as before.
 - The camera uses the Chrome already on the machine. `pnpm camera:install` downloads the exact Chromium it was made for;

@@ -91,7 +91,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Verify list | The project's own checks, which Plania runs on every delivery. |
 | Muestra | What comes with a delivery that changes the screen: one sentence for the owner, the views it touched, and three ways to try it. |
 | Sala (room) | A clean copy of one exact version of an initiative, with a database of its own, where Plania tests it, photographs it and opens it live. |
-| Resultado | What Plania found when it tested a finished initiative: each thing that was asked for is there, half done or missing. |
+| Resultado | What Plania found when it tested a finished initiative: each thing that was asked for is there, half done, missing, or could not be checked. |
 | Foto de la versión final | A photo of exactly the version being approved. |
 | Foto de trabajo | A photo taken while a step was being built. It always says when, and never stands for the final version. |
 | Probarla en vivo | Using the real app, in its room, beside the decision. Optional: photos are enough to decide. |

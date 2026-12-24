@@ -1163,7 +1163,7 @@ Advanced settings, which can be left alone:
 
 When an initiative's last step is delivered, Plania makes a clean copy of that exact version with a database of its own, opens
 the pages, compares them with what was asked for and photographs them. The card says what is there, half done or missing, with
-a photo of each. It always says what proof it is showing: photos of the final version, photos taken while it was being built
+a photo of each, and what could not be checked and why. It always says what proof it is showing: photos of the final version, photos taken while it was being built
 (with their moment), or none and why. «Probarla en vivo» opens the app itself beside the decision; it is never needed to
 decide. After fixes only what changed comes back. «La cámara» in a project's Ajustes lists the screens with no photo, why, and
 whose turn it is. How it works: [ADR 0026](docs/adr/0026-a-final-review-shows-proof-from-one-room-through-one-reader.md).

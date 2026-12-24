@@ -89,6 +89,8 @@ to `src/captures/not-found.ts`.
   say while it loads.
 - **A whole page** is photographed window by window and joined (`entera.ts`), so bars appear once, pictures that load on
   scroll are in, and nothing sized to the window grows.
+- **A refused account** (401, 403, or the sign-in form drawn at the page's own address) is `login_required`, the setup's.
+  The app's not-found page is refused under any `estado`, unless that page is the state being shown (PLA-I125-7).
 - **The browser**: `pnpm camera:install` downloads the Chromium this Playwright version was made for. Without it the
   camera uses a Chrome or Chromium already on the machine; `PLANIA_CHROME_PATH` names one and wins.
 - **The rehearsal** is the only place that needs a real browser. `pnpm camera:rehearse --only <case>` runs one,
@@ -98,7 +100,8 @@ to `src/captures/not-found.ts`.
   or one it made up, first becomes a part of `/ficha-rota` or `/ficha` (`test/ensayo/ficha.ts`).
 - **Every night** after 01:00 the server runs it (`src/jobs/ensayo.ts`) and keeps the result in `machine_state`
   (`camera_rehearsal`). The Brief reads it: a case that failed, or a rehearsal that could not run, is an item. A release
-  package carries no `test/` folder, so there the job does nothing.
+  package carries no `test/` folder, so there the job does nothing. At five minutes it is asked to stop, and ten seconds
+  later killed with everything it started.
 - **A page that scrolls inside a box** is opened out before the photo and put back after it. A photo is 8,000 px tall at most,
   or as far as the part it must show, up to 20,000.
 - **Taking one photo again**: `pnpm capture <project> --still <id> [--out <file.png>]` makes a clean copy of the same version
