@@ -26,7 +26,7 @@ export const HISTORIA_WORDS = defineWords({
     // PLA-I111-4, PLA-I111-6: the plan or the idea's route guessed wrong, and the code changed a screen anyway.
     predictionMissed: "La predicción falló: el plan decía que no se vería y el cambio llega a una pantalla. Te toca mirarlo.",
     routeMissed: "La ruta se saltó el diseño y el paso acabó cambiando una pantalla.",
-    checkWaitingPhotos: (text: string | null) => (text ? `Espera las fotos de la entrega: ${text}` : "Un punto de «Hecho cuando» espera las fotos de la entrega."),
+    checkWaitingPhotos: (text: string | null) => (text ? `Espera la prueba final: ${text}` : "Un punto de «Hecho cuando» espera la prueba final."),
     checkBack: "Un punto de «Hecho cuando» volvió a contar.",
     checksChanged: "Cambió la lista de «Hecho cuando».",
     result: "Se anotó una prueba.",
@@ -115,7 +115,7 @@ export const HISTORIA_WORDS = defineWords({
     lookFailed: "The builder could not open the app to look at its work; the delivery's photos cover it.",
     predictionMissed: "The prediction missed: the plan said nothing would show, and the change reaches a screen. It is yours to look at.",
     routeMissed: "The route skipped design and the step ended up changing a screen.",
-    checkWaitingPhotos: (text: string | null) => (text ? `Waiting for the delivery's photos: ${text}` : "A «Done when» item waits for the delivery's photos."),
+    checkWaitingPhotos: (text: string | null) => (text ? `Waiting for the final test: ${text}` : "A «Done when» item waits for the final test."),
     checkBack: "A «Done when» item counts again.",
     checksChanged: "The «Done when» list changed.",
     result: "A test was recorded.",
@@ -359,6 +359,9 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "close.checked", // PLA-I99-4: the close's checks passed; its QA run is next (close.passed says the rest)
   "initiative.photos", // PLA-I108-3: the close's one before-and-after pass, in numbers (close.passed says the rest)
   "close.qa_queued",
+  "initiative.asked", // PLA-I125-3: what was asked, one list for every round (the result shows it)
+  "close.verdict", // PLA-I125-3: each asked thing there, half done or missing (the result shows it)
+  "close.proposed", // PLA-I125-3: what the reviewer proposed and the page confirmed, counted in the verdict
   "landing.held", // PLA-I99-12: the initiative's pull request could not land on this pass; the next one tries again
   "assign.limpieza",
   "agent.motor",

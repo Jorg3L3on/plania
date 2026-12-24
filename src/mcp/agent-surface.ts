@@ -1,5 +1,5 @@
 import { ST } from "../state/status.js";
-import { nextStepRange, oneBranchOf, pendingRange, STEP_COMMITS_EVENT } from "../runner/one-branch.js";
+import { nextStepRange, oneBranchOf, pendingRange, STEP_COMMITS_EVENT, stepRangesOf } from "../runner/one-branch.js";
 import type { Db } from "../db/client.js";
 import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -15,9 +15,8 @@ import { planStepFor } from "./plan-step.js";
 import { ToolError, findProject, requireTask } from "./queries.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { recordEvent, writeTx, type Ctx } from "./tx.js";
-import { isVisualCheck } from "./visual-check.js";
-import { photoRuleApplies } from "./visual-proof.js";
-import { closeWithLooks, onceState, requireChangePhotos } from "../captures/once.js";
+import { photoRuleApplies, screenChecks } from "./visual-proof.js";
+import { onceState, requireChangePhotos, waitForVerdict } from "../captures/once.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
@@ -568,6 +567,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
   const repo = repoPathOf(p.slug, p.settings ?? null);
   const git = deps.git ?? bigGit;
   let added: string[] | null = null;
+  let span: { from: string; to: string } | null = null;
   for (const [b, h] of [
     [`origin/${base}`, `origin/${branch}`],
     [base, branch],
@@ -576,6 +576,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
     const r = await git(["diff", "--name-only", "--diff-filter=A", "--no-renames", `${b}...${h}`], repo).catch(() => null);
     if (r && r.code === 0) {
       added = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+      span = { from: b, to: h };
       break;
     }
   }
@@ -611,19 +612,43 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
     }
     return false;
   };
+  // PLA-396: a ticket with no parent, built on an initiative's branch (a fix found while building it), was refused for
+  // the migrations that initiative's phases hold, though it added none. A number a phase holds on this very branch (its
+  // own, its workspace's or its initiative's) is that phase's.
+  const here = branch.replace(/^origin\//, "");
+  const onThisBranch = (n: number) =>
+    held.some(
+      (h) =>
+        h.value === n &&
+        h.taskId !== t.id &&
+        h.status !== ST.wontDo &&
+        !!h.parentId &&
+        [h.branch, (h.workspace as Workspace | null)?.branch, parentBranch.get(h.parentId)].some((b) => b?.trim().replace(/^origin\//, "") === here),
+    );
+  // PLA-398: both rules went by the number alone, so a file this very ticket added passed under a number a phase holds and
+  // had not used yet. A number excuses only the file its holder added.
+  const theirs = async (m: { file: string; n: number }): Promise<boolean> => (sibling(m.n) || onThisBranch(m.n)) && !(await addedHere(db, git, repo, span!, t, m.file, held.filter((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo)));
+  // Two files with one number in one folder are a real clash whoever finishes, the holder too. The two halves of one
+  // migration (x.up.sql, x.down.sql) are one.
+  const folder = (f: string) => f.slice(0, f.lastIndexOf("/"));
+  const stem = (f: string) => f.slice(f.lastIndexOf("/") + 1).split(".")[0];
+  const clash = (m: { file: string; n: number }) => found.some((o) => o.n === m.n && folder(o.file) === folder(m.file) && stem(o.file) !== stem(m.file));
   const migrations: typeof found = [];
-  for (const m of found) if (!sibling(m.n) && !(await carried(m))) migrations.push(m);
+  for (const m of found) if (clash(m) || (!(await theirs(m)) && !(await carried(m)))) migrations.push(m);
   if (!migrations.length) return;
   const taken = migrations.flatMap((m) => {
+    const mine = held.some((h) => h.value === m.n && h.taskId === t.id);
     const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo);
-    return other && !held.some((h) => h.value === m.n && h.taskId === t.id) ? [{ file: m.file, number: m.n, task_key: other.key }] : [];
+    if (clash(m)) return other || mine ? [{ file: m.file, number: m.n, task_key: other?.key ?? t.key }] : [];
+    return other && !mine ? [{ file: m.file, number: m.n, task_key: other.key }] : [];
   });
   if (taken.length) {
     throw new ToolError("MIGRATION_NUMBER_TAKEN", {
       key: t.key,
       files: taken.map((x) => x.file),
       held_by: taken.map((x) => ({ number: x.number, task_key: x.task_key })),
-      hint: "Another ticket holds that migration number. Call reserve_sequence {name: 'migration', task_key} for a new one, rename the file to it, push, then call finish again.",
+      // PLA-396: the old hint always said to renumber, which is wrong for a file the ticket did not add.
+      hint: "Another ticket holds that migration number. If this ticket added the file (when two files share the number, only the one it added): call reserve_sequence {name: 'migration', task_key} for a new number, rename the file to it, push, then call finish again. If this ticket did not add the file (it came from the holder's branch through a merge), do not rename it: fetch the holder's branch in the project's checkout so finish can see the file there, then call finish again. On a branch you share with the holder, the file is known as theirs once they deliver it, or when the commit that adds it names their ticket.",
     });
   }
   const free = migrations.filter((m) => !held.some((h) => h.value === m.n && h.taskId === t.id));
@@ -637,6 +662,24 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
   }
 }
 
+// PLA-398: whether this ticket, and not one of the number's holders, added a file to the branch they share. The commit that
+// added it says: it names one of the two, it is in what a holder delivered, or it is older than this ticket's start.
+// Nothing of that means this ticket is the one delivering it. What git cannot say blames nobody, like the diff above.
+async function addedHere(db: Db, git: GitFn, repo: string, span: { from: string; to: string }, t: { id: string; key: string; claimedAt: Date | null }, file: string, holders: { taskId: string | null; key: string | null }[]): Promise<boolean> {
+  const log = await git(["log", "--no-renames", "--diff-filter=A", "--format=%H%x00%at%x00%B%x01", `${span.from}..${span.to}`, "--", file], repo).catch(() => null);
+  const [sha, at, message = ""] = (log?.code === 0 ? log.stdout.split("\x01")[0]!.trim() : "").split("\0");
+  if (!sha) return false;
+  const within = async (a: string, b: string) => (await git(["merge-base", "--is-ancestor", a, b], repo).catch(() => null))?.code === 0;
+  const names = (key: string | null) => !!key && new RegExp(`(^|[^A-Za-z0-9-])${key}(?![0-9])`, "i").test(message);
+  if (names(t.key)) return true;
+  for (const h of holders) for (const r of h.taskId ? await stepRangesOf(db, h.taskId) : []) if ((await within(sha, r.to)) && !(r.from && (await within(sha, r.from)))) return false;
+  if (holders.some((h) => names(h.key))) return false;
+  const [start] = await db.select({ at: events.createdAt }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, "task.status"), sql`${events.payload}->>'to' = ${ST.inProgress}`)).orderBy(events.id).limit(1);
+  const since = start?.at ?? t.claimedAt;
+  // Git keeps whole seconds.
+  return !since || Number(at) > Math.floor(since.getTime() / 1000);
+}
+
 // PLA-I87-16: the checks this finish leaves open are named before anything slow runs. In a real run the first finish ran
 // the whole verify list (5 minutes) and only then said CHECKS_OPEN; the second ran it again. The same rule as the move
 // to In review (src/mcp/checks.ts assertChecksClosed), counting the checks this finish's own pass result ticks.
@@ -645,11 +688,11 @@ async function checksLeftOpen(db: Db, p: Awaited<ReturnType<typeof findProject>>
   const t = await requireTask(db, p.id, input.key);
   if (t.kind !== "ticket" || t.status === ST.inReview) return;
   const ticks = new Set(input.result.verdict === "pass" ? (input.result.check_ns ?? []) : []);
-  // PLA-I105-3: on a builder's run, a visual item is not what stops a finish: with a muestra it waits for the photo
-  // pass (marked in the write below); without one the move to In review still refuses it there.
-  const photos = await photoRuleApplies(db, p, ctx);
+  // PLA-I125-3: an item only the initiative's verdict closes does not stop a finish: it waits for it.
+  const given = parseMuestra(input.muestra);
+  const byVerdict = (await photoRuleApplies(db, p, ctx)) ? (await screenChecks(db, p, t, given.ok ? given.muestra : null)).byVerdict : new Set<number>();
   const open = (await db.select({ n: checks.n, text: checks.text }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt))).orderBy(checks.n)).filter(
-    (c) => !ticks.has(c.n) && !(photos && isVisualCheck(c.text)),
+    (c) => !ticks.has(c.n) && !byVerdict.has(c.n),
   );
   if (open.length) throw new ToolError("CHECKS_OPEN", { open: open.map((c) => c.n), checks: open, hint: "set_check done (or add_result check_ns), or waive_check with a reason" });
 }
@@ -745,7 +788,7 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
   const sample = await muestraCheck(db, p, input, deps);
   await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);
   // PLA-I108-4: a view behind the login that the test account could not open at the builder's last look is said now.
-  // PLA-346: the builder's photos are of its own commit (before the join), as closeWithLooks reads them.
+  // PLA-346: the builder's photos are of its own commit (before the join).
   await muestraAccessCheck(db, p, input, sample.muestra, join?.joined.own ?? input.result?.commit);
   if (p.settings?.capture && sample.seVe !== false) muestraPartCheck(sample.muestra);
   const checked = await verifyCheck(db, p, input, ctx, deps);
@@ -785,9 +828,11 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
     }
     const finalMuestra = internal ? null : sample.muestra;
     const finalCambio = internal && sample.mapped ? behaviourOf(sample.mapped.files) : sample.cambio;
-    const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: !willPhoto });
-    const byLooks = willPhoto ? await closeWithLooks(tx, emit, p, t, photoMuestra, own, ctx) : [];
-    const waitingPhotos: number[] = [];
+    // PLA-I125-3: the photos are there (requireChangePhotos), so an item the builder names is proven by them; the ones that
+    // only ask for a thing to be there are the verdict's, and wait for it.
+    const byVerdict = willPhoto ? (await screenChecks(tx, p, t, photoMuestra)).byVerdict : new Set<number>();
+    const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: true, byVerdict });
+    const waitingPhotos = await waitForVerdict(tx, emit, t, byVerdict);
     // add_result does not bump the version, so the one the caller read (or the current one) still holds.
     const moved = await setTaskInTx(
       tx,
@@ -796,8 +841,8 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
       { project: p.slug, key: t.key, status: "In review", version: input.version ?? t.version, ...(branch ? { branch } : {}), ...(input.pr_url?.trim() ? { pr_url: input.pr_url.trim() } : {}) },
       ctx,
     );
-    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length || byLooks.length ? ["checks"] : []), ...moved.changed])];
-    // PLA-I109-2: nothing waits for photos after finish (the card, the automatic accept, the QA lane).
+    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length ? ["checks"] : []), ...moved.changed])];
+    // PLA-I109-2: the step waits for no photo pass after finish (the card, the automatic accept, the QA lane).
     if (willPhoto) await tx.update(tasks).set({ probador: onceState(input.result?.commit?.trim() || null) }).where(eq(tasks.id, t.id));
     // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
     // last delivery on it ended to the commit its result names.

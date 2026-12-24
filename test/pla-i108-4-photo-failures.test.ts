@@ -27,7 +27,7 @@ const { runCapture } = await import("../src/captures/run.js");
 const { parseCaptureSettings, accountOf } = await import("../src/captures/settings.js");
 const { parseMuestra } = await import("../src/captures/muestra.js");
 const { accessDenied, viewAccessIssue } = await import("../src/captures/access.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 type Exec = import("../src/captures/run.js").Exec;
 type Json = Record<string, any>;
 
@@ -174,6 +174,7 @@ describe("PLA-I108-4 #2: a view asks for an account with another role", () => {
     assert.equal(denied.ok, 0);
     assert.match(denied.stills[0]!.error!, /respondió 403/);
     assert.equal(accessDenied(denied.stills[0]!.error), true);
+    assert.deepEqual([denied.stills[0]!.reason, denied.stills[0]!.owner], ["login_required", "setup"]);
   });
 });
 

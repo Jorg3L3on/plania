@@ -98,10 +98,12 @@ it: a step on one branch whose own commit the lane passed no longer waits for th
 the landing still waits for them. And the approval only ran on the heartbeat's tick, up to a minute later: the lane now
 asks for a sweep when a commit passes (`kickAutoAccept`, wired in `src/jobs/index.ts`); sweeps run one at a time.
 
-**The one before and after.** An initiative on one branch is photographed once, at its close (PLA-I108-3). The owner's
-final card carries that pass (`finalBeforeAfter` in `src/api/module-review.ts` reads `initiativePhotosRead`) and draws
-it: the initiative's screens, Antes beside Después. Its states are none, tomando, lista and stale (a step was delivered
-again after the pass). A step of such an initiative carries no photo note and no photo wait of its own.
+**What the final card shows.** The whole initiative is tested and photographed once, at its close, in a room of its final
+commit (PLA-I125, [ADR 0026](adr/0026-a-final-review-shows-proof-from-one-room-through-one-reader.md)). The card says how many
+of the things asked for are there and shows the ones that are not, each with its photo. It always says which proof it is
+showing: photos of the final version, work photos with their moment, or none and why, and whether the live app can be opened.
+An answer names the version it is about. After fixes the card comes back with only what changed. A step of such an
+initiative carries no photo note and no photo wait of its own.
 
 **A step's own files.** On an initiative's one branch the step is classified from its own commit range
 (`step.commits`), not from everything the branch adds over the start branch (`classifyTask` takes a `range`;
@@ -126,8 +128,8 @@ human-only question open, and Publicar. Nothing else in an «Al final» initiati
 
 **The end.** When every step has landed the owner gets one card: the module review, which now also carries what was
 assumed for him (`Decision.final`: «Lo que asumí», from the plan's assumptions and from the questions an agent
-answered while it was built), the one before and after of the whole initiative (`finalBeforeAfter` in
-`src/api/module-review.ts`), and «Aprobar y publicar», which answers the card and opens the release sheet. Publishing
+answered while it was built), the result of Plania's own test (`finalResult` in `src/captures/proof.ts`), and
+«Aprobar y publicar», which answers the card and opens the release sheet. Publishing
 is never done by that click: it stays his, on the sheet.
 
 **Never both.** `landingDecision` asks for one thing: if the owner accepted every step himself on the screen

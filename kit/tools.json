@@ -95,6 +95,7 @@
       "add_decision"
     ],
     "qa": [
+      "propose_findings",
       "finish",
       "waive_check",
       "get_running"

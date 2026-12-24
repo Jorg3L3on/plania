@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { CustomSpec, McpTally, ToolsSnapshot } from "../runner/conexiones.js";
 import type { DomainEventType } from "../store/domain-events.js";
+import type { FailureOwner, FailureReason } from "../captures/reasons.js";
 import {
   bigint,
   boolean,
@@ -1503,6 +1504,28 @@ export type ThreadMessage = typeof threadMessages.$inferSelect;
 // its sha256; Plania keeps only the row. A failed page is a row with status error, no file and the error
 // text, so the last good still of that page stays readable beside it.
 export const CAPTURE_STATUSES = ["ok", "error"] as const;
+/** What the camera saw while it took a still: at most 20 errors and 20 requests, addresses without their query. */
+export type StillProof = {
+  url: string;
+  http_status: number | null;
+  console_errors: string[];
+  failed_requests: { url: string; status: number | null; error: string | null }[];
+  // PLA-I125-6: what «Detalles» says of a photo. All optional: a photo from before has none of it.
+  /** The test account it was taken as; null: signed out. */
+  account?: string | null;
+  /** The situation the view asked for, in its own words. */
+  state?: string | null;
+  whole?: boolean;
+  /** How tall the page really was, when it did not fit whole in the photo. */
+  full_height?: number;
+  /** Bars fixed to the window, each drawn once and in its place. */
+  bars?: number;
+  timings?: { sign_in?: number; open?: number; ready?: number; photo?: number };
+  /** A picture handed in by whoever builds, not taken by Plania's camera: it is proof of no version. */
+  given?: true;
+};
+// The closed list of src/captures/reasons.ts, as migration 0113 wrote it (test/i125-7-esquema.test.ts holds the three to one).
+const REASON_LIST = "'camera_not_ready', 'camera_crashed', 'setup_failed', 'data_failed', 'page_error', 'page_not_found', 'login_required', 'wrong_address', 'change_broke_page'";
 export const captureStills = pgTable(
   "capture_stills",
   {
@@ -1536,6 +1559,11 @@ export const captureStills = pgTable(
     dirty: boolean("dirty").notNull().default(false),
     // PLA-I109-2 (migration 0104): where the part the change is in sits on the whole-page photo, in CSS pixels.
     part: jsonb("part").$type<{ x: number; y: number; w: number; h: number }>(),
+    // PLA-I125-1 (migration 0113): the room it was taken in; null for a builder's look and for the Mapa.
+    roomId: uuid("room_id").references((): AnyPgColumn => captureRooms.id, { onDelete: "set null" }),
+    // PLA-I125-1: why a failed still failed (src/captures/reasons.ts), and what was shot (the camera writes both).
+    reason: text("reason").$type<FailureReason>(),
+    proof: jsonb("proof").$type<StillProof>(),
   },
   (t) => [
     index("capture_stills_side_idx").on(t.taskId, t.side, t.pageKey, t.viewport, t.takenAt),
@@ -1545,10 +1573,52 @@ export const captureStills = pgTable(
     check("capture_stills_status_check", sql`${t.status} in ('ok', 'error')`),
     // PLA-I105-1: desktop, phone, or a name from the project's settings.capture.viewports.
     check("capture_stills_viewport_check", sql`${t.viewport} ~ '^[a-z][a-z0-9-]{0,23}$'`),
+    // PLA-I125-7: as migration 0113 made them.
+    index("capture_stills_room_idx").on(t.roomId).where(sql`${t.roomId} is not null`),
+    check("capture_stills_reason_check", sql`${t.reason} is null or ${t.reason} in (${sql.raw(REASON_LIST)})`),
     check("capture_stills_file_check", sql`(${t.status} = 'ok') = (${t.file} is not null)`),
   ],
 );
 export type CaptureStill = typeof captureStills.$inferSelect;
+
+// PLA-I125-1 (migration 0113): one room per version of an initiative: a fresh checkout of one exact commit and a
+// database of its own (src/captures/rooms.ts). reason and owner come from the closed list in src/captures/reasons.ts.
+export type RoomState = "preparing" | "ready" | "failed" | "expired";
+export type RoomTimings = { checkout?: number; modules?: number; database?: number; total?: number };
+export const captureRooms = pgTable(
+  "capture_rooms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    commit: text("commit").notNull(),
+    data: text("data"),
+    state: text("state").$type<RoomState>().notNull().default("preparing"),
+    reason: text("reason").$type<FailureReason>(),
+    owner: text("owner").$type<FailureOwner>(),
+    detail: text("detail"),
+    path: text("path"),
+    database: text("database"),
+    timings: jsonb("timings").$type<RoomTimings>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("capture_rooms_live_idx").on(t.taskId, t.commit).where(sql`${t.state} in ('preparing', 'ready')`),
+    index("capture_rooms_task_idx").on(t.taskId, t.createdAt),
+    check("capture_rooms_commit_check", sql`${t.commit} ~ '^[0-9a-f]{40}$'`),
+    check("capture_rooms_state_check", sql`${t.state} in ('preparing', 'ready', 'failed', 'expired')`),
+    check("capture_rooms_reason_check", sql`${t.reason} is null or ${t.reason} in (${sql.raw(REASON_LIST)})`),
+    check("capture_rooms_owner_check", sql`${t.owner} is null or ${t.owner} in ('camera', 'setup', 'data', 'change')`),
+    check("capture_rooms_failed_check", sql`(${t.reason} is null) = (${t.owner} is null) and (${t.state} <> 'failed' or ${t.reason} is not null)`),
+  ],
+);
+export type CaptureRoom = typeof captureRooms.$inferSelect;
 
 // PLA-I54-2: pictures the owner attaches to a request (pasted, dropped or picked on Pedir). Migration 0056. The file lives
 // in the local store under <captures dir>/pedidos/<project>/, named by its sha256 (src/pedidos/images.ts); Plania keeps
@@ -1957,11 +2027,14 @@ export const ownerProfile = pgTable(
     displayName: text("display_name"),
     // PLA-I86-11 (migration 0091): which screen the owner uses; null is «nueva» since PLA-374 (src/screen/setting.ts).
     screen: text("screen").$type<"compania" | "nueva">(),
+    // PLA-I125-4 (migration 0114): how they go over a finished initiative; null is «wrong» (src/screen/review-mode.ts).
+    review: text("review").$type<"wrong" | "all" | "live">(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("owner_profile_singleton", sql`${t.id} = 1`),
     check("owner_profile_name_check", sql`${t.displayName} is null or char_length(${t.displayName}) between 1 and 80`),
+    check("owner_profile_review_check", sql`${t.review} is null or ${t.review} in ('wrong', 'all', 'live')`),
     check("owner_profile_screen_check", sql`${t.screen} is null or ${t.screen} in ('compania', 'nueva')`),
   ],
 );

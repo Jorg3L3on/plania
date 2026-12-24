@@ -41,8 +41,30 @@ const repo = { branch: "plania/zig-x" };
 const git = async (args: string[]) => {
   if (args[0] === "rev-parse" && args[1] === "--abbrev-ref") return { code: 0, stdout: `${repo.branch}\n`, stderr: "" };
   if (args[0] === "rev-parse" && args[1] === "HEAD") return { code: 0, stdout: `${HEAD}\n`, stderr: "" };
+  // PLA-I125-7: the files the change touches, and how many lines each has at its commit.
+  if (args[0] === "diff") return { code: broken ? 128 : 0, stdout: broken ? "" : Object.keys(CHANGED).join("\0"), stderr: "" };
+  if (args[0] === "fetch" && offline && args[2] === repo.branch) return { code: 128, stdout: "", stderr: "fatal: unable to access" };
+  // As git does: without -z a name with an accent comes quoted and escaped.
+  if (args[0] === "log" && args.includes("--no-merges")) {
+    logs += 1;
+    const z = args.includes("-z");
+    const quoted = (f: string) => (/[^ -~]/.test(f) ? `"${[...Buffer.from(f)].map((c) => (c > 126 ? `\\${c.toString(8)}` : String.fromCharCode(c))).join("")}"` : f);
+    return { code: 0, stdout: (TOUCHED[args.at(-1)!] ?? []).map((f) => (z ? f : quoted(f))).join(z ? "\0" : "\n"), stderr: "" };
+  }
+  if (args[0] === "merge") await duringFetch?.();
+  if (args[0] === "merge-base") return { code: older.has(args[2]!) ? 0 : 1, stdout: "", stderr: "" };
+  if (args[0] === "grep") { const f = args.at(-1)!.replace(":(literal)", ""); return { code: 0, stdout: `${args.at(-3)}:${f}:${CHANGED[f]}\n`, stderr: "" }; }
   return { code: 0, stdout: "", stderr: "" };
 };
+const CHANGED: Record<string, number> = { "src/agenda/form.tsx": 40, "src/agenda/save.ts": 20, "app/(citas)/[id]/page.tsx": 9 };
+// Each delivered range («from..to») and the files its commits touched; and whether git can compare the change.
+const TOUCHED: Record<string, string[]> = {};
+let broken = false;
+let offline = false;
+let logs = 0;
+// What happens while the close fetches, and the commits its read is on top of.
+let duringFetch: (() => Promise<unknown>) | null = null;
+const older = new Set<string>();
 // The injected runner: queueQa records every run it is asked for; runResult answers what the test says.
 const queued: { qa: string; key: string }[] = [];
 const runs = new Map<string, { status: string; text: string | null }>();
@@ -170,7 +192,8 @@ test("check 2: a failing verdict sends the step its blocking finding names back 
   const failed = await eventsOf(i.key, "close.failed");
   assert.equal(failed.length, 1);
   assert.equal(failed[0]!.step, b);
-  assert.equal(failed[0]!.qa.findings.length, 2, "every finding is stored, with step, what and where");
+  // PLA-I125-3: what it says about a photo in its report was confirmed by nobody: dropped and counted.
+  assert.deepEqual([failed[0]!.qa.findings.map((f: Json) => f.step), failed[0]!.qa.dropped], [[b], 1]);
   assert.equal(Number((await raw.query(`select count(*)::int as n from questions q join tasks t on t.id = q.task_id where t.key = any($1)`, [[i.key, ...i.steps]])).rows[0].n), 0);
   // A fail that names no step that can go back reaches the owner as findings.
   await raw.query(`update tasks set status = 'In review' where key = $1`, [b]);
@@ -180,6 +203,126 @@ test("check 2: a failing verdict sends the step its blocking finding names back 
   await sweep();
   assert.equal((await eventsOf(i.key, "close.passed")).length, 1);
   assert.equal(queued.length, 2, "one QA run per close: the first, and the one after the step came back");
+});
+
+test("PLA-I125-7: only a real line of a file of the change is a place in the code: nothing else reaches the owner or sends a step back", async () => {
+  const i = await initiative(2);
+  await sweep();
+  const [a, b] = i.steps as [string, string];
+  const says = (where: string) => ({ step: a, what: `En ${where}`, where, blocks: true });
+  const bad = ["pantalla /agenda (page.tsx:1)", "page.tsx:1", "src/otro.ts:3", "src/agenda/save.ts:21", "src/agenda/save.ts:0", "src/agenda/save.ts", "otra/src/agenda/save.ts:14", "src/agenda/save.tsx:14", "a las 14:30", "",
+    // PLA-398: a count beside a file is not a line of it.
+    "en src/agenda/save.ts: 3 botones no hacen nada", "src/agenda/save.ts: 2 dependencias", "src/agenda/save.ts:9999 y 2 más", "src/agenda/save.ts:9999, 3 botones", "https://github.com/x/y/blob/main/otra/src/agenda/save.ts#L12"];
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: bad.map(says) }) });
+  await sweep();
+  assert.deepEqual([await statusOf(a), await statusOf(b)], ["In review", "In review"]);
+  const passed = (await eventsOf(i.key, "close.passed"))[0]!;
+  assert.deepEqual([passed.qa.findings, passed.qa.dropped], [[], bad.length]);
+  const j = await initiative(1);
+  await sweep();
+  const good = [
+    "`app/(citas)/[id]/page.tsx:9`", "./src/agenda/save.ts:14-18", "src/agenda/save.ts:14, src/agenda/form.tsx:1",
+    "src/agenda/save.ts:12 y src/agenda/form.tsx:3", "src/agenda/save.ts:12 (guardar)", "src/agenda/save.ts:12.", "src/agenda/save.ts:12–20", "src/agenda/save.ts:12, 40", "src/agenda/save.ts:40, 12",
+    "En guardar (src/agenda/save.ts:12), al volver", "src/agenda/save.ts#L12", "src/agenda/save.ts, línea 12", "src/agenda/save.ts:14, page.tsx:1",
+    "https://github.com/x/y/blob/0123abc/src/agenda/save.ts#L12", `https://github.com/x/y/blob/${repo.branch}/src/agenda/save.ts#L12-L14`, "src\\agenda\\save.ts:12", "src/agenda/save.ts en la línea 12, src/agenda/form.tsx on line 3", "src/agenda/save.ts: líneas 12 y 14", "src/agenda/save.ts:12 usa un valor viejo", "src/agenda/save.ts:12:5",
+  ];
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "pass", notes: "", findings: good.map((w) => ({ ...says(w), step: j.steps[0], blocks: false })) }) });
+  await sweep();
+  assert.deepEqual((await eventsOf(j.key, "close.passed"))[0]!.qa.findings.map((f: Json) => f.where), good);
+});
+
+test("PLA-398: when the change cannot be compared nothing is lost and nothing goes back: the finding reaches the owner marked as not checked", async () => {
+  const i = await initiative(1);
+  await sweep();
+  broken = true;
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: [{ step: i.steps[0], what: "No guarda", where: "src/otro.ts:3", blocks: true }, { step: i.steps[0], what: "Se ve feo", where: "la foto", blocks: false }, { step: i.steps[0], what: "Botones", where: "pantalla: 3 botones", blocks: true }, { step: i.steps[0], what: "Aquí", where: "http://localhost:3000/agenda", blocks: true }] }) });
+  await sweep();
+  broken = false;
+  assert.equal(await statusOf(i.steps[0]!), "In review");
+  assert.equal((await eventsOf(i.key, "close.failed")).length, 0);
+  const [passed] = await eventsOf(i.key, "close.passed");
+  assert.deepEqual([passed!.qa.findings.map((f: Json) => [f.what, f.step, f.unchecked]), passed!.qa.dropped, passed!.qa.unchecked], [[["No guarda", null, true]], 3, true]);
+  assert.deepEqual(cierre.cierreHallazgos({ findings: passed!.qa.findings } as never, "es").map((x) => [x.bloquea, x.etiqueta]), [[false, "Sin comprobar"]]);
+  const { rows } = await raw.query("select cite from results where task_id = $1", [await idOf(i.key)]);
+  assert.match(rows[0].cite, /no se pudo comprobar/i);
+});
+
+test("PLA-I125-7: a finding goes back to the step that touched the file, whatever step it names", async () => {
+  const i = await initiative(3);
+  const [a, b, c] = i.steps as [string, string, string];
+  const range = (key: string, from: string, to: string, files: string[]) => {
+    TOUCHED[`${from.repeat(40)}..${to.repeat(40)}`] = files;
+    return raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [key, JSON.stringify({ from: from.repeat(40), to: to.repeat(40), branch: "x" })]);
+  };
+  await range(a, "0", "1", ["src/agenda/form.tsx"]);
+  await range(b, "1", "2", ["src/agenda/save.ts"]);
+  // Delivered again: what its first delivery touched is still its own.
+  await range(a, "2", "3", ["app/(citas)/[id]/page.tsx"]);
+  await sweep();
+  runs.set(lastRun(), {
+    status: "ok",
+    text: report({ verdict: "fail", notes: "", findings: [
+      { step: a, what: "No guarda", where: "src/agenda/save.ts:14", blocks: true },
+      { step: a, what: "Botón sin nombre", where: "src/agenda/form.tsx:3", blocks: false },
+      { step: c, what: "De quien no se sabe", where: "src/agenda/form.tsx:4", blocks: false },
+    ] }),
+  });
+  await sweep();
+  assert.deepEqual([await statusOf(a), await statusOf(b), await statusOf(c)], ["In review", "Ready", "In review"]);
+  const [failed] = await eventsOf(i.key, "close.failed");
+  assert.deepEqual([failed!.step, failed!.qa.findings.map((f: Json) => f.step)], [b, [b, a, c]]);
+});
+
+test("PLA-I125-7: a delivery and a push that arrive while the close reads the branch: what it read is the head, unless it is behind", async () => {
+  const { initiativeHead } = await import("../src/captures/version.js");
+  for (const [to, behind] of [["a", false], ["b", true]] as const) {
+    // Whatever else is due closes first: the hook is this one's.
+    await sweep();
+    const i = await initiative(1);
+    const commit = to.repeat(40);
+    if (!behind) older.add(commit);
+    duringFetch = async () => {
+      duringFetch = null;
+      // A real fetch takes longer than a millisecond, which is as fine as times are read.
+      await new Promise((r) => setTimeout(r, 5));
+      await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [i.steps[0], JSON.stringify({ from: null, to: commit, branch: "x" })]);
+    };
+    await sweep();
+    assert.equal(await initiativeHead(db, await idOf(i.key)), behind ? commit : HEAD);
+  }
+});
+
+test("PLA-398: the files a step touched are read whole, accents and all, and only when there is a finding to place", async () => {
+  const i = await initiative(2);
+  const [a, b] = i.steps as [string, string];
+  CHANGED["src/agenda/sesión.ts"] = 5;
+  const span = [`${"4".repeat(40)}`, `${"5".repeat(40)}`];
+  TOUCHED[span.join("..")] = ["src/agenda/sesión.ts"];
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [b, JSON.stringify({ from: span[0], to: span[1], branch: "x" })]);
+  TOUCHED[`${"3".repeat(40)}..${span[0]}`] = ["src/agenda/form.tsx"];
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [a, JSON.stringify({ from: "3".repeat(40), to: span[0], branch: "x" })]);
+  await sweep();
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: [{ step: a, what: "Se cierra", where: "src/agenda/sesión.ts:2", blocks: true }] }) });
+  await sweep();
+  delete CHANGED["src/agenda/sesión.ts"];
+  assert.deepEqual([await statusOf(a), await statusOf(b)], ["In review", "Ready"]);
+  logs = 0;
+  const j = await initiative(1);
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [j.steps[0], JSON.stringify({ from: span[0], to: span[1], branch: "x" })]);
+  await sweep();
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "pass", notes: "", findings: [] }) });
+  await sweep();
+  assert.equal((await eventsOf(j.key, "close.passed")).length, 1);
+  assert.equal(logs, 0);
+});
+
+test("PLA-398: a branch that could not be fetched is not checked at the version left over from before", async () => {
+  const i = await initiative(1);
+  offline = true;
+  await sweep();
+  offline = false;
+  assert.equal((await eventsOf(i.key, "close.started")).length, 0);
+  assert.match((await eventsOf(i.key, "close.retry"))[0]!.reason, /no se pudo traer/i);
 });
 
 test("a QA run that ends without a report is tried once more; then the owner reviews with the photos", async () => {
@@ -200,9 +343,9 @@ test("the QA run is told the goal, each step's Done when and the photo files; pa
   const p = await findProject(db, "zigzag");
   const still = (
     await raw.query(
-      `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, actor)
-       values ($1, $2, gen_random_uuid(), 'home', 'Inicio', '/', 'desktop', 1440, 'ok', $3, '{"agent":"plania"}') returning id`,
-      [p.id, await idOf(i.key), `${"a".repeat(64)}.png`],
+      `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, commit, actor)
+       values ($1, $2, gen_random_uuid(), 'home', 'Inicio', '/', 'desktop', 1440, 'ok', $3, $4, '{"agent":"plania"}') returning id`,
+      [p.id, await idOf(i.key), `${"a".repeat(64)}.png`, HEAD],
     )
   ).rows[0].id as string;
   await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'close.qa_queued', '{"agent":"plania"}', $4)`, [
@@ -234,9 +377,9 @@ test("check 3: the module review card carries the findings, said in plain Spanis
     stills.push(
       (
         await raw.query(
-          `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, actor)
-           values ($1, $2, gen_random_uuid(), $3, $3, '/', $4, 390, 'ok', $5, '{"agent":"plania"}') returning id`,
-          [p.id, id, label, vp, `${"b".repeat(63)}${stills.length}.png`],
+          `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, commit, actor)
+           values ($1, $2, gen_random_uuid(), $3, $3, '/', $4, 390, 'ok', $5, $6, '{"agent":"plania"}') returning id`,
+          [p.id, id, label, vp, `${"b".repeat(63)}${stills.length}.png`, HEAD],
         )
       ).rows[0].id,
     );
@@ -249,7 +392,7 @@ test("check 3: the module review card carries the findings, said in plain Spanis
   const qid = "33333333-3333-4333-8333-333333333333";
   await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'modulo.revision', '{"agent":"plania"}', $4)`, [p.id, id, i.key, JSON.stringify({ question_id: qid, steps: i.steps })]);
   const card = (await moduleCloses(db, [qid])).get(qid)!;
-  assert.deepEqual(card.photos, [], "PLA-I109-4: the close shows the owner no photos of the project's pages");
+  assert.deepEqual(card.photos.map((f) => [f.label, f.viewport, f.commit]), [["Agenda", "phone", HEAD], ["Inicio", "desktop", HEAD]], "PLA-I125-1: the close's photos of the version he is asked about reach the card's data");
   assert.equal(card.findings[0]!.step_title, "Paso 1 de la agenda " + n);
   const h = cierre.cierreHallazgos(card, "es");
   assert.deepEqual(h[0], { donde: `En «Paso 1 de la agenda ${n}»`, texto: "El título se corta en el teléfono", lugar: "Agenda, foto del teléfono", bloquea: false, etiqueta: "Nota" });

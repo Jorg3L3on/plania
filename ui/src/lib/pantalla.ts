@@ -148,9 +148,12 @@ export type CardFacts =
   | { kind: "siempre"; id: string; project: string; project_title: string; key: string; title: string; fixed: FixedKindWord[]; actions: string[]; branch?: string | null; tests?: TestCounts | null }
   | { kind: "publicar"; id: string; project: string; project_title: string; steps: number; undo: UndoFacts; from?: string; into?: string; env_name?: string }
   | { kind: "deshacer"; id: string; project: string; project_title: string; at: string; undo: UndoFacts }
-  | { kind: "pregunta"; id: string; project: string; project_title: string; key: string; question: string; options: { n: number; label: string }[] }
+  | { kind: "pregunta"; id: string; project: string; project_title: string; key: string; question: string; options: { n: number; label: string }[]; review?: boolean }
   // PLA-I87-22: a plan the PO proposed for a request that waits for «Empezar» (it was only counted, so never seen).
   | { kind: "plan"; id: string; project: string; project_title: string; key: string; title: string; understood: string; steps: { title: string; done_when: string }[]; cost: string };
+
+/** PLA-I125-4: a finished initiative's final review: Te toca shows it over the piles with what Plania found. */
+export const isReview = (c: CardFacts): boolean => c.kind === "pregunta" && !!c.review;
 
 export type Place = "antes" | "listo" | "siempre";
 export const placeOf = (c: CardFacts): Place => (c.kind === "antes" || c.kind === "plan" ? "antes" : c.kind === "listo" ? "listo" : "siempre");

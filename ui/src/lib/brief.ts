@@ -1,6 +1,7 @@
 // PLA-I42-1: the Morning brief page's data. The shapes are copied from src/brief/types.ts (the server's zod source;
 // keep them in step) and the hooks follow the API in spec "Spec: Morning brief" §7.3 (src/api/brief.ts).
 // latest polls every 5 s only while a run is waiting or running; otherwise it uses the normal TanStack cache.
+import { pedir } from "@/lib/llave";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 
@@ -114,7 +115,7 @@ export type PlanSendReply = {
 };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/brief${path}`, {
+  const res = await pedir(`/api/brief${path}`, {
     method,
     credentials: "same-origin",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -186,7 +187,7 @@ export const briefApi = {
 
 /** POST /act answers 409 with {status: "failed"} when the action ran and failed: that is a reply, not a throw. */
 async function actCall(body: ActRequest): Promise<ActReply> {
-  const res = await fetch("/api/brief/act", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await pedir("/api/brief/act", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.ok || json.status === "failed") return json as ActReply;
   throw new ApiError(res.status, String(json.error ?? `HTTP_${res.status}`), json);

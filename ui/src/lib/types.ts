@@ -331,6 +331,8 @@ export type Check = {
   waived: { at: string; by: Actor | null; reason: string | null; approval_id: string | null } | null;
   /** PLA-I105-3: a visual item delivered without photos; the delivery's photos close it. */
   waiting_photos?: boolean;
+  /** PLA-I125-7: Plania tested it and could not tell: the owner settles it on the final review. */
+  waiting_owner?: boolean;
 };
 export type Result = {
   id: string;

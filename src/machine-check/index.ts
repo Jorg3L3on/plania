@@ -11,7 +11,7 @@ import { statfs } from "node:fs/promises";
 import { totalmem } from "node:os";
 import { claudeDryRun, claudeVersion, defaultExec, type ClaudeSignIn, type ExecFn } from "../brief/doctor.js";
 import { commandOf } from "../brief/claude.js";
-import { findChrome } from "../captures/chrome.js";
+import { cameraBrowser } from "../captures/camara/navegador.js";
 import { pgDumpFor } from "../jobs/backup.js";
 import { pgToolFor } from "../lib/pg-bin.js";
 import { isolationOf } from "../runner/isolation.js";
@@ -184,7 +184,7 @@ export async function machineCheck(deps: MachineCheckDeps = {}): Promise<Machine
   put(machineItem("memory", mem >= (MIN_MEMORY_GB - 0.5) * GB ? "ok" : "low", { gb: Math.round(gb(mem)) }));
 
   // Chrome (optional)
-  put(machineItem("chrome", (deps.findChrome ?? findChrome)() ? "ok" : "absent"));
+  put(machineItem("chrome", (deps.findChrome ?? cameraBrowser)() ? "ok" : "absent"));
 
   return MACHINE_ITEMS.map((id) => items.get(id)!);
 }

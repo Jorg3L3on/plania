@@ -23,7 +23,8 @@ const { linkSystemd, systemdUserDir } = await import("../src/jobs/machine/index.
 const maquinas = await import("../src/maquinas/machines.js");
 const support = await import("../src/lib/system-support.js");
 const { processCommand } = await import("../src/lib/proc-command.js");
-const { findChrome, launchChrome } = await import("../src/captures/chrome.js");
+const { cameraBrowser, findChrome } = await import("../src/captures/camara/navegador.js");
+const { launchCamera } = await import("../src/captures/camara/playwright.js");
 const { tailscaleBin } = await import("../src/captures/vivo.js");
 type Directory = import("../src/jobs/machine/infer.js").Directory;
 type Run = import("../src/jobs/machine/run.js").Run;
@@ -248,12 +249,12 @@ test("gitleaks on native Windows says to use WSL or put it on PATH", { skip: pro
 
 // ---- Check 1: a still on this system, where Chrome exists
 
-const chrome = findChrome();
+const chrome = cameraBrowser();
 test("a real still: headless Chrome opens a page and returns a PNG (check 1)", { skip: chrome ? false : "needs Chrome or Chromium on this system (PLANIA_CHROME_PATH, PATH or the Playwright cache)", timeout: 90_000 }, async () => {
   const server = createServer((_req, res) => res.end("<!doctype html><title>t</title><h1 style='color:teal'>Hola</h1>"));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as { port: number }).port;
-  const browser = await launchChrome();
+  const browser = await launchCamera();
   try {
     await browser.page.setViewport({ width: 390, height: 300, mobile: true, scale: 1 });
     const nav = await browser.page.goto(`http://127.0.0.1:${port}/`);

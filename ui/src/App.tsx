@@ -22,6 +22,8 @@ import { CeoPage, OldHomeRedirect } from "@/pages/ceo";
 import { CalidadPage } from "@/pages/calidad";
 import { BriefPage } from "@/pages/brief";
 import { TeTocaPage } from "@/pages/pantalla";
+import { SalaPage } from "@/pages/sala";
+import { SALA_PATH } from "@/lib/sala";
 import { SCREEN_PATHS } from "@/lib/pantalla";
 import { LEGACY_REDIRECTS } from "@/lib/compania";
 import { BRIEF_PATH, hrefOf, oldProjectHref } from "@/lib/corriente";
@@ -104,6 +106,8 @@ export function App() {
         <Route path="/progreso/anio/:year" element={<ProgressYearPage />} />
         <Route path="/progreso/proyecto/:slug" element={<ProgressProjectPage />} />
         <Route path="/progreso/:slug/:key" element={<ProgressItemPage />} />
+        {/* PLA-I125-5: the live app of a final review. */}
+        <Route path={SALA_PATH} element={<SalaPage />} />
         {/* PLA-I123-3: the brief has its own page; /ceo?v=brief (saved links, notices) still lands here (pages/ceo.tsx). */}
         <Route path={BRIEF_PATH} element={<BriefPage />} />
         {/* PLA-I30-2: the old Ahora, Metas and Equipo pages. */}

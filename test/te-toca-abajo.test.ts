@@ -86,7 +86,7 @@ test("?decision=<id> opens that card in its pile; an id that is not there change
   assert.doesNotMatch(at("q-2"), /data-peek="q-2"/);
   assert.equal(at("gone"), at(null));
   assert.match(src("pages/pantalla.tsx"), /get\("decision"\)/);
-  assert.match(src("components/pantalla/te-toca.tsx"), /card\.focus\(\{ preventScroll: true \}\);\s*card\.scrollIntoView/);
+  assert.match(src("components/pantalla/te-toca.tsx"), /useLlegar\(box, asked \? "\[data-card\]" : null, "nearest", \(card\) => \{\s*card\.tabIndex = -1;\s*card\.focus\(\{ preventScroll: true \}\)/);
 });
 
 test("PLA-158 (F-11): secret-looking parts of an old question are covered", () => {

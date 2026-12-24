@@ -5,18 +5,19 @@
 type Closable = { close(cb?: (err?: Error) => void): unknown; closeIdleConnections?(): void };
 
 export const DRAIN_MS = 15_000;
-let server: Closable | null = null;
+let servers: Closable[] = [];
 let exiting = false;
 
-export function setHttpServer(s: Closable | null): void {
-  server = s;
+/** more: the same server on the machine's other loopback address (PLA-394). */
+export function setHttpServer(s: Closable | null, ...more: Closable[]): void {
+  servers = s ? [s, ...more] : [];
 }
 
 export function exitAfterDrain(code: number, deps: { exit?: (code: number) => void; ms?: number } = {}): void {
   if (exiting) return;
   exiting = true;
   const exit = deps.exit ?? ((c: number) => process.exit(c));
-  if (!server) return exit(code);
+  if (!servers.length) return exit(code);
   let gone = false;
   const done = () => {
     if (gone) return;
@@ -25,11 +26,15 @@ export function exitAfterDrain(code: number, deps: { exit?: (code: number) => vo
   };
   const timer = setTimeout(done, deps.ms ?? DRAIN_MS);
   timer.unref?.();
-  server.close(() => {
-    clearTimeout(timer);
-    done();
-  });
-  server.closeIdleConnections?.();
+  let open = servers.length;
+  for (const s of servers) {
+    s.close(() => {
+      if (--open) return;
+      clearTimeout(timer);
+      done();
+    });
+    s.closeIdleConnections?.();
+  }
 }
 
 // PLA-I2-19 (audit B5): Windows has no SIGTERM. The Windows service's supervisor (src/packaging/win-supervisor.ts)
@@ -48,5 +53,5 @@ export function drainOnParentRequest(proc: Pick<NodeJS.Process, "send" | "on"> =
 /** Tests only: forget an earlier exit. */
 export function resetShutdown(): void {
   exiting = false;
-  server = null;
+  servers = [];
 }

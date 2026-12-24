@@ -83,7 +83,7 @@ describe("session", () => {
     assert.deepEqual(await bad.json(), { error: "INVALID_PASSWORD" });
     const good = await req("POST", "/api/login", { cookie: null, body: { password: "test-password-123" } });
     assert.equal(good.status, 204);
-    assert.match(good.headers.get("set-cookie") ?? "", /^plania_session=v1\.\d+\..+HttpOnly; SameSite=Lax/);
+    assert.match(good.headers.get("set-cookie") ?? "", /^plania_session=v2\.\d+\..+HttpOnly; SameSite=Lax/);
     assert.doesNotMatch(good.headers.get("set-cookie") ?? "", /; Secure/, "plain http on loopback: Safari drops Secure cookies (PLA-30)");
     const formLogin = await app.request("/api/login", {
       method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "password=test-password-123",
@@ -96,6 +96,9 @@ describe("session", () => {
     const out = await req("POST", "/api/logout");
     assert.equal(out.status, 204);
     assert.match(out.headers.get("set-cookie") ?? "", /plania_session=; Max-Age=0/);
+    // PLA-394: over on the server too, for whoever kept the cookie.
+    assert.equal((await req("GET", "/api/session")).status, 401);
+    cookie = `${SESSION_COOKIE}=${createSession()}`;
   });
 });
 

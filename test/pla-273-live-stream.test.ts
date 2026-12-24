@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const { createLiveStream, backoffOf, LIVE_TIMING, CONNECTING, OPEN, CLOSED } = (await import(new URL("../ui/src/lib/live-stream.ts", import.meta.url).href)) as typeof import("../ui/src/lib/live-stream.js");
+const { createLiveStream, sourceAt, backoffOf, LIVE_TIMING, CONNECTING, OPEN, CLOSED } = (await import(new URL("../ui/src/lib/live-stream.ts", import.meta.url).href)) as typeof import("../ui/src/lib/live-stream.js");
 const { liveKeys } = (await import(new URL("../ui/src/lib/refresco.ts", import.meta.url).href)) as typeof import("../ui/src/lib/refresco.js");
 
 class FakeSource {
@@ -185,4 +185,28 @@ test("PLA-273: the provider opens the stream before the pages' reads and the she
   const words = readFileSync(new URL("../ui/src/lib/shell-words.ts", import.meta.url), "utf8");
   assert.match(words, /staleBanner: "Sin conexión en vivo con Plania/);
   assert.match(words, /reload: "Recargar"/);
+});
+
+// PLA-399: the key in the stream's address lasts minutes, so opening it may have to ask for one first.
+test("a stream whose address is still being asked for is connecting, then is the stream; without one it is closed", async () => {
+  const made: string[] = [];
+  const real = { readyState: 1, heard: [] as string[], onerror: null as ((e: never) => unknown) | null, addEventListener: (t: string) => void real.heard.push(t), close: () => void (real.readyState = 2) };
+  const make = (u: string) => (made.push(u), real);
+  assert.equal(sourceAt("/now", make), real);
+  const s = sourceAt(Promise.resolve("/later"), make);
+  let errors = 0;
+  s.onerror = () => errors++;
+  s.addEventListener("ready", () => undefined);
+  assert.equal(s.readyState, 0);
+  await new Promise((r) => setImmediate(r));
+  real.onerror?.(undefined as never);
+  assert.deepEqual([made, real.heard, s.readyState, errors], [["/now", "/later"], ["ready"], 1, 1]);
+  const no = sourceAt(Promise.reject(new Error("no network")), make);
+  no.onerror = () => errors++;
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([no.readyState, errors], [2, 2]);
+  const gone = sourceAt(Promise.resolve("/never"), make);
+  gone.close();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(made.length, 2);
 });

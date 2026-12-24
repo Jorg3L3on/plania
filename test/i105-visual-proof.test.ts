@@ -1,7 +1,7 @@
 // PLA-I105-3: visual Done-when items close with photos and never stop the step (src/mcp/visual-proof.ts).
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -18,7 +18,7 @@ const { addResult } = await import("../src/mcp/evidence.js");
 const { setCheck } = await import("../src/mcp/checks.js");
 const { ask } = await import("../src/mcp/questions.js");
 const { finish } = await import("../src/mcp/agent-surface.js");
-const { recordStill, imageUrl } = await import("../src/captures/store.js");
+const { recordStill, imageUrl, latestStills } = await import("../src/captures/store.js");
 const { stillIdsOf } = await import("../src/mcp/visual-proof.js");
 const { webCtx } = await import("../src/mcp/tx.js");
 const { runSession } = await import("../src/runner/run-session.js");
@@ -45,7 +45,8 @@ async function seatRun(slug: string, template: string): Promise<string> {
   return runSession(id);
 }
 async function ticket(ctx = builder): Promise<string> {
-  const t = (await createTask(db, { project: P, title: "Botón en la lista", scope: "s", checks: ["La lista se ve bien a 375px", "El endpoint guarda el correo"], status: "Ready" }, ctx)) as { key: string };
+  const t = (await createTask(db, { project: P, title: "Botón en la lista", scope: "s", checks: ["El botón en la lista se ve bien a 375px", "El endpoint guarda el correo"], status: "Ready" }, ctx)) as { key: string };
+  await raw.query("update tasks set se_ve = true where key = $1", [t.key]);
   await claim(db, { project: P, key: t.key, action: "claim" } as never, ctx);
   return t.key;
 }
@@ -113,6 +114,43 @@ describe("a visual item is ticked by photos", () => {
     assert.equal((await checksOf(key))[0]!.done, false);
   });
 
+  test("PLA-I125-7: a result that names no commit proves nothing, by add_result or by set_check with it as evidence", async () => {
+    const key = await ticket();
+    const attachments = [link(await still(key, { commit: "ffff1112222" }))];
+    const r = (await addResult(db, { project: P, key, kind: "visual", verdict: "pass", cite: "se ve bien", attachments, check_ns: [1] } as never, builder)) as Json;
+    assert.match((r.warnings as Json[]).find((x) => x.code === "VISUAL_NEEDS_PHOTO")?.fix_hint ?? "", /with commit/);
+    const [{ id }] = (await raw.query("select id from results where task_id = (select id from tasks where key = $1)", [key])).rows;
+    assert.equal(await code(setCheck(db, { project: P, key, n: 1, done: true, evidence_id: id }, builder)), "VISUAL_NEEDS_PHOTO");
+    assert.equal((await checksOf(key))[0]!.done, false);
+  });
+
+  test("PLA-I125-7: one ticket's stills are of what it delivered, and the project's own are never a room's", async () => {
+    const key = await ticket();
+    const old = await still(key, { commit: "aaaa1112222" });
+    const now = await still(key);
+    await raw.query("update capture_stills set side = null, page_key = 'inicio', page_label = 'Inicio' where id = any($1)", [[old, now]]);
+    await raw.query("update capture_stills set taken_at = now() + interval '1 minute' where id = $1", [old]);
+    const shown = async (o: Json) => (await latestStills(db, P, o))!.pages.find((x) => x.key === "inicio")!.phone.still?.id ?? null;
+    assert.equal(await shown({ taskKey: key }), old, "nothing delivered yet: the newest there is, which names its commit");
+    await raw.query("insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1", [key, JSON.stringify({ from: null, to: COMMIT, branch: "b" })]);
+    assert.equal(await shown({ taskKey: key }), now, "the newer photo is of another commit");
+    const [{ id: room }] = (await raw.query("insert into capture_rooms (project_id, task_id, commit) select project_id, id, $2 from tasks where key = $1 returning id", [key, COMMIT])).rows;
+    assert.equal(await shown({}), old);
+    await raw.query("update capture_stills set room_id = $2 where id = $1", [old, room]);
+    assert.equal(await shown({}), now);
+    // A photo that failed before anybody knew the commit still says why.
+    const lost = await still(key);
+    await raw.query("update capture_stills set side = null, page_key = 'inicio', page_label = 'Inicio', status = 'error', file = null, error = 'no abre', commit = null, taken_at = now() + interval '2 minutes' where id = $1", [lost]);
+    const failed = (await latestStills(db, P, { taskKey: key }))!.pages.find((x) => x.key === "inicio")!.phone;
+    assert.deepEqual([failed.still?.id, failed.error?.message], [now, "no abre"]);
+    // PLA-398: one from before this delivery is of what there was then, also while there is no photo of it yet.
+    await raw.query("update capture_stills set status = 'error', file = null where id = $1", [now]);
+    await raw.query("update capture_stills set commit = 'ffff1112222' where id = $1", [now]);
+    await raw.query("update capture_stills set taken_at = now() - interval '1 day' where id = $1", [lost]);
+    assert.deepEqual((await latestStills(db, P, { taskKey: key }))!.pages.filter((x) => x.phone.error || x.phone.still), []);
+    await raw.query("delete from capture_stills where id = any($1)", [[old, now, lost]]);
+  });
+
   test("set_check by hand is refused for the builder's run; the owner and a session that is no run keep their way", async () => {
     const key = await ticket();
     assert.equal(await code(setCheck(db, { project: P, key, n: 1, done: true }, builder)), "VISUAL_NEEDS_PHOTO");
@@ -148,7 +186,7 @@ describe("a screen delivery brings its photos of the change", () => {
     assert.deepEqual((await checksOf(key)).map((c) => [c.done, c.waiting]), [[false, false], [false, false]], "the refused finish wrote nothing");
   });
 
-  test("photos of the delivered commit at both sizes, each with its part, tick the visual item at finish; nothing waits", async () => {
+  test("photos of the delivered commit at both sizes, each with its part, let finish tick the item it names; nothing waits", async () => {
     const key = await ticket();
     await still(key, { viewport: "desktop" });
     await still(key, { viewport: "phone" });
@@ -215,10 +253,17 @@ describe("never a question in place of photos", () => {
   });
 
   test("the protocol says it, with its new version", () => {
-    assert.equal(PROTOCOL_VERSION, "2.41");
+    assert.equal(PROTOCOL_VERSION, "2.43");
     const text = protocolText();
     assert.match(text, /look \{key, views/);
     assert.match(text, /VISUAL_NEEDS_PHOTO/);
     assert.match(text, /ASK_VISUAL_UNSEEN/);
+    // PLA-I125-7: a photo result with no commit ticks nothing, so everything a builder reads about it names the commit.
+    const kit = (f: string) => readFileSync(path.join("kit", f), "utf8");
+    const places: Record<string, string> = { protocol: text, taller: kit("roles/taller.md"), "verify-before-done": kit("skills/verify-before-done/SKILL.md"), look: readFileSync("src/captures/look.ts", "utf8"), register: readFileSync("src/mcp/register.ts", "utf8") };
+    for (const [name, said] of Object.entries(places))
+      for (const m of said.matchAll(/attachments[^.;)]{0,20}(?:the stills'|their)[^.;)]{0,3}image_url/g)) assert.match(said.slice(m.index - 160, m.index + 160), /commit/, `${name}: ${m[0]}`);
+    assert.match(text, /with no commit ticks nothing/);
+    assert.match(places.taller!, /with no `commit` ticks nothing/);
   });
 });

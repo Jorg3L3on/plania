@@ -5,22 +5,25 @@
 // words in lib/fotos-cambio.ts.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { DetallesFoto } from "./detalles-foto";
 import { Btn, Opt } from "./parts";
-import { altOf, captionOf, fotosAt, fotosCambioWords, paginasOf, puntoEnFoto, scrollTopOf, sizeWord, staleOf, ventanaOf, widthsOf, type Foto, type Width } from "@/lib/fotos-cambio";
+import { altOf, captionOf, cercaDe, fotosAt, fotosCambioWords, paginasOf, puntoEnFoto, scrollTopOf, sizeWord, staleOf, ventanaOf, widthsOf, type Foto, type Width } from "@/lib/fotos-cambio";
 
 /** A pin on a photo: the page (vista), the size, where on the whole photo (fractions), and its number. */
-export type FotoPin = { vista: string; width: Width; x: number; y: number; n: number };
+export type FotoPin = { vista: string; width: Width; x: number; y: number; n: number; step?: string };
 
 // The photo's own size on the element: without it the image has no height until it loads, the margin that frames the
 // part puts its empty box above the frame and out of view, and a lazy image there never starts loading.
 const Img = ({ src, alt, style, width, height }: { src: string; alt: string; style?: CSSProperties; width?: number | null; height?: number | null }) => {
   const [loaded, setLoaded] = useState<string | null>(null);
+  // PLA-I125-6: a picture that cannot be opened says so, instead of loading for ever.
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <>
-      <img src={src} alt={alt} decoding="async" loading="lazy" style={style} {...(width && height ? { width, height } : {})} onLoad={() => setLoaded(src)} data-loaded={loaded === src || undefined} />
+      <img src={src} alt={alt} decoding="async" loading="lazy" style={style} {...(width && height ? { width, height } : {})} onLoad={() => setLoaded(src)} onError={() => setBroken(src)} data-loaded={loaded === src || undefined} data-broken={broken === src || undefined} />
       {loaded !== src && (
         <span className="fc-loading" role="status">
-          {fotosCambioWords().cargando}
+          {fotosCambioWords()[broken === src ? "noAbre" : "cargando"]}
         </span>
       )}
     </>
@@ -28,7 +31,7 @@ const Img = ({ src, alt, style, width, height }: { src: string; alt: string; sty
 };
 
 /** One thumbnail: the window of the whole photo around the part, the part outlined, pins on it. */
-const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: number, y: number) => void }) => {
+export const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: number, y: number) => void }) => {
   const v = ventanaOf(f);
   const W = f.width ?? 1;
   const tall = Math.max(1, v.y1 - v.y0);
@@ -66,13 +69,40 @@ const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: n
   );
 };
 
+/** PLA-I125-4: the part close up in a window of one shape, so a row of photos lines up and each can be read. */
+export const Cerca = ({ f, pins, shape }: { f: Foto; pins: FotoPin[]; shape: number }) => {
+  const v = cercaDe(f, shape);
+  if (!v) return <Recorte f={f} pins={pins} />;
+  const W = f.width ?? 1;
+  const H = f.height ?? 1;
+  const pct = (n: number) => `${n * 100}%`;
+  return (
+    <div className="fc-recorte fc-cerca" style={{ aspectRatio: `${shape}` }}>
+      <Img src={f.image_url} alt={altOf(f)} style={{ position: "absolute", width: pct(W / v.w), height: pct(H / v.h), maxWidth: "none", left: pct(-v.x / v.w), top: pct(-v.y / v.h) }} />
+      <i className="fc-parte" aria-hidden style={{ left: pct(v.outline.x), top: pct(v.outline.y), width: pct(v.outline.w), height: pct(v.outline.h) }} />
+      {pins.map((p) => {
+        const x = (p.x * W - v.x) / v.w;
+        const y = (p.y * H - v.y) / v.h;
+        return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? (
+          <i key={p.n} className="cor-pin" style={{ left: pct(x), top: pct(y) }} aria-hidden>
+            {p.n}
+          </i>
+        ) : null;
+      })}
+    </div>
+  );
+};
+
 /** PLA-I109-3: a small preview of one photo, framed on its part (the summary's strip, Te toca's card). */
 export const FotoMini = ({ f }: { f: Foto }) => <Recorte f={f} pins={[]} />;
 
 /** Publicar's sheet: the large view can step through several photos (arrows, and ← → on the keyboard). */
 export type GrandeNav = { at: string; prev: string; next: string; onPrev: () => void; onNext: () => void };
 /** The large view: the whole page, scrolled to the part, the part outlined. */
-export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: FotoPin[]; onClose: () => void; nav?: GrandeNav; caption?: string | null }) => {
+// PLA-I125-4: onPin: pointing at something on the photo while it is large; its button turns it on (labels: off, on).
+export const Grande = ({ f, pins, onClose, nav, caption, onPin, pinWords }: { f: Foto; pins: FotoPin[]; onClose: () => void; nav?: GrandeNav; caption?: string | null; onPin?: (x: number, y: number) => void; pinWords?: [string, string] }) => {
+  const [broken, setBroken] = useState<string | null>(null);
+  const [pinning, setPinning] = useState(false);
   const w = fotosCambioWords();
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
@@ -120,14 +150,31 @@ export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: Foto
               </Btn>
             </span>
           )}
+          {onPin && pinWords && (
+            <Btn kind={pinning ? "amber" : "secondary"} small aria-pressed={pinning} onClick={() => setPinning((x) => !x)} data-control="senalar-grande">
+              {pinWords[pinning ? 1 : 0]}
+            </Btn>
+          )}
           <Btn kind="secondary" small onClick={onClose} data-control="fotos-cerrar">
             {w.cerrar}
           </Btn>
         </div>
         <div className="fc-grande-scroll" ref={box} tabIndex={0} role="group" aria-label={altOf(f)} data-width={f.viewport}>
-          <div className="fc-grande-fit">
-            <img ref={img} src={f.image_url} alt={altOf(f)} onLoad={scroll} />
-            {f.part && H > 0 && <i className="fc-parte" aria-hidden style={{ left: `${(f.part.x / W) * 100}%`, top: `${(f.part.y / H) * 100}%`, width: `${(f.part.w / W) * 100}%`, height: `${(f.part.h / H) * 100}%` }} />}
+          <div
+            className="fc-grande-fit"
+            data-pinning={pinning || undefined}
+            onClick={
+              onPin && pinning
+                ? (e) => {
+                    const b = e.currentTarget.getBoundingClientRect();
+                    onPin(Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)));
+                    setPinning(false);
+                  }
+                : undefined
+            }
+          >
+            {broken === f.image_url ? <p className="fc-grande-caption">{w.noAbre}</p> : <img ref={img} src={f.image_url} alt={altOf(f)} onLoad={scroll} onError={() => setBroken(f.image_url)} />}
+            {broken !== f.image_url && f.part && H > 0 && <i className="fc-parte" aria-hidden style={{ left: `${(f.part.x / W) * 100}%`, top: `${(f.part.y / H) * 100}%`, width: `${(f.part.w / W) * 100}%`, height: `${(f.part.h / H) * 100}%` }} />}
             {pins.map((p) => (
               <i key={p.n} className="cor-pin" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} aria-hidden>
                 {p.n}
@@ -136,6 +183,7 @@ export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: Foto
           </div>
         </div>
         {caption && <p className="fc-grande-caption">{caption}</p>}
+        <DetallesFoto key={f.id} image={f.image_url} />
       </div>
     </div>,
     document.body,
@@ -146,7 +194,7 @@ export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: Foto
  * The gallery. fotos: the change's photos (any order the server gives: step order). pins and onPin: Señalar algo, only
  * where a delivery is reviewed. vista: the page to open on (a pin's, a link's).
  */
-export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos: Foto[]; pins?: FotoPin[]; onPin?: (pin: Omit<FotoPin, "n">) => void; vista?: string | null; compact?: boolean }) {
+export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos: Foto[]; pins?: FotoPin[]; onPin?: (pin: Omit<FotoPin, "n">, f: Foto) => void; vista?: string | null; compact?: boolean }) {
   const w = fotosCambioWords();
   const paginas = paginasOf(fotos);
   const [key, setKey] = useState<string | null>(vista ?? null);
@@ -158,7 +206,7 @@ export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos
   const origen = useRef<HTMLButtonElement | null>(null);
   if (!p) return null;
   const list = fotosAt(p, shown);
-  const pinsOf = (f: Foto) => pins.filter((x) => x.vista === f.key && x.width === shown);
+  const pinsOf = (f: Foto) => pins.filter((x) => x.vista === f.key && x.width === shown && (!x.step || x.step === f.step?.key));
   const cerrar = () => {
     setGrande(null);
     const el = origen.current;
@@ -196,7 +244,7 @@ export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos
             <figure key={f.id} className="fc-foto" data-foto={f.id} data-stale={stale ? "1" : undefined}>
               {onPin ? (
                 <div className="fc-marco" data-pinning="1">
-                  <Recorte f={f} pins={pinsOf(f)} onPick={(x, y) => onPin({ vista: f.key, width: shown, ...puntoEnFoto(f, x, y) })} />
+                  <Recorte f={f} pins={pinsOf(f)} onPick={(x, y) => onPin({ vista: f.key, width: shown, ...puntoEnFoto(f, x, y) }, f)} />
                 </div>
               ) : (
                 <button

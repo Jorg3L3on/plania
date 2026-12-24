@@ -304,6 +304,8 @@ export function actOf(i: TodoItem, language: Language = getLanguage()): TodoAct 
     if (d.kind === "release") return { kind: "open", word: l?.kind === "camino" ? l.label : a.publicar };
     // A delivery is looked at before it is accepted; several things open where they are listed.
     if (d.kind === "deliverable" || d.kind === "pr" || i.decisions.length > 1) return { kind: "open", word: a.revisar };
+    // PLA-I125-4: a finished initiative is looked at whole, on its own page: its photos do not fit in this panel.
+    if (d.resultado) return { kind: "open", word: a.revisar };
     return { kind: "answer", word: d.kind === "question" ? a.responder : a.revisar };
   }
   switch (l?.kind) {

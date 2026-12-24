@@ -219,6 +219,11 @@ const T = defineWords({
             title: clip(`La llave de ${service} de ${project} vence ${days === 1 ? "mañana" : `en ${days} días`}`, TITLE_MAX),
             detail: `Cuando venza, Plania deja de ver los despliegues. Crea una nueva en ${service} y guárdala en Despliegue › Conexiones y llaves antes.`,
           },
+    // PLA-I125-2
+    camera: (failed: string[], of: number) =>
+      failed.length
+        ? { title: "La cámara de Plania falló su ensayo de anoche", detail: `Salieron mal ${failed.length} de ${of} pruebas: ${failed.join(", ")}. Hasta que se arregle, duda de las fotos nuevas que se parezcan a eso.` }
+        : { title: "La cámara de Plania no pudo ensayar anoche", detail: "El ensayo no llegó al final, así que hoy no se sabe si las fotos salen bien." },
   },
   en: {
     briefFailed: (why: string) => ({
@@ -249,6 +254,11 @@ const T = defineWords({
             title: clip(`The ${service} key of ${project} expires ${days === 1 ? "tomorrow" : `in ${days} days`}`, TITLE_MAX),
             detail: `Once it expires, Plania stops seeing deploys. Create a new one in ${service} and save it in Despliegue › Connections and keys before then.`,
           },
+    // PLA-I125-2
+    camera: (failed: string[], of: number) =>
+      failed.length
+        ? { title: "Plania's camera failed last night's rehearsal", detail: `${failed.length} of ${of} trials came out wrong: ${failed.join(", ")}. Until it is fixed, doubt new photos of that kind.` }
+        : { title: "Plania's camera could not rehearse last night", detail: "The rehearsal did not get to the end, so today nobody knows whether photos come out right." },
   },
 });
 export const textsFor = (lang: string) => say(T, (lang === "es" ? "es" : "en") as Lang);
@@ -264,7 +274,7 @@ export type OpenIdea = { app: string; key: string; title: string; summary: strin
 export type MergeInput = {
   settings: ResolvedBriefSettings;
   projects: BriefProject[];
-  facts: Pick<Facts, "projects" | "source_errors"> | null;
+  facts: Pick<Facts, "projects" | "source_errors" | "camera_rehearsal"> | null;
   generatedAt: string; // ISO with the zone's offset
   window: { from: string; to: string };
   // Pass A (items) and pass B (ideas). null = not run (ideas off, or this run skipped it).
@@ -495,6 +505,9 @@ export function mergeBrief(input: MergeInput): BriefData {
     // PLA-I92-11: the row action «Open» spelled through ST (test/status-guard.test.ts counts status strings per file).
     for (const k of p.keys_expiring ?? []) server.push({ app: ctx.apps.has(p.slug) ? p.slug : CROSS, status: "needs_you", ...t.keyExpiring(caminoServiceName(k.provider), nameOf(p.slug), k.days), action: ST.open });
   }
+  // PLA-I125-2: the camera failed its rehearsal last night, or could not do it: said by the server, never left to a pass.
+  const rehearsal = input.facts?.camera_rehearsal;
+  if (rehearsal && (rehearsal.error || rehearsal.failed.length)) server.push({ app: CROSS, status: "needs_you", ...t.camera(rehearsal.failed.map((c) => c.name), rehearsal.cases), action: ST.open });
   for (const r of input.ideasReady ?? []) {
     if (r.next !== "sketch_ready" && r.next !== "research_ready") continue;
     const h = `idea:${r.key}`;

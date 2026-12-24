@@ -26,6 +26,10 @@ import { ajustesRailWords, cuentasPorSeccion, resumenArranque, resumenAvanzado, 
 import { Arranque, Avanzado } from "./ajustes-avanzado";
 import { DocsProyecto, type Seat } from "./docs-proyecto";
 import { CuandoPregunta } from "./cuando-pregunta";
+import { ComoRevisas, useReviewMode } from "./revision-modo";
+import { resultadoWords } from "@/lib/resultado";
+import { lineaCamara } from "@/lib/camara";
+import { Camara, useCamara } from "./camara";
 
 const errorOf = (e: unknown) => (e instanceof ApiError ? ajustesError(e.code, e.detail) : ajustesError(null));
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
@@ -327,6 +331,8 @@ export const Ajustes = ({ p, borrarTo, docTo, despliegueTo }: { p: { slug: strin
   // The readiness list and the asking levels, read for the rail's lines (the same caches as their sections).
   const listo = useQuery({ queryKey: ["readiness", p.slug], queryFn: () => api.readiness(p.slug), staleTime: 30_000, refetchInterval: 60_000, retry: 0 });
   const asking = useQuery({ queryKey: ["asking", p.slug], queryFn: () => api.asking(p.slug) });
+  const revisa = useReviewMode();
+  const camara = useCamara(p.slug);
   const location = useLocation();
   const root = useRef<HTMLDivElement>(null);
   const [sinGuardar, setSinGuardar] = useState(0);
@@ -372,6 +378,10 @@ export const Ajustes = ({ p, borrarTo, docTo, despliegueTo }: { p: { slug: strin
         return resumenPlanes(a.plan_approval);
       case "pregunta":
         return asking.data ? resumenPregunta(asking.data.kinds) : asking.isError ? r.noLeido : "";
+      case "revisar":
+        return revisa.mode ? resultadoWords().mode[revisa.mode] : "";
+      case "camara":
+        return camara.data ? lineaCamara(camara.data) : camara.isError ? r.noLeido : "";
       case "arranque":
         return resumenArranque(a.capture);
       case "avanzado":
@@ -380,7 +390,7 @@ export const Ajustes = ({ p, borrarTo, docTo, despliegueTo }: { p: { slug: strin
         return r.borrar;
     }
   };
-  const filas: SeccionAjustes[] = [...(conOpcionales ? (["opcionales"] as const) : []), "contexto", "pruebas", "vista", "pregunta", "arranque", "avanzado", ...(borrarTo ? (["borrar"] as const) : [])];
+  const filas: SeccionAjustes[] = [...(conOpcionales ? (["opcionales"] as const) : []), "contexto", "pruebas", "vista", "pregunta", "revisar", "camara", "arranque", "avanzado", ...(borrarTo ? (["borrar"] as const) : [])];
   // With no section in the address the checklist opens first; while the readiness list is still on its way the door waits.
   const esperando = !location.hash && listo.isPending;
   const seccion = (s: SeccionAjustes): ReactNode => {
@@ -391,6 +401,8 @@ export const Ajustes = ({ p, borrarTo, docTo, despliegueTo }: { p: { slug: strin
     if (s === "pruebas") return <Pruebas a={a} />;
     if (s === "vista") return <Vista a={a} despliegueTo={despliegueTo} />;
     if (s === "pregunta") return <CuandoPregunta slug={p.slug} title={p.title} avanzadoTo={hash("avanzado")} />;
+    if (s === "revisar") return <ComoRevisas />;
+    if (s === "camara") return <Camara slug={p.slug} title={p.title} />;
     if (s === "arranque") return <Arranque a={a} />;
     if (s === "avanzado") return <Avanzado key={a.version} a={a} onSinGuardar={setSinGuardar} />;
     return borrarTo ? <AjustesBorrar title={p.title} to={`${borrarTo}#ajustes-borrar`} /> : null;

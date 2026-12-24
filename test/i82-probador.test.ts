@@ -13,7 +13,7 @@ const TMP = mkdtempSync(path.join(tmpdir(), "plania-i82-probador-"));
 process.env.PLANIA_CAPTURES_DIR = path.join(TMP, "captures");
 const { makeDb } = await import("../src/db/client.js");
 const { runCapture } = await import("../src/captures/run.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 type Json = Record<string, any>;
 
 let raw: pg.Client;
@@ -50,6 +50,7 @@ const fakeBrowser = (seen: Seen, opts: { land?: (url: string) => string } = {}) 
         if (js.includes("a ? a.href")) return `${BASE}/panel/novias/n1` as T;
         if (js.includes("overlay")) return { overlay: "", body: "ok" } as T;
         if (js.includes("__planiaScroll")) return (js.includes("no-existe") ? "missing" : "ok") as T;
+        if (js.includes("__planiaPart")) return null as T;
         throw new Error(`unexpected script ${js.slice(0, 40)}`);
       },
       async screenshot(full: boolean) {

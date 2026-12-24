@@ -130,6 +130,9 @@ In a package, install with `pnpm install --prod --frozen-lockfile` and add `--se
 6. While Plania has no owner, prints a one-time code for the first-start screen (only its hash is stored). Running
    the install again prints a new one and the old one stops working.
 
+Photos of your apps need a browser on the machine. Any Chrome or Chromium works; `pnpm camera:install` downloads the one
+Plania is tested with (free, 190 MB to download, in Playwright's own folder), and `PLANIA_CHROME_PATH` names another.
+
 Then `pnpm start`, and open `http://localhost:3737` in a browser on the same machine. The first-start screen asks
 for the code, your name, a password (12 characters or more) and your time zone (taken from the browser), and links
 the machine check so you see what is missing before finishing. In one write it makes the home project, the `ceo` and
@@ -613,6 +616,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `set_project` | Edit the project's title, body (stack, repo, prod, constraints), rules (project-specific additions to the protocol) or headline. |
 | `set_env` | Record what an environment runs, as data other sessions can check: commit and branch deployed, migrations (the tags applied, e.g. ['0009_x']; migrations_applied is derived), flags (configuration state, never secret values: {google_oauth: false, omdb_key: 'valid'}; null removes one). |
 | `waive_check` | Mark one Done when item as not going to be done, with the reason (it then counts as closed for In review and Done). |
+| `propose_findings` | The QA run of an initiative's close: propose what is wrong on a screen, about the things that were asked (the keys in your brief). |
 | `retire_decision` | Retire a decision that no longer holds and has no replacement (to replace one, add_decision with supersedes). |
 | `handoff` | Hand your claim to another session (its session_id) or to anyone ('open'), with a note: what is done, what is next, the branch head (head_sha). |
 | `set_metric` | Report a measured value (e.g. pickevent_nights 31) for metric_gte blockers; a result's metrics field does the same. |
@@ -749,6 +753,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | Code | Status | When |
 |---|---|---|
 | `ACTOR_REQUIRED` | 400 | actor.agent is missing and no agent token identifies the caller |
+| `ASKED_NOT_FOUND` | 400 | propose_findings: a proposal names something that is not on the initiative's list of what was asked; nothing was recorded (detail: asked, known: the keys and names) |
 | `ASSUMPTION_DECISION_UNKNOWN` | 400 | deliver_stage: an assumption names a decision number the idea stage did not deliver (detail: stage, field, decisions: how many it has); nothing was stored |
 | `BASE_NOT_ALLOWED` | 400 | an initiative's base_branch is a branch its steps cannot start from or its PR cannot target: use the project's start branch (detail: base, allowed) |
 | `BLOCKED_REQUIRES_NOTE` | 400 | status Blocked without a note (create_task cannot block: it takes no note) |
@@ -865,10 +870,11 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `REVIEW_CATCH_NOT_YOURS` | 403 | catch_not_useful: only the owner, or the agent whose step the check caught, may say a catch was not useful |
 | `REVIEW_CHECK_NOT_PO` | 403 | propose_check: only the project's product owner proposes a check, and only for a lesson or check of its own project |
 | `REVIEW_CHECK_OWNER_ONLY` | 403 | only the owner's screen asks for, approves, edits, postpones, turns off, turns on or retires a check («revisión»); agents only propose one (detail: check or lesson) |
+| `REVIEWER_ONLY` | 403 | propose_findings: only the QA run this initiative's close queued may propose (detail: key); nothing was recorded |
 | `SCOPE_FORBIDDEN` | 403 | a write by a token that may only read and answer (a question run's token): no change was made (detail: tool, scope, allowed: the writes this token may call); answer with answer_consulta and end the run |
 | `SEAT_PROPOSAL_NOT_PO` | 403 | propose_seat: only the project's product owner proposes a seat; runs never create, change or retire seats |
 | `THREAD_FORBIDDEN` | 403 | thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member its own project's, a run the thread of the project it runs for (detail: thread, agent) |
-| `WAIVE_VISUAL_FORBIDDEN` | 403 | waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry |
+| `WAIVE_VISUAL_FORBIDDEN` | 403 | waive_check: a check that names what was asked for on a screen is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry |
 | `AGENT_NOT_FOUND` | 404 | unknown roster slug (owner_agent or reports_to) |
 | `CAMINO_KEY_MISSING` | 404 | camino: no key is saved for that service on this project |
 | `CHECK_NOT_FOUND` | 404 | no check with that n on this task |
@@ -898,7 +904,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `UNKNOWN_BRANCH` | 404 | get_context: no initiative or ticket is on that branch (detail: known) |
 | `ALREADY_ANSWERED` | 409 | the question was answered already (detail: answer, answered_by) |
 | `ALREADY_SUPERSEDED` | 409 | the decision named in supersedes was already reversed (detail: superseded_by) |
-| `ASK_VISUAL_UNSEEN` | 409 | ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: the item waits for the photo pass, and the owner sees the photos with the delivery |
+| `ASK_VISUAL_UNSEEN` | 409 | ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: what was asked for on a screen is tested by Plania when the initiative closes |
 | `BATCH_FAILED` | 409 | an atomic batch rolled back because one op failed (detail: index, op, failed: {error, status, ...}) |
 | `BLOCKER_NOT_WITHDRAWABLE` | 409 | set_task withdraw_blocker: not a pending blocker parsed from a note on this task, or another session's note (detail: reason) |
 | `BRANCH_CONFLICTS_BASE` | 409 | finish: the branch no longer merges into its PR's base; files clash with work accepted since (detail: base, files, hint): fetch the base, merge it into the branch, resolve, push, then call finish again |
@@ -945,12 +951,12 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `LEG_POSTPONED` | 409 | propose: a plan for a leg that is On hold, postponed on purpose; planning is not permission to start it (detail: key, status) |
 | `LESSON_CONFLICT` | 409 | approving a lesson that clashes with an active one: say which stays with keep new | old (detail: lesson, text, other {id, text}) |
 | `LESSON_STATE` | 409 | the lesson is not in a state that action takes: approve, one-off and reject take a proposal, retire an active lesson (detail: state, action) |
-| `LOOK_FAILED` | 409 | look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed |
+| `LOOK_FAILED` | 409 | look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start; reason and owner from the closed list: camera_not_ready (camera), setup_failed (setup), data_failed (data); error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed (what was asked for on a screen is tested by Plania when the initiative closes) |
 | `LOOK_REFUSED` | 409 | look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | datos_failed: the datos did not load into the copy's database | migration_failed: the worktree's migrations did not apply to the copy, hint) |
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
 | `MAP_NOT_READ` | 409 | app_map or name_map_parts: the project's app map has not been read from its code yet; it is read on the next merge into the start branch |
 | `MIGRATION_NOT_RESERVED` | 409 | finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again |
-| `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again |
+| `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): for a file this ticket added, reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again; a file that came from the holder's own branch is never renamed. A number a phase holds on the branch being finished is not refused |
 | `NO_RESEARCH_SEAT` | 409 | a question to Research on an idea of a project with no Research seat to answer it |
 | `NOT_CLAIMABLE` | 409 | the ticket cannot be claimed (detail: status, or unsatisfied blocked_by) |
 | `NOT_OWNER` | 409 | another session holds a live lease on this task (detail: owner, lease_until) |
@@ -985,8 +991,10 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `STEP_BLOCKED` | 409 | an ops or research step closed straight to Done still waits on an unsatisfied blocked_by (detail: blocked_by) |
 | `STEP_NOT_INTEGRATED` | 409 | finish: the step's commits could not be joined onto its initiative's branch (detail: branch, step_branch, reason, files, hint). reason conflict: a sibling step changed the same lines; merge the initiative's branch into your own in your folder, resolve the files named keeping both changes, run the quick checks, commit, then call finish again. Any other reason: call finish again, and say so in the thread if it repeats |
 | `TEAM_FULL` | 409 | no longer raised (PLA-I88-12): a team has no seat cap; kept so older clients still read the code |
+| `TOO_MANY_PROPOSALS` | 409 | propose_findings: more proposals than one round takes; nothing from this call was recorded (detail: max, made) |
+| `VERDICT_NOT_OPEN` | 409 | propose_findings: this initiative has no tested version waiting for its reviewer: none was tested, the test failed, or the round already ended (detail: key); write your report and finish |
 | `VERIFY_FAILED` | 409 | finish, where the project keeps its checks inside finish (settings.qa.verify_on_finish true): one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again. Otherwise the checks run after finish, outside the run, and a failing one sends the step back with its output |
-| `VISUAL_NEEDS_PHOTO` | 409 | set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open |
+| `VISUAL_NEEDS_PHOTO` | 409 | set_check: a builder's run cannot tick by hand an item about what was asked for on a screen, on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills, or leave it open when the hint says the initiative's test closes it. add_result says the same as a warning and leaves the item open |
 | `WORKSPACE_MISSING` | 409 | finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again |
 <!-- errors:end -->
 
@@ -1153,6 +1161,15 @@ Advanced settings, which can be left alone:
   its new place and glows briefly. The header shows "En vivo" while the event stream is connected. Animations
   stop under the system's reduced-motion setting.
 
+### The final review of an initiative (PLA-I125)
+
+When an initiative's last step is delivered, Plania makes a clean copy of that exact version with a database of its own, opens
+the pages, compares them with what was asked for and photographs them. The card says what is there, half done or missing, with
+a photo of each, and what could not be checked and why. It always says what proof it is showing: photos of the final version, photos taken while it was being built
+(with their moment), or none and why. «Probarla en vivo» opens the app itself beside the decision; it is never needed to
+decide. After fixes only what changed comes back. «La cámara» in a project's Ajustes lists the screens with no photo, why, and
+whose turn it is. How it works: [ADR 0026](docs/adr/0026-a-final-review-shows-proof-from-one-room-through-one-reader.md).
+
 ### On the phone
 
 The screen works at phone width (from 320 px) and installs as a home-screen app. Below `sm` the header keeps the
@@ -1169,7 +1186,7 @@ and the home indicator (`viewport-fit=cover` and `env(safe-area-inset-*)`, with 
   `/api`, `/mcp`, `/hooks` and `/health` never go through it, so data and the live stream are never cached. The live
   stream reopens when the app returns to the foreground.
 - **Install:** iOS Safari → Compartir → Agregar a inicio. Android Chrome → menu → Instalar app.
-- **Reaching it from the phone** (2.12): the server listens on 127.0.0.1 only and `tailscale serve --bg --https=443
+- **Reaching it from the phone** (2.12): the server listens on this machine only (127.0.0.1 and ::1) and `tailscale serve --bg --https=443
   http://127.0.0.1:3737` puts it on the tailnet with a real certificate. The session cookie is `Secure` when the request
   is HTTPS, arrives with `X-Forwarded-Proto: https` (what `tailscale serve` sends; trusted because only this machine can
   reach the port), or comes to a loopback host. A home-screen app on iOS keeps its own cookies, so you sign in once
@@ -1236,11 +1253,18 @@ How live updates flow: every write runs in `writeTx` (`src/mcp/tx.ts`), which af
 task it touched on the in-process bus in `src/events.ts`. `GET /api/events` streams those as server-sent events, and
 the UI refetches what changed.
 
-### JSON API (cookie only)
+### JSON API (the owner's session only)
+
+A write must come from Plania's own page and carry JSON (three routes take a file): otherwise `403 FOREIGN_ORIGIN` or
+`415 JSON_REQUIRED`, and a read another page asks for is `403` too (`src/auth/origin.ts`). A script that uses the session
+sends `Origin` with Plania's address. The cookie is half of it: every route but the pictures also wants the key that
+signing in answered to the page, in `X-Plania-Page`, or in `?ver=` for the live stream and the downloads
+([docs/phone-access.md](docs/phone-access.md)).
 
 | Route | Purpose |
 |---|---|
-| `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session |
+| `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session. Signing in answers the page's keys in `X-Plania-Page` and `X-Plania-View` |
+| `POST /api/sessions/end-all` | «Salir en todos los dispositivos»: every session is over, this one too |
 | `GET /api/projects` | Projects with their generated line (the headline), the next step (`next_line`), read-only `readiness` (`state`, `reasons`, `line`; same object as `get_resume`), Orden's count, open question count, and all tasks without scope |
 | `GET /api/projects/:slug` | Generated resume, decisions, and all tasks without scope (with version, lease, `branch`, `base_branch`, `waits_on`, `held` and `created_at` on each task) |
 | `GET /api/projects/:slug/tasks/:key` | One task, in the `get_task` shape; each result with `stale_for_head` and `ticked_checks` (the sheet's evidence timeline) |

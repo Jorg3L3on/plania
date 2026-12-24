@@ -38,7 +38,7 @@ import { runVerifyList, tailOf as verifyTail, type VerifyItem } from "../runner/
 import { defaultGit, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
 import { isSelfProject, serverRoot } from "../self/plania-self.js";
 import { defineWords, say } from "../words.js";
-import { entregaUrl, envValue, installCommand, makeCopyDatabase, pgPathFor, pickPort, syncEnvFile } from "./prueba.js";
+import { entregaUrl, envValue, installCommand, givePickedPort, makeCopyDatabase, pgPathFor, syncEnvFile } from "./prueba.js";
 import { checkoutEnv, photoCheck, shellExec, type Exec, type PhotoCheck } from "./run.js";
 import type { CaptureSettings } from "./settings.js";
 import { measuredWaits, REVISION_EVENT, type Waits } from "./waits.js";
@@ -478,7 +478,7 @@ async function pass(db: Db, p: Project, trigger: RevisionTrigger, started: numbe
       if (self) return skip(w.self);
       if (!installed) return skip(w.afterInstall);
       if (!s) return { estado: "aviso", detalle: w.noCapture, tail: null };
-      const port = await (deps.pickPort ?? pickPort)(db, s.port);
+      const port = await (deps.pickPort ?? givePickedPort)(db, s.port);
       if (!port) return { estado: "fallo", detalle: w.noPort, tail: null };
       const command = s.start_command.replaceAll("{port}", String(port));
       let child: ChildLike;

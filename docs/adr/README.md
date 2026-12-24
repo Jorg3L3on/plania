@@ -67,3 +67,4 @@ The files, rules and tests that hold the decision in place.
 | [0023](0023-the-builder-sees-the-screen-it-changes.md) | The builder sees the screen it changes (`look`, its own browser); a visual item closes with photos and never stops a step |
 | [0024](0024-independent-steps-of-an-initiative-are-built-side-by-side.md) | The steps of an initiative that do not depend on each other are built side by side, each in its own folder, and Plania joins each onto the initiative's one branch at delivery (amends 0022) |
 | [0025](0025-goal-priority.md) | Goals have a level the owner sets, and one order names each project's main goal |
+| [0026](0026-a-final-review-shows-proof-from-one-room-through-one-reader.md) | A final review shows proof of the exact version, taken in one room and read by one reader (amends 0022 and 0023) |

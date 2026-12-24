@@ -63,6 +63,9 @@ const fakeGit = async (args: string[]) => {
   return { code: 1, stdout: "", stderr: "not faked" };
 };
 
+/** The commit each pull request is at: the last one delivered on its branch. */
+const heads = new Map<string, string>();
+
 before(async () => {
   raw = await resetTestDb();
   // tienda: every free kind at «Al final», and a review per step with no switch on, so nothing but the level lets a
@@ -85,7 +88,7 @@ before(async () => {
   releaseGh.run = async (args: string[]) => {
     const json = args[args.indexOf("--json") + 1] ?? "";
     const url = `https://github.com/${args[args.indexOf("--repo") + 1]}/pull/${args[2]}`;
-    if (args[1] === "view" && json.startsWith("baseRefName")) return { ok: true, stdout: JSON.stringify({ baseRefName: "sandbox", state: "OPEN", headRefOid: sha("9"), url }), stderr: "" };
+    if (args[1] === "view" && json.startsWith("baseRefName")) return { ok: true, stdout: JSON.stringify({ baseRefName: "sandbox", state: "OPEN", headRefOid: heads.get(url) ?? sha("9"), url }), stderr: "" };
     if (args[1] === "view" && json.startsWith("mergeable")) return { ok: true, stdout: JSON.stringify({ mergeable: "MERGEABLE", state: "OPEN" }), stderr: "" };
     if (args[1] === "view" && json.startsWith("mergeCommit")) return { ok: true, stdout: JSON.stringify({ mergeCommit: { oid: sha("f") }, url }), stderr: "" };
     if (args[1] === "merge") return { ok: true, stdout: "", stderr: "" };
@@ -130,6 +133,7 @@ async function deliver(ini: Ini, key: string, to: string, files: string[], o: { 
   const id = await idOf(key);
   const range = await one.nextStepRange(db, id, { initiativeId: await idOf(ini.i), branch: ini.branch }, to);
   if (range) await ev(key, one.STEP_COMMITS_EVENT, range, `taller-${ini.project}`);
+  heads.set(ini.url, to);
   diffs.set(range?.from ? `${range.from}..${to}` : `base...${to}`, files);
   diffs.set(`base...origin/${ini.branch}`, [...new Set([...(diffs.get(`base...origin/${ini.branch}`) ?? []), ...files])]);
   await raw.query(`update tasks set status = 'In review', status_changed_at = now(), pr_url = $2, branch = $3, owner = null, lease_until = null, cambio = 'se_ve' where key = $1`, [key, ini.url, ini.branch]);
@@ -204,7 +208,7 @@ test("check 1: with «Al final» the product owner approves each step on green c
   const cards = await ownerCards("tienda");
   assert.equal(cards.length, 1);
   assert.equal(cards[0]!.kind, "question");
-  assert.equal(cards[0]!.body, "«Carrito nuevo» está terminada: PO aprobó sus 3 pasos con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo.");
+  assert.equal(cards[0]!.body, "«Carrito nuevo» está terminada: PO aprobó sus 3 pasos con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. Cuando la apruebes entra completa a la copia de prueba; publicar sigue siendo tuyo.");
   assert.equal((await sweepLandings(db)).find((o) => o.key === ini.i)?.detail, "review_open");
   assert.deepEqual(await Promise.all(ini.steps.map(statusOf)), ["In review", "In review", "In review"]);
 });
@@ -242,7 +246,8 @@ test("check 2: the one card carries what was assumed and the two answers; «Se v
   assert.equal((await finalFotos(db, [qid])).closes.get(qid) ?? null, null);
 
   // His «Se ve bien» on the card lands it in the same request: the steps are in the test copy when the card answers.
-  const done = (await actOnDecision(db, card.id, { action: "elegir", option: [1] } as never)) as Json;
+  assert.equal(card.resultado?.commit, sha("b"), "the card names the version it shows");
+  const done = (await actOnDecision(db, card.id, { action: "elegir", option: [1], commit: card.resultado!.commit } as never)) as Json;
   assert.equal(done.error, undefined, JSON.stringify(done));
   assert.deepEqual(await Promise.all(ini.steps.map(statusOf)), ["Merged", "Merged"]);
   const [merged] = await eventsOf(ini.i, "pr.merged");

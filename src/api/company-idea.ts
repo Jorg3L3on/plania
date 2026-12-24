@@ -22,9 +22,8 @@ import { ST } from "../state/status.js";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { UNDERSTOOD_MARK, isUnderstood } from "./understood.js";
 import { Hono } from "hono";
-import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb, type Db } from "../db/client.js";
 import { cronometroFor, type Cronometro } from "./cronometro.js";
 // PLA-I94-5: the initiative's and its steps' events as plain lines (Historial of the initiative ficha).
@@ -904,7 +903,7 @@ const DecisionBody = z.object({ decision: z.number().int().min(1).max(6), option
 export const ideaDecisionRoutes = new Hono();
 ideaDecisionRoutes.post("/projects/:slug/ideas/:key/decision", async (c) => {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "FORBIDDEN", hint: "a decision on an idea is the owner's screen only" }, 403);
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   if (!c.req.header("Content-Type")?.startsWith("application/json")) return c.json({ error: "JSON_REQUIRED" }, 415);
   const input = DecisionBody.safeParse(await c.req.json().catch(() => undefined));
   if (!input.success) return c.json({ error: "INVALID_BODY" }, 400);

@@ -8,7 +8,7 @@
 // a pile's open card is a glass card with its pile as a kicker; the rest are closed cards (mark, name, title, one chip).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ChevronRightIcon, DatabaseIcon, PlayIcon, PlusIcon, MinusIcon, UndoIcon, UploadIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { api, screenApi, type ScreenQuestionCard, type ScreenRead } from "@/lib/api";
 import { linkTo } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
@@ -16,6 +16,7 @@ import {
   antesCard,
   deleteConfirmed,
   deshacerCard,
+  isReview,
   listoCard,
   peekOf,
   placeOf,
@@ -29,6 +30,7 @@ import {
   type Place,
 } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
+import { useLlegar } from "@/lib/use-llegar";
 import { deliveryProof } from "@/lib/pantalla-prueba";
 import { useProbadorRead } from "@/components/corriente/reads";
 import { Btn, BtnLink } from "@/components/corriente/parts";
@@ -533,13 +535,10 @@ const Pile = ({ place, cards, now, focus }: { place: Place; cards: CardFacts[]; 
   // PLA-I123: the card the address names opens on arrival, comes into view and takes the focus, once.
   const box = useRef<HTMLElement>(null);
   const asked = !!focus && shown.some((c) => c.id === focus);
-  useEffect(() => {
-    const card = asked ? box.current?.querySelector<HTMLElement>("[data-card]") : null;
-    if (!card) return;
+  useLlegar(box, asked ? "[data-card]" : null, "nearest", (card) => {
     card.tabIndex = -1;
     card.focus({ preventScroll: true });
-    card.scrollIntoView({ block: "nearest" });
-  }, [asked]);
+  });
   return (
     <section ref={box} className={`pan-pile ${place}`} aria-labelledby={`pile-${place}`} data-place={place}>
       <div className="pan-pile-head">
@@ -585,11 +584,14 @@ export const TeTocaPlace = ({ read, focus = null }: { read: ScreenRead; focus?: 
         )}
       </div>
     );
+  // PLA-I125-4: a finished initiative is not one question more in a pile: it goes first, whole (te-toca-revisiones.tsx).
+  const piled = read.cards.filter((c) => !isReview(c));
+  if (!piled.length) return null;
   return (
     <div className="pan-tetoca" data-te-toca>
       <div className="pan-piles">
         {(["antes", "listo", "siempre"] as const).map((place) => (
-          <Pile key={`${place}:${focus ?? ""}`} place={place} cards={read.cards.filter((c) => placeOf(c) === place)} now={now} focus={focus} />
+          <Pile key={`${place}:${focus ?? ""}`} place={place} cards={piled.filter((c) => placeOf(c) === place)} now={now} focus={focus} />
         ))}
       </div>
     </div>

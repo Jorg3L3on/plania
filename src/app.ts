@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
 import { resolveBearer, type Auth, type Scope } from "./auth/bearer.js";
+import { dataOnly, ownPageOnly } from "./auth/origin.js";
 import { makeDb, withDb } from "./db/client.js";
 import { bus } from "./events.js";
 import { hooks } from "./hooks/routes.js";
@@ -15,6 +16,10 @@ import { exporter } from "./web/export.js";
 import { mcpConexion } from "./api/mcp-conexion.js";
 
 export const app = new Hono<{ Variables: { auth: Auth } }>();
+
+// PLA-394: before every route: the owner's session acts only from Plania's own page.
+app.use("*", ownPageOnly);
+app.use("/api/*", dataOnly);
 
 app.get("/health", (c) => c.json({ ok: true }));
 

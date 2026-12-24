@@ -145,6 +145,16 @@ export async function stepRangeOf(db: Q, stepId: string): Promise<StepRange | nu
   return { from: p.from ?? null, to: p.to!, branch: p.branch ?? "" };
 }
 
+/** PLA-I125-7: every range a step delivered, newest first (a step delivered again keeps what it delivered before), with
+ *  the event that says it. An empty range delivers nothing. */
+export async function stepRangesOf(db: Q, stepId: string): Promise<(StepRange & { at: number })[]> {
+  const rows = await db.select({ id: events.id, payload: events.payload }).from(events).where(and(eq(events.taskId, stepId), eq(events.type, STEP_COMMITS_EVENT))).orderBy(desc(events.id));
+  return rows
+    .map((e) => ({ at: Number(e.id), p: e.payload as Partial<StepRange> }))
+    .filter(({ p }) => !!p.to && !(p.from && shaEq(p.from, p.to)))
+    .map(({ at, p }) => ({ from: p.from ?? null, to: p.to!, branch: p.branch ?? "", at }));
+}
+
 /** Where the next delivery on an initiative's branch starts: the newest `to` any of its steps recorded. */
 export async function branchEndOf(db: Q, initiativeId: string): Promise<string | null> {
   const [e] = await db

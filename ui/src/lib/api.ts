@@ -1,3 +1,4 @@
+import { pedir, soltarLlave } from "@/lib/llave";
 import type { CierreCard } from "@/lib/cierre";
 import type { LightSettingsView, LightStatusView, LightTestResult } from "@/lib/plania-light";
 import type { FinalCard, Prevision } from "./al-final";
@@ -5,6 +6,8 @@ import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
 import type { MachineLoadView } from "./maquina-lenta";
+import type { ReviewMode } from "./resultado";
+import type { Marca, SalaRead } from "./sala-types";
 import type { CodigoBody } from "./nuevo-proyecto";
 import type { CaminoRead } from "./camino-types";
 import type { RefusalCause } from "./key-refusal";
@@ -54,9 +57,10 @@ export class ApiError extends Error {
 // PLA-I67-2: one seat's routes under the company API.
 const seatPath = (slug: string, agent: string) => `/company/projects/${encodeURIComponent(slug)}/team/${encodeURIComponent(agent)}`;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+async function request<T>(method: string, path: string, body?: unknown, keepalive?: boolean): Promise<T> {
+  const res = await pedir(`/api${path}`, {
     method,
+    ...(keepalive ? { keepalive } : {}),
     credentials: "same-origin",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -68,9 +72,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+const salaRoute = (slug: string, key: string) => `/projects/${encodeURIComponent(slug)}/sala/${encodeURIComponent(key)}`;
+
+export type { Marca, SalaRead };
+
 export const api = {
   login: (password: string) => request<void>("POST", "/login", { password }),
-  logout: () => request<void>("POST", "/logout"),
+  logout: () => request<void>("POST", "/logout").finally(soltarLlave),
+  // PLA-394: every session of every device, this one too.
+  logoutAll: () => request<void>("POST", "/sessions/end-all").then(soltarLlave),
   // TanStack Query rejects undefined data, so the empty 204 becomes true.
   session: () => request<void>("GET", "/session").then(() => true),
   projects: () => request<ProjectSummary[]>("GET", "/projects"),
@@ -188,6 +198,22 @@ export const api = {
   vivo: (slug: string) => request<{ vivo: VivoRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/vivo`, {}),
   // PLA-274: whether the signed-in copy already answers (null: not yet), read while «Entrando…» waits.
   vivoEstado: (slug: string) => request<{ vivo: VivoRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega/vivo`),
+  // PLA-I125-5: the live app of a final review (src/captures/sala-viva.ts).
+  sala: (slug: string, key: string) => request<SalaRead>("GET", salaRoute(slug, key)),
+  // PLA-I125-6: how one photo was taken (its own address, less the prefix every request has), and a project's camera.
+  detalles: (url: string) => request<import("./camara").Detalles>("GET", url.replace(/^.*?\/api\//, "/")),
+  camara: (slug: string) => request<import("./camara").CamaraRead>("GET", `/projects/${encodeURIComponent(slug)}/camara`),
+  // PLA-I125-4: how the owner reviews, kept with them (src/screen/review-mode.ts).
+  reviewMode: () => request<{ review: ReviewMode }>("GET", "/screen/review"),
+  setReviewMode: (review: ReviewMode) => request<{ review: ReviewMode }>("PUT", "/screen/review", { review }),
+  // pagina: which of his open pages this is, so that closing one does not turn the app off in another (PLA-394).
+  salaAbrir: (slug: string, key: string, pagina: string) => request<SalaRead>("POST", salaRoute(slug, key), { action: "abrir", pagina }),
+  salaCerrar: (slug: string, key: string, pagina: string) => request<unknown>("POST", salaRoute(slug, key), { action: "cerrar", pagina }),
+  salaSigo: (slug: string, key: string, pagina: string) => request<unknown>("POST", salaRoute(slug, key), { action: "sigo", pagina }),
+  // Sent as the page goes away: it outlives it.
+  salaSalir: (slug: string, key: string, pagina: string) => request<unknown>("POST", salaRoute(slug, key), { action: "salir", pagina }, true),
+  salaUsar: (slug: string, key: string) => request<{ ok: true }>("POST", salaRoute(slug, key), { action: "usar" }),
+  salaMarcar: (slug: string, key: string, marca: Marca) => request<{ marca: Marca }>("POST", salaRoute(slug, key), { action: "marcar", marca }),
   // PLA-91: the copy's state while it comes up (the card polls it; it never refreshed before).
   entregaEstado: (slug: string) => request<{ entrega: EntregaRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega`),
   entregaEncender: (slug: string, key: string) => request<{ entrega: EntregaRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/encender`, { key }),
@@ -257,7 +283,7 @@ export const api = {
   marca: (slug: string, fresh = false) => request<MarcaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/marca${fresh ? "?fresh=1" : ""}`),
   // PLA-I66-3: the owner's own logo (src/api/marca.ts).
   marcaUpload: async (slug: string, file: File): Promise<Staged> => {
-    const res = await fetch(`/api/company/projects/${encodeURIComponent(slug)}/logo/upload?name=${encodeURIComponent(file.name)}`, {
+    const res = await pedir(`/api/company/projects/${encodeURIComponent(slug)}/logo/upload?name=${encodeURIComponent(file.name)}`, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": file.type || "application/octet-stream" },
@@ -1003,7 +1029,7 @@ export type DecisionChecks = { open: number; ci: "pending" | "success" | "failur
 // PLA-I109-2: the builder's newest clean desktop photo of a ticket's change, with the part that changed.
 export type ReelItem = { key: string; title: string; label: string; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
 export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; steps?: { key: string; frase: string | null; where: string[]; se_ve: boolean | null; tests: { pass: number; total: number } | null }[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean; deploy_host?: { provider: string; project: string | null; url: string | null } | null; deploy_host_unread?: { provider: string; project: string | null; url: string | null } | null; extra?: { title: string; reviewed: boolean }[] };
-export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma";
+export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma" | "arreglar";
 // PLA-I46-9/10: GET /api/projects/:slug/qa/:key (src/runner/qa.ts qaEvidence).
 export type QaState = "off" | "none" | "waiting" | "checking" | "reviewing" | "pass" | "fail" | "returned" | "error";
 export type QaAxisRead = { verdict: "pass" | "fail"; notes: string };
@@ -1056,6 +1082,8 @@ export type Decision = {
   // steps the product owner approved (lib/al-final.ts).
   final?: FinalCard;
   fotos?: import("./fotos-cambio").FotosDelCambio; // PLA-I109-3: the initiative's photos of the change
+  resultado?: import("./resultado").Resultado; // PLA-I125-4: what Plania found when it tested it
+  iniciativa?: string; // and the initiative's title, for a card away from its page
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   // PLA-359: a hold of payments, deleting data, sign-in or releases: the owner's question (lib/parada.ts).
@@ -1081,9 +1109,8 @@ export type Decision = {
   verify?: { state: "queued" | "running"; since: string; role: string | null } | null;
 };
 export type DecisionAsker = { agent: string; role: string };
-// PLA-I109-3: a pin on a photo of the change (there is no before any more).
-export type Marca = { vista: string; width: "desktop" | "phone"; x: number; y: number; note: string };
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
+
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string; commit?: string; fix?: string[]; bien?: string[] };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
 export type OrgCompany = {
@@ -1213,7 +1240,7 @@ export const listPedidoImages = (slug: string, key: string) =>
 
 // One picture per call, sent as its raw bytes (the server reads the type from them, not from the name).
 export async function uploadPedidoImage(slug: string, key: string, file: Blob): Promise<PedidoImage> {
-  const res = await fetch(`/api${pedidoImagesPath(slug, key)}`, {
+  const res = await pedir(`/api${pedidoImagesPath(slug, key)}`, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": file.type || "application/octet-stream" },

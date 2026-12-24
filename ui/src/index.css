@@ -50,6 +50,8 @@
 @import "./barra-inicio.css"; /* the outer bar, the palette and the first-delivery guide in the night look */
 @import "./wizard.css"; /* the wizards' entrances */
 @import "./compania-night.css"; /* the company views at / in the canvas «Compañía redesign» */
+@import "./sala.css"; /* PLA-I125-5: the live app of a final review */
+@import "./resultado.css"; /* PLA-I125-4: a finished initiative's result, and «Cómo revisas» */
 @import "./todos.css"; /* PLA-I120: Todos, every project on one page */
 @import "./paso-night.css"; /* the step sheet, the question, the delivery, the proposals and Aquí in the canvas «El paso y la entrega» */
 @import "./hojas-night.css"; /* Night look: the project sheets, the project banner and the not-yet state. */
