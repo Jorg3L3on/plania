@@ -124,7 +124,7 @@ export async function startServer(w: CleanInstall): Promise<{ startupProblem: st
 export async function http(w: CleanInstall, method: string, route: string, body?: unknown): Promise<{ status: number; json: Json; text: string; headers: Headers }> {
   const res = await fetch(`${w.base}${route}`, {
     method,
-    headers: { "Content-Type": "application/json", ...(w.cookie ? { Cookie: w.cookie } : {}) },
+    headers: { "Content-Type": "application/json", ...(w.cookie ? { Cookie: w.cookie } : {}), Origin: w.base },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();

@@ -21,6 +21,7 @@
 //   GET  /api/projects/:slug/revision              the last check-up, the one running, the measured waits
 //   POST /api/projects/:slug/revision              start one (202), or say one is already running
 import { Hono, type Context } from "hono";
+import { ownPage } from "../auth/origin.js";
 import { withDb } from "../db/client.js";
 import { ToolError } from "../mcp/errors.js";
 import { apagar, apagarEntrega, encender, entregaRead, pruebaRead, tomar } from "../captures/prueba.js";
@@ -108,7 +109,7 @@ captureRoutes.post("/:slug/entrega/encender", async (c) => {
 captureRoutes.get("/:slug/entrega/vivo", (c) => c.json({ vivo: vivoRead(c.req.param("slug")) }));
 captureRoutes.post("/:slug/entrega/vivo", async (c) => {
   try {
-    return c.json({ vivo: await withDb((db) => startVivo(db, c.req.param("slug"))) });
+    return c.json({ vivo: await withDb((db) => startVivo(db, c.req.param("slug"), ownPage(c.req.raw))) });
   } catch (e) {
     return fail(c, e);
   }
@@ -142,8 +143,8 @@ captureRoutes.post("/:slug/sala/:key", async (c) => {
     const slug = c.req.param("slug");
     const key = assertKey(c.req.param("key"));
     if (body.action === "marcar") return c.json({ marca: await withDb((db) => marcarSala(db, slug, key, body.marca)) });
-    // The page that asks is the page that may frame the app: a browser says which one it is on every POST.
-    if (body.action === "abrir") return c.json(await withDb((db) => abrirSala(db, slug, key, c.req.header("origin"))));
+    // The page that asks is the page that may frame the app: Plania's own, or the request did not get here (PLA-394).
+    if (body.action === "abrir") return c.json(await withDb((db) => abrirSala(db, slug, key, ownPage(c.req.raw) ?? undefined)));
     if (body.action === "usar") usarSala(slug, key);
     else if (body.action === "cerrar") await cerrarSala(slug, key);
     else return c.json({ error: "INVALID_FILTER", field: "action" }, 400);

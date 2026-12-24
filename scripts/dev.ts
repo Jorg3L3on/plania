@@ -102,6 +102,8 @@ server.get("*", (c) => {
   // PLA-394: who may frame Plania (nobody) and what it may frame.
   c.header("Content-Security-Policy", pagePolicy(c.req.header("Host")));
   c.header("X-Frame-Options", "DENY");
+  // A page that opens Plania in another window keeps no hold of it.
+  c.header("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   return c.html(readFileSync(indexPath, "utf8"));
 });
 

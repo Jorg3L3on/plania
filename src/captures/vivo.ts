@@ -6,10 +6,12 @@
 // PLA-I125-5: the same proxy fronts an initiative's room (src/captures/sala-viva.ts), inside Plania's own page. Cookies
 // belong to a host and not to a port, so the owner's Plania session comes with every request to localhost:43xx: it is
 // taken out here, and an app can never set one. What framing changes in an answer is in src/captures/vivo-html.ts.
+// PLA-394: and the copy is never on the host name the owner uses for Plania (roomHost): on this machine it is opened on
+// the other loopback name, and answers to no other, so his cookie does not go there and nothing there reaches his.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import http from "node:http";
-import { connect, type AddressInfo, type Socket } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { projects } from "../db/schema.js";
@@ -59,11 +61,12 @@ export type VivoDeps = {
 };
 
 type Cookie = { name: string; value: string };
-/** What a proxy stands in front of. used: somebody asked the copy for something. framed: Plania shows it inside its own
- *  page; the origins that may frame it, and the names it answers to. */
-export type FrontInput = { target: number; cookies: Cookie[]; used: () => void; framed?: { origins: () => string[]; hosts: () => string[] } };
-export type Front = { port: number; local_url: string; tailnet_url: string | null; close: () => Promise<void> };
-type Live = { front: Front; read: VivoRead };
+/** What a proxy stands in front of. used: somebody asked the copy for something. host: the loopback name it is opened
+ *  on (roomHost). framed: Plania shows it inside its own page; the origins that may frame it. */
+export type FrontInput = { target: number; cookies: Cookie[]; used: () => void; host?: () => LoopbackHost; framed?: { origins: () => string[] } };
+export type LoopbackHost = "localhost" | "127.0.0.1";
+export type Front = { port: number; readonly local_url: string; tailnet_url: string | null; close: () => Promise<void> };
+type Live = { front: Front; host: LoopbackHost; askedAt: number; read: Omit<VivoRead, "url" | "local_url"> };
 // PLA-158 (F-27): the sockets each proxy passed through as an upgrade (the dev server's live reload). They are no
 // longer the HTTP server's requests, so closeAllConnections() never ends them and server.close() waited for them.
 const upgraded = new WeakMap<http.Server, Set<Socket>>();
@@ -76,8 +79,18 @@ export function setVivoDeps(d: VivoDeps): void {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export const isLoopback = (addr: string | undefined): boolean => !!addr && LOOPBACK.has(addr);
 
-/** PLA-I125-5: Plania's own cookies (plania_session). No product app ever sees one, nor sets one. */
-const PLANIA_COOKIE = /^\s*(?:__(?:Host|Secure)-)?plania_/i;
+/** PLA-394: the loopback name a copy is opened on: never the one of Plania's page. Cookies go by name and not by port, so
+ *  on the same one the app's pages could reach the owner's session. page: Plania's own origin or host, when it is known. */
+export function roomHost(page: string | null | undefined): LoopbackHost {
+  const name = (page ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/:\d+$/, "");
+  return name === "127.0.0.1" ? "localhost" : "127.0.0.1";
+}
+
+export const isLoopbackPage = (page: string | null | undefined): boolean => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(page ?? "");
+
+/** PLA-I125-5: Plania's own cookies (plania_session). No product app ever sees one, nor sets one. (PLA-394: a cookie with
+ *  no name, "=plania_session=x", comes back as one of them.) */
+const PLANIA_COOKIE = /^[\s=]*(?:__(?:Host|Secure)-)?plania_/i;
 const foreign = (p: string) => !PLANIA_COOKIE.test(p);
 
 // Request cookies plus the session's, the session winning on a name clash (the owner never has the app's login).
@@ -94,12 +107,13 @@ export function withSession(header: string | undefined, session: Cookie[]): stri
 // PLA-91 (guided test PLA-86, F-15): the browser's Origin and Referer name the proxy (localhost:<proxy port>), while
 // Host is rewritten to the copy. Next.js compares Origin with Host for Server Actions and answered every form post
 // with 500 «Invalid Server Actions request», so nothing could be saved in the live copy. Both are rewritten to the
-// copy's own origin when they point at this proxy (on loopback or the tailnet); any other origin is left as it is.
-export function toCopyOrigin(value: string | undefined, proxyPort: number, target: number): string | undefined {
+// copy's own origin when they point at this proxy (its port, on a name it answers to: PLA-394); any other origin is left
+// as it is.
+export function toCopyOrigin(value: string | undefined, proxyPort: number, target: number, names: readonly string[]): string | undefined {
   if (!value) return value;
   try {
     const u = new URL(value);
-    if (Number(u.port) !== proxyPort) return value;
+    if (Number(u.port) !== proxyPort || !names.includes(u.hostname)) return value;
     return `http://localhost:${target}${value.slice(u.origin.length)}`;
   } catch {
     return value;
@@ -117,43 +131,87 @@ export function localLocation(location: string, target: number): string {
   return location;
 }
 
-/** A name this proxy answers to. A framed room refuses any other, so a page elsewhere cannot reach it by pointing its
- *  own name at this machine. */
-const knownHost = (host: string | undefined, f: FrontInput): boolean => {
-  if (!f.framed) return true;
-  const name = (host ?? "").toLowerCase().replace(/:\d+$/, "");
-  return name === "localhost" || name === "127.0.0.1" || f.framed.hosts().includes(name);
-};
+/** PLA-394: the app's own cookies, kept here for its frame. On the other loopback name the frame is another site to the
+ *  browser, which then keeps none of them: a language, a cart, a form's key would be lost between two pages. One person
+ *  uses the copy, so one jar is enough. What the browser does send (the copy in a tab of its own) wins over it. */
+export function cookieJar() {
+  const kept = new Map<string, { value: string; path: string }>();
+  return {
+    keep(lines: string[]): void {
+      for (const line of lines) {
+        const [pair = "", ...attributes] = line.split(";");
+        const at = pair.indexOf("=");
+        const name = pair.slice(0, at).trim();
+        if (at < 1 || !name || line.length > 4096) continue;
+        const said = new Map(attributes.map((a) => [a.split("=")[0]!.trim().toLowerCase(), a.slice(a.indexOf("=") + 1).trim()]));
+        const age = said.has("max-age") ? Number(said.get("max-age")) : said.has("expires") ? Date.parse(said.get("expires")!) - Date.now() : 1;
+        kept.delete(name);
+        if (age <= 0) continue;
+        kept.set(name, { value: pair.slice(at + 1).trim(), path: said.get("path")?.startsWith("/") ? said.get("path")! : "/" });
+        if (kept.size > 50) kept.delete(kept.keys().next().value!);
+      }
+    },
+    /** The request's cookies with the kept ones it lacks. */
+    fill(header: string | undefined, url: string): string | undefined {
+      const has = new Set((header ?? "").split(";").map((p) => p.split("=")[0]!.trim()));
+      const at = url.split("?")[0]!;
+      const under = (path: string) => path === "/" || at === path || at.startsWith(path.endsWith("/") ? path : `${path}/`);
+      const mine = [...kept].filter(([n, c]) => !has.has(n) && under(c.path)).map(([n, c]) => `${n}=${c.value}`);
+      return [...(header ? [header] : []), ...mine].join("; ") || undefined;
+    },
+  };
+}
 
-function proxy(f: FrontInput): http.Server {
+/** Said by an app to the browser about its whole host, which on the tailnet is Plania's too: it would sign the owner out. */
+const ABOUT_THE_HOST = ["clear-site-data", "strict-transport-security"];
+
+function proxy(f: FrontInput, names: () => string[]): http.Server {
+  const jar = f.framed ? cookieJar() : null;
+  /** From this machine, and asked by a name this proxy answers to: a page elsewhere cannot reach it by pointing its own
+   *  name here, and the copy never opens on the name of Plania's page. */
+  const known = (req: http.IncomingMessage): boolean => isLoopback(req.socket.remoteAddress) && names().includes((req.headers.host ?? "").toLowerCase().replace(/:\d+$/, ""));
+  /** The request as the copy gets it. */
+  const toApp = (req: http.IncomingMessage): http.OutgoingHttpHeaders => {
+    const headers = { ...req.headers, host: `localhost:${f.target}` } as http.OutgoingHttpHeaders;
+    for (const k of ["origin", "referer"] as const) {
+      const v = toCopyOrigin(req.headers[k], req.socket.localPort ?? 0, f.target, names());
+      if (v) headers[k] = v;
+    }
+    const sent = withSession(req.headers.cookie, f.cookies);
+    const cookie = jar ? jar.fill(sent, req.url ?? "/") : sent;
+    if (cookie) headers.cookie = cookie;
+    else delete headers.cookie;
+    // PLA-394: the tailnet's proxy says who the owner is (his address, his name): not the app's business.
+    for (const k of Object.keys(headers)) if (k === "x-forwarded-host" || k.startsWith("tailscale-")) delete headers[k];
+    return headers;
+  };
+  /** The app's answer without what it may not say. */
+  const fromApp = (r: http.IncomingMessage): http.IncomingHttpHeaders => {
+    const out = { ...r.headers };
+    for (const k of ABOUT_THE_HOST) delete out[k];
+    if (typeof out.location === "string") out.location = localLocation(out.location, f.target);
+    if (out["set-cookie"]) {
+      out["set-cookie"] = out["set-cookie"].filter(foreign);
+      jar?.keep(out["set-cookie"]);
+      if (!out["set-cookie"].length) delete out["set-cookie"];
+    }
+    return out;
+  };
+
   const server = http.createServer((req, res) => {
-    if (!isLoopback(req.socket.remoteAddress) || !knownHost(req.headers.host, f)) {
+    if (!known(req)) {
       res.writeHead(403).end(say(VIVO_WORDS).onlyHere);
       return;
     }
     f.used();
-    const headers = { ...req.headers, host: `localhost:${f.target}` } as http.OutgoingHttpHeaders;
-    const proxyPort = (req.socket.localPort ?? 0) as number;
-    for (const k of ["origin", "referer"] as const) {
-      const v = toCopyOrigin(req.headers[k], proxyPort, f.target);
-      if (v) headers[k] = v;
-    }
-    const cookie = withSession(req.headers.cookie, f.cookies);
-    if (cookie) headers.cookie = cookie;
-    else delete headers.cookie;
-    delete headers["x-forwarded-host"];
+    const headers = toApp(req);
     // Asked for by a frame (a browser that does not say is taken as one); the same page in its own tab is left alone.
     const dest = req.headers["sec-fetch-dest"];
     const framed = f.framed && (dest === undefined || dest === "iframe") ? f.framed : null;
     // Only what the proxy can open again: the page is added to on its way.
     if (framed && headers["accept-encoding"]) headers["accept-encoding"] = "gzip, br";
     const up = http.request({ host: "127.0.0.1", port: f.target, method: req.method, path: req.url, headers }, (r) => {
-      const out = { ...r.headers };
-      if (typeof out.location === "string") out.location = localLocation(out.location, f.target);
-      if (out["set-cookie"]) {
-        out["set-cookie"] = out["set-cookie"].filter(foreign);
-        if (!out["set-cookie"].length) delete out["set-cookie"];
-      }
+      const out = fromApp(r);
       if (framed) return framedAnswer(req, r, out, res, framed.origins());
       res.writeHead(r.statusCode ?? 502, out);
       r.pipe(res);
@@ -166,38 +224,47 @@ function proxy(f: FrontInput): http.Server {
     res.once("close", () => up.destroy());
     req.pipe(up);
   });
-  // Dev servers keep a socket open for live reload: pass upgrades straight through.
+  // Dev servers keep a socket open for live reload: once both sides agreed, what they say passes straight through.
   const open = new Set<Socket>();
   upgraded.set(server, open);
   server.on("upgrade", (req, socket: Socket, head) => {
-    if (!isLoopback(socket.remoteAddress) || !knownHost(req.headers.host, f)) {
+    // PLA-394: a browser lets any page open a socket anywhere and says which one it is: only the copy's own may, since
+    // this one goes in signed in.
+    const origin = req.headers.origin;
+    if (!known(req) || (origin !== undefined && toCopyOrigin(origin, socket.localPort ?? 0, f.target, names()) !== `http://localhost:${f.target}`)) {
       socket.destroy();
       return;
     }
     f.used();
     open.add(socket);
     socket.once("close", () => open.delete(socket));
-    const up = connect(f.target, "127.0.0.1", () => {
-      const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
-      for (let i = 0; i < req.rawHeaders.length; i += 2) {
-        const k = req.rawHeaders[i]!;
-        const name = k.toLowerCase();
-        const v = req.rawHeaders[i + 1]!;
-        if (name === "cookie") continue; // the session's, below, and never Plania's
-        lines.push(`${k}: ${name === "host" ? `localhost:${f.target}` : name === "origin" ? toCopyOrigin(v, req.socket.localPort ?? 0, f.target) : v}`);
-      }
-      const cookie = withSession(req.headers.cookie, f.cookies);
-      if (cookie) lines.push(`Cookie: ${cookie}`);
-      up.write(lines.join("\r\n") + "\r\n\r\n");
-      if (head?.length) up.write(head);
-      up.pipe(socket).pipe(up);
+    const up = http.request({ host: "127.0.0.1", port: f.target, method: req.method, path: req.url, headers: toApp(req), agent: false });
+    const answer = (r: http.IncomingMessage, more: string[]) => {
+      const lines = Object.entries(fromApp(r)).flatMap(([k, v]) => [v ?? []].flat().map((one) => `${k}: ${one}`));
+      socket.write([`HTTP/1.1 ${r.statusCode} ${r.statusMessage}`, ...lines.filter((l) => !more.length || !/^(connection|content-length|transfer-encoding):/i.test(l)), ...more].join("\r\n") + "\r\n\r\n");
+    };
+    up.on("upgrade", (r, theirs: Socket, first) => {
+      if (socket.destroyed) return void theirs.destroy();
+      answer(r, []);
+      if (first.length) socket.write(first);
+      if (head.length) theirs.write(head);
+      theirs.pipe(socket).pipe(theirs);
+      theirs.on("error", () => socket.destroy());
+      // PLA-332: pipe() never closes the other side. stopVivo destroys the owner's socket, and the connection on to
+      // the dev server stayed open (the test process never exited; a stopped copy kept a dangling live-reload socket).
+      socket.once("close", () => theirs.destroy());
+      theirs.once("close", () => socket.destroy());
+    });
+    // It said no: that is the whole answer, and nothing more passes on this connection.
+    up.on("response", (r) => {
+      answer(r, ["connection: close", "content-length: 0"]);
+      socket.end();
+      r.destroy();
     });
     up.on("error", () => socket.destroy());
     socket.on("error", () => up.destroy());
-    // PLA-332: pipe() never closes the other side. stopVivo destroys the owner's socket, and the connection on to
-    // the dev server stayed open (the test process never exited; a stopped copy kept a dangling live-reload socket).
     socket.once("close", () => up.destroy());
-    up.once("close", () => socket.destroy());
+    up.end();
   });
   return server;
 }
@@ -250,14 +317,18 @@ const listenOn = (server: http.Server, port: number) =>
 /** Puts the proxy in front of a copy: on its own port of 4300-4399 by name (any free one when that is busy), and on the
  *  tailnet when the machine has Tailscale. */
 export async function openFront(name: string, f: FrontInput): Promise<Front> {
-  const server = proxy(f);
+  let tailnet_url: string | null = null;
+  const host = f.host ?? (() => roomHost(null));
+  const server = proxy(f, () => [host(), ...(tailnet_url ? [new URL(tailnet_url).hostname] : [])]);
   if (!(await listenOn(server, vivoPort(name)))) await listenOn(server, 0);
   const port = (server.address() as AddressInfo).port;
   const ts = deps.tailscale === undefined ? realTailscale() : deps.tailscale;
-  const tailnet_url = ts ? await ts.on(port, `http://127.0.0.1:${port}`).catch(() => null) : null;
+  tailnet_url = ts ? await ts.on(port, `http://127.0.0.1:${port}`).catch(() => null) : null;
   return {
     port,
-    local_url: `http://localhost:${port}`,
+    get local_url() {
+      return `http://${host()}:${port}`;
+    },
     tailnet_url,
     // PLA-158 (F-27): a tab the owner left open on the live copy holds its live-reload socket (and keep-alive
     // requests) for as long as it stays open, and close() waited for them: a later delivery's photo pass, which stops
@@ -272,10 +343,18 @@ export async function openFront(name: string, f: FrontInput): Promise<Front> {
   };
 }
 
-// Starts (or returns) the live copy of a project's delivery. The delivery's copy must be on (F2).
-export async function startVivo(db: Db, slug: string): Promise<VivoRead> {
+/** PLA-394: how long an app's own traffic can keep a copy on: a page that never stops asking is not somebody using it. */
+export const MAX_ON_MS = 2 * 60 * 60_000;
+
+// Starts (or returns) the live copy of a project's delivery. The delivery's copy must be on (F2). page: the origin of
+// Plania's page that asks: the copy opens on the other loopback name.
+export async function startVivo(db: Db, slug: string, page?: string | null): Promise<VivoRead> {
   const had = lives.get(slug);
-  if (had) return had.read;
+  if (had) {
+    had.askedAt = Date.now();
+    if (isLoopbackPage(page)) had.host = roomHost(page);
+    return vivoRead(slug)!;
+  }
   const [p] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
   if (!p) throw new ToolError("PROJECT_NOT_FOUND", { project: slug });
   const settings = p.settings.capture;
@@ -296,22 +375,29 @@ export async function startVivo(db: Db, slug: string): Promise<VivoRead> {
     }
   }
   // PLA-I125-5: using it keeps it on; before, only the screen reading its state did.
-  const front = await openFront(slug, { target: target.port, cookies, used: () => void entregaRead(slug) });
-  const read: VivoRead = {
-    url: front.tailnet_url ?? front.local_url,
-    local_url: front.local_url,
-    tailnet: !!front.tailnet_url,
+  const live = { host: roomHost(page), askedAt: Date.now() } as Live;
+  live.front = await openFront(slug, {
+    target: target.port,
+    cookies,
+    host: () => live.host,
+    used: () => {
+      if (Date.now() - live.askedAt < MAX_ON_MS) entregaRead(slug);
+    },
+  });
+  live.read = {
+    tailnet: !!live.front.tailnet_url,
     signed_in: !settings.session || cookies.length > 0,
     user,
     error,
-    hint: front.tailnet_url ? null : say(VIVO_WORDS).phoneHint,
+    hint: live.front.tailnet_url ? null : say(VIVO_WORDS).phoneHint,
   };
-  lives.set(slug, { front, read });
-  return read;
+  lives.set(slug, live);
+  return vivoRead(slug)!;
 }
 
 export function vivoRead(slug: string): VivoRead | null {
-  return lives.get(slug)?.read ?? null;
+  const l = lives.get(slug);
+  return l ? { url: l.front.tailnet_url ?? l.front.local_url, local_url: l.front.local_url, ...l.read } : null;
 }
 
 const STOP_WAIT_MS = 2_000;

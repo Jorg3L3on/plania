@@ -61,7 +61,9 @@ export const ownPageOnly: MiddlewareHandler = async (c, next) => {
 export const dataOnly: MiddlewareHandler = async (c, next) => {
   await next();
   const h = c.res.headers;
-  const add = (name: string, value: string) => void (h.has(name) || c.header(name, value));
+  const add = (name: string, value: string) => {
+    if (!h.has(name)) c.header(name, value);
+  };
   add("X-Content-Type-Options", "nosniff");
   add("Cross-Origin-Resource-Policy", "same-origin");
   add("X-Frame-Options", "DENY");

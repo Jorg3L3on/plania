@@ -19,7 +19,7 @@ export type Frente = {
 export async function conFrente(app: string, page: BrowserPage, work: (f: Frente) => Promise<void>): Promise<void> {
   setVivoDeps({ tailscale: null }); // never this machine's own
   let around = "";
-  const front = await openFront("ensayo", { target: Number(new URL(app).port), cookies: [], used: () => undefined, framed: { origins: () => [around], hosts: () => [] } });
+  const front = await openFront("ensayo", { target: Number(new URL(app).port), cookies: [], used: () => undefined, host: () => "localhost", framed: { origins: () => [around] } });
   const outer = createServer((q, s) =>
     s.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style>
       <iframe src="${front.local_url}${new URL(q.url!, "http://x").searchParams.get("at")}"></iframe>

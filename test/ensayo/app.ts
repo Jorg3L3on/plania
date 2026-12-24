@@ -130,6 +130,7 @@ export const VIVAS: Record<string, { html: string; csp?: string; encoding?: "gzi
   "/vivo/partes-br": { html: VIVA(), encoding: "br", parts: true },
   "/vivo/llave": { html: VIVA("", ' nonce="ensayo123"'), csp: "default-src 'self'; script-src 'nonce-ensayo123' 'strict-dynamic'; style-src 'unsafe-inline'; frame-ancestors 'none'" },
   // No script of its own at all, and the page says so itself too.
+  "/vivo/llave-en-la-pagina": { html: VIVA(`<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-ensayo123' 'strict-dynamic'">`, ' nonce="ensayo123"') },
   "/vivo/cerrada": { html: VIVA(`<meta http-equiv="Content-Security-Policy" content="script-src 'none'">`), csp: "script-src 'none'; frame-ancestors 'self'" },
   // It hides when it is framed: nothing a proxy can lift.
   "/vivo/escondida": { html: VIVA("<script>if (self !== top) document.documentElement.insertAdjacentHTML('beforeend', '<style>body{display:none!important}</style>')</script>") },
