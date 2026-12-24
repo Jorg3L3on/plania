@@ -12,6 +12,8 @@
 --   detail     the failure's own last lines, for whoever fixes it.
 --   timings    milliseconds of each part of the preparation: {checkout, modules, database, total}.
 -- capture_stills.room_id: the room a still was taken in; null for a builder's own look and for the Mapa.
+-- capture_stills.reason: why a still that failed did, one of the same reasons; null on a good one.
+-- capture_stills.proof: what was shot: {url, http_status, console_errors, failed_requests}; null when nobody recorded it.
 -- A new still always names its commit. The store refuses one without it (src/captures/store.ts), not a constraint: rows
 -- from before may lack it, and a check would refuse the update that unties them from a deleted ticket.
 -- Additive only. Safe to run twice. Written here, applied by the owner; never applied by an agent to a real database.
@@ -44,3 +46,6 @@ create index if not exists capture_rooms_task_idx on capture_rooms (task_id, cre
 
 alter table capture_stills add column if not exists room_id uuid references capture_rooms(id) on delete set null;
 create index if not exists capture_stills_room_idx on capture_stills (room_id) where room_id is not null;
+
+alter table capture_stills add column if not exists reason text constraint capture_stills_reason_check check (reason is null or reason in ('camera_not_ready', 'camera_crashed', 'setup_failed', 'data_failed', 'page_error', 'page_not_found', 'login_required', 'wrong_address', 'change_broke_page'));
+alter table capture_stills add column if not exists proof jsonb;

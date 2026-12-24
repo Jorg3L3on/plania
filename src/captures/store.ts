@@ -9,7 +9,8 @@ import path from "node:path";
 import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import type { Q } from "../mcp/tx.js";
-import { captureStills, projects, tasks, type Actor, type CaptureStill } from "../db/schema.js";
+import type { FailureReason } from "./reasons.js";
+import { captureStills, projects, tasks, type Actor, type CaptureStill, type StillProof } from "../db/schema.js";
 import { VIEWPORT_NAMES, VIEWPORTS, type CaptureSettings, type ViewportName } from "./settings.js";
 
 // Untied stills (no ticket) kept per page and viewport; stills tied to a ticket stay as its evidence.
@@ -66,6 +67,8 @@ export type StillInput = {
   side?: "mira" | null; // PLA-I105-1: mira, a builder's look (PLA-I109-4: no before/after pairs any more)
   missing?: boolean;
   dirty?: boolean; // PLA-I105-1
+  reason?: FailureReason | null; // PLA-I125-1: why it failed; never kept on a good still
+  proof?: StillProof | null; // PLA-I125-1: what the camera saw
 } & ({ ok: true; png: Buffer; url: string | null; part?: { x: number; y: number; w: number; h: number } | null } | { ok: false; error: string; url: string | null });
 
 /** PLA-I125-1: a photo of an unknown version can never be proof of anything, so it is not kept. */
@@ -74,6 +77,18 @@ export class StillWithoutCommit extends Error {
     super(`a still of ${page} names no commit: the checkout it was taken in has none that git can read`);
   }
 }
+
+const PROOF_MAX = 20;
+/** The camera's record as it is kept: bounded, and no address with its query, which may carry a session or a key. */
+const keptProof = (p: StillProof): StillProof => {
+  const bare = (u: string) => u.replace(/[?#].*$/s, "").slice(0, 500);
+  return {
+    url: bare(p.url),
+    http_status: p.http_status,
+    console_errors: p.console_errors.slice(0, PROOF_MAX).map((e) => e.slice(0, 500)),
+    failed_requests: p.failed_requests.slice(0, PROOF_MAX).map((r) => ({ url: bare(r.url), status: r.status, error: r.error?.slice(0, 300) ?? null })),
+  };
+};
 
 export async function recordStill(db: Db, slug: string, s: StillInput): Promise<CaptureStill> {
   const commit = s.commit?.trim() || null;
@@ -104,6 +119,8 @@ export async function recordStill(db: Db, slug: string, s: StillInput): Promise<
       missing: Boolean(s.missing),
       dirty: Boolean(s.dirty),
       part: s.ok ? (s.part ?? null) : null,
+      reason: s.ok ? null : (s.reason ?? null),
+      proof: s.proof ? keptProof(s.proof) : null,
     })
     .returning();
   return row!;
@@ -272,7 +289,7 @@ export async function runRows(db: Db, runId: string): Promise<CaptureStill[]> {
 }
 
 // ---- PLA-I125-1: every other read of the stills. The store hands over rows; which of them a card shows is decided in
-// src/captures/proof.ts, and what a delivery must have is decided by its gates (once.ts, access.ts, codigo-real.ts).
+// src/captures/proof.ts, and what a delivery must have is decided by its own rules (once.ts, access.ts, codigo-real.ts).
 
 /** These tickets' stills that came out, newest first. clean: only those taken with nothing uncommitted. */
 export async function stillsOfTasks(db: Q, taskIds: string[], o: { clean?: boolean } = {}): Promise<CaptureStill[]> {

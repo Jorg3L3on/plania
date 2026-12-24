@@ -6,8 +6,8 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
 ## One room per version (PLA-I125)
 
 - Apply migration `0113_capture_rooms.sql` before starting the new server (backup first): it adds the `capture_rooms`
-  table and `capture_stills.room_id`. Additive, and safe to run twice. Going back needs nothing: an earlier version
-  reads and writes the stills without the new column.
+  table and `room_id`, `reason` and `proof` on `capture_stills`. Additive, and safe to run twice. Going back needs nothing: an earlier version
+  reads and writes the stills without the new columns.
 - The final review's photos are taken in a room: `<worktrees>/<project>/_sala_<id>` and a database `<db>_sala_<id>`, both
   registered as footprints. They go by themselves when the branch moves on or the initiative closes.
 

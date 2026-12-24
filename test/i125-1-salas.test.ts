@@ -145,6 +145,17 @@ describe("the one reader", () => {
     await assert.rejects(recordStill(db, "zigzag", { ...still, commit: null }), StillWithoutCommit);
     assert.equal((await recordStill(db, "zigzag", { ...still, commit: sha("a") })).commit, sha("a"));
   });
+
+  test("a still keeps why it failed and what the camera saw, bounded and with no query in an address", async () => {
+    const p = await findProject(db, "zigzag");
+    const proof = { url: "http://localhost:1/a?token=x", http_status: 500, console_errors: Array.from({ length: 30 }, (_, k) => `e${k}`), failed_requests: [{ url: "http://localhost:1/api?key=y#z", status: null, error: "reset" }] };
+    const still = { projectId: p.id, taskId: null, runId: crypto.randomUUID(), pageKey: "a", pageLabel: "A", path: "/", viewport: "desktop", width: 10, height: 10, branch: null, actor: A.actor, commit: sha("a"), url: null, proof };
+    const bad = await recordStill(db, "zigzag", { ...still, ok: false, error: "x", reason: "page_error" });
+    assert.deepEqual([bad.reason, bad.proof!.url, bad.proof!.console_errors.length, bad.proof!.failed_requests], ["page_error", "http://localhost:1/a", 20, [{ url: "http://localhost:1/api", status: null, error: "reset" }]]);
+    const good = await recordStill(db, "zigzag", { ...still, ok: true, png: Buffer.from("png"), reason: "page_error" });
+    assert.deepEqual([good.reason, good.proof!.http_status], [null, 500], "a good still has no reason");
+    await assert.rejects(raw.query("update capture_stills set reason = 'otra' where id = $1", [bad.id]), /capture_stills_reason_check/);
+  });
 });
 
 describe("migration 0113", () => {
@@ -160,6 +171,7 @@ describe("migration 0113", () => {
   test("the reasons and their owners are the code's closed list", () => {
     const list = (name: string) => [...new RegExp(`${name} check \\([^\\n]*in \\(([^)]*)\\)`).exec(sql)![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
     assert.deepEqual(list("capture_rooms_reason_check").sort(), Object.keys(reasons.FAILURE_REASONS).sort());
+    assert.deepEqual(list("capture_stills_reason_check").sort(), Object.keys(reasons.FAILURE_REASONS).sort());
     assert.deepEqual(list("capture_rooms_owner_check").sort(), [...reasons.FAILURE_OWNERS].sort());
   });
 });

@@ -1504,6 +1504,8 @@ export type ThreadMessage = typeof threadMessages.$inferSelect;
 // its sha256; Plania keeps only the row. A failed page is a row with status error, no file and the error
 // text, so the last good still of that page stays readable beside it.
 export const CAPTURE_STATUSES = ["ok", "error"] as const;
+/** What the camera saw while it took a still: at most 20 errors and 20 requests, addresses without their query. */
+export type StillProof = { url: string; http_status: number | null; console_errors: string[]; failed_requests: { url: string; status: number | null; error: string | null }[] };
 export const captureStills = pgTable(
   "capture_stills",
   {
@@ -1539,6 +1541,10 @@ export const captureStills = pgTable(
     part: jsonb("part").$type<{ x: number; y: number; w: number; h: number }>(),
     // PLA-I125-1 (migration 0113): the room it was taken in; null for a builder's look and for the Mapa.
     roomId: uuid("room_id").references((): AnyPgColumn => captureRooms.id, { onDelete: "set null" }),
+    // PLA-I125-1: why a failed still failed (src/captures/reasons.ts), and what was shot (the camera writes both).
+    // Migration 0113 also holds reason to the closed list.
+    reason: text("reason").$type<FailureReason>(),
+    proof: jsonb("proof").$type<StillProof>(),
   },
   (t) => [
     index("capture_stills_side_idx").on(t.taskId, t.side, t.pageKey, t.viewport, t.takenAt),
