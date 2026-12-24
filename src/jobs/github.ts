@@ -1,5 +1,5 @@
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { runInGroup, type GroupRun } from "./gh-process.js";
 import { oneLine, readTokenFile } from "./gh-token.js";
@@ -23,6 +23,7 @@ import { mapAfterMerge } from "../screen/map/project.js";
 import { startBranchOf } from "../runner/start-branch.js";
 import { defineWords, say } from "../words.js";
 import { CLOSED as CLOSED_STATUSES, ST } from "../state/status.js";
+import { publishedAtOf } from "../state/published.js";
 import { feedbackStepOf } from "../runner/one-branch.js";
 
 // The GitHub poller (R-21, R-12, R-09, R-17). Outbound only: the server is not reachable, so it
@@ -700,8 +701,14 @@ async function yieldToMerge(db: Db, p: Project, t: Task, prNumber: number): Prom
 // system) and the step goes back to Merged, for releaseMerged to release on this same pass. A step that has any other
 // open question (a person's, or the system's on another status) is left for the owner.
 export const WITHDRAWN_DEPLOY_CARD = "Withdrawn: this project publishes by branch, with no deploy service to wait for";
-export async function withdrawDeployCards(db: Db, p: Project): Promise<number> {
-  const stuck = await db
+// PLA-393: the same on a project a host deploys, when it ships from an integration branch: the watchdog's «overdue» card
+// was wrong if the step was not published yet when it was asked. Its other cards there (a failed build, a deploy that
+// is late after Publicar) are right and stay.
+export const WITHDRAWN_PUBLISH_CARD = "Withdrawn: the step waits to be published, not for a deploy";
+export async function withdrawDeployCards(db: Db, p: Project, byBranch: boolean): Promise<number> {
+  if (!byBranch && !p.settings.release?.from) return 0;
+  const answer = byBranch ? WITHDRAWN_DEPLOY_CARD : WITHDRAWN_PUBLISH_CARD;
+  let stuck = await db
     .select({ t: tasks })
     .from(tasks)
     .where(
@@ -715,22 +722,47 @@ export async function withdrawDeployCards(db: Db, p: Project): Promise<number> {
       ),
     )
     .orderBy(tasks.key);
+  if (!byBranch && stuck.length) stuck = await askedBeforePublish(db, p, stuck);
   for (const { t } of stuck) {
     await writeTx(db, p, systemCtx(`deploy-card-withdrawn:${t.key}:${t.version}`, "jobs.release"), async (tx, emit) => {
       const open = await tx
         .update(questions)
-        .set({ answer: WITHDRAWN_DEPLOY_CARD, answeredBy: { ...SYSTEM_ACTOR, machine: "poller" }, answeredAt: sql`now()` })
+        .set({ answer, answeredBy: { ...SYSTEM_ACTOR, machine: "poller" }, answeredAt: sql`now()` })
         .where(and(eq(questions.taskId, t.id), isNull(questions.answeredAt)))
         .returning({ id: questions.id });
-      for (const q of open) await emit("question.answered", { id: t.id, key: t.key }, { question_id: q.id, answer: WITHDRAWN_DEPLOY_CARD, withdrawn: true });
+      for (const q of open) await emit("question.answered", { id: t.id, key: t.key }, { question_id: q.id, answer, withdrawn: true });
     });
     await setTask(
       db,
-      { project: p.slug, key: t.key, status: ST.merged, note: "Back to Merged: the no-deploy card was wrong for a project that publishes by branch (PLA-207)." },
+      { project: p.slug, key: t.key, status: ST.merged, note: byBranch ? "Back to Merged: the no-deploy card was wrong for a project that publishes by branch (PLA-207)." : "Back to Merged: it waits to be published, and the watchdog's card read that as a late deploy (PLA-393)." },
       systemCtx(`deploy-card-merged:${t.key}:${t.version}`, "jobs.release"),
     );
   }
   return stuck.length;
+}
+
+// PLA-393: of these steps, those whose open card is the watchdog's «overdue» one, asked before the step was published.
+async function askedBeforePublish(db: Db, p: Project, stuck: { t: Task }[]): Promise<{ t: Task }[]> {
+  const published = await publishedAtOf(db, p, stuck.map(({ t }) => t));
+  const out: { t: Task }[] = [];
+  for (const { t } of stuck) {
+    const [card] = await db
+      .select({ at: questions.askedAt })
+      .from(questions)
+      .where(and(eq(questions.taskId, t.id), isNull(questions.answeredAt)))
+      .orderBy(questions.askedAt)
+      .limit(1);
+    if (!card) continue;
+    // The watchdog logs why it asked right after the question.
+    const why = await db
+      .select({ reason: sql<string | null>`${events.payload}->>'reason'` })
+      .from(events)
+      .where(and(eq(events.taskId, t.id), eq(events.type, "turn.unhealed"), gte(events.createdAt, card.at)));
+    if (!why.length || why.some((e) => e.reason !== "overdue")) continue;
+    const at = published.get(t.id) ?? null;
+    if (!at || at > card.at) out.push({ t });
+  }
+  return out;
 }
 
 // PLA-198: the one GitHub read the watchdog makes before it wakes anyone on a step: is the step's PR merged already?
@@ -928,7 +960,8 @@ export async function releaseMerged(db: Db, p: Project, contains?: (mergeSha: st
   // build on the release branch must not read as «En producción».
   const byBranch = await releasesByBranch(db, p);
   // PLA-207: steps a wrong «no deploy» card pulled into Needs owner go back to Merged first, so this pass releases them.
-  if (byBranch) await withdrawDeployCards(db, p);
+  // PLA-393: and those a late-deploy card pulled out before they were published.
+  await withdrawDeployCards(db, p, byBranch);
   let target: { label: string; commit: string };
   if (byBranch) {
     const name = releaseBranchOf(p);
