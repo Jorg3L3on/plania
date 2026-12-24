@@ -78,3 +78,10 @@ from what was asked for (`askedChecks`, `src/captures/veredicto/pedido.ts`):
 
 At the close, the QA agent's claims about a screen are proposals (`propose_findings`): the photographed page confirms them or
 they are dropped and counted.
+
+## Amended by PLA-I125-6 (2026-12-23)
+
+- The builder's photos are work photos. The final review shows them, with their moment, only when there is none of the final
+  version ([0026](0026-a-final-review-shows-proof-from-one-room-through-one-reader.md)). The photo pass this record speaks of is gone; the initiative's test takes its place.
+- `from_file` refuses a PNG that is not the size of the screen it names, and what it stores proves nothing.
+- A step whose `look` failed still finishes: what was asked for on a screen is tested by Plania when the initiative closes.

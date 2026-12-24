@@ -16,6 +16,20 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
   in Ajustes). Empty reads as «Solo lo que no quedó». Additive, and safe to run twice.
 - An answer to a final review now names the version it was given for. A page left open since before this version
   does not send it and is refused: reload it. An answer about a version that has moved on is refused too.
+- A project with `settings.capture.database` never signs its test user in on its own database: without a copy's address the
+  photo fails with «no se pudieron preparar los datos». Projects without that setting go on as before.
+- The camera uses the Chrome already on the machine. `pnpm camera:install` downloads the exact Chromium it was made for;
+  `pnpm camera:rehearse` says whether the camera works here.
+
+**In order.** Every step is the owner's, with no run live:
+
+1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-i125-$(date +%Y%m%d-%H%M).dump`.
+2. **Update the code**, then `pnpm install --frozen-lockfile` (new package: `playwright-core`) and `pnpm build`.
+3. **Migrate**: `pnpm db:migrate` applies `0113_capture_rooms` and `0114_owner_review` and nothing else.
+4. **Restart**: `pnpm server:restart`. Reload any Plania page that was open.
+
+**Going back.** Return to the earlier code, `pnpm install`, `pnpm build` and restart. The database can stay as it is: the
+earlier version ignores the new table and columns. Rooms left behind are the `_sala_*` folders and databases.
 
 ## Machine trouble in sight (PLA-I100)
 

@@ -90,6 +90,14 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Evidence (result) | A record of what was run, on which commit, and what it showed. |
 | Verify list | The project's own checks, which Plania runs on every delivery. |
 | Muestra | What comes with a delivery that changes the screen: one sentence for the owner, the views it touched, and three ways to try it. |
+| Sala (room) | A clean copy of one exact version of an initiative, with a database of its own, where Plania tests it, photographs it and opens it live. |
+| Resultado | What Plania found when it tested a finished initiative: each thing that was asked for is there, half done or missing. |
+| Foto de la versión final | A photo of exactly the version being approved. |
+| Foto de trabajo | A photo taken while a step was being built. It always says when, and never stands for the final version. |
+| Probarla en vivo | Using the real app, in its room, beside the decision. Optional: photos are enough to decide. |
+| Vuelta | A review asked again after fixes. It shows only what changed since the last answer. |
+| La cámara | What takes the photos. Its page in a project's Ajustes says which screens have none, why and whose turn it is. |
+| Ensayo | The camera's own nightly test, on a pretend app with one page per past failure. |
 | El Probador | Before-and-after pictures of a delivery, at desktop and phone width, with the changes marked. |
 | Copia de prueba (test copy) | The app, started on the Mac from the sandbox branch or from a delivery, so it can be tried. |
 | QA lane | What happens to a delivery before the owner sees it: the checks, the pictures, the review. |

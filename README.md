@@ -904,7 +904,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `UNKNOWN_BRANCH` | 404 | get_context: no initiative or ticket is on that branch (detail: known) |
 | `ALREADY_ANSWERED` | 409 | the question was answered already (detail: answer, answered_by) |
 | `ALREADY_SUPERSEDED` | 409 | the decision named in supersedes was already reversed (detail: superseded_by) |
-| `ASK_VISUAL_UNSEEN` | 409 | ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: the item waits for the photo pass, and the owner sees the photos with the delivery |
+| `ASK_VISUAL_UNSEEN` | 409 | ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: what was asked for on a screen is tested by Plania when the initiative closes |
 | `BATCH_FAILED` | 409 | an atomic batch rolled back because one op failed (detail: index, op, failed: {error, status, ...}) |
 | `BLOCKER_NOT_WITHDRAWABLE` | 409 | set_task withdraw_blocker: not a pending blocker parsed from a note on this task, or another session's note (detail: reason) |
 | `BRANCH_CONFLICTS_BASE` | 409 | finish: the branch no longer merges into its PR's base; files clash with work accepted since (detail: base, files, hint): fetch the base, merge it into the branch, resolve, push, then call finish again |
@@ -951,7 +951,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `LEG_POSTPONED` | 409 | propose: a plan for a leg that is On hold, postponed on purpose; planning is not permission to start it (detail: key, status) |
 | `LESSON_CONFLICT` | 409 | approving a lesson that clashes with an active one: say which stays with keep new | old (detail: lesson, text, other {id, text}) |
 | `LESSON_STATE` | 409 | the lesson is not in a state that action takes: approve, one-off and reject take a proposal, retire an active lesson (detail: state, action) |
-| `LOOK_FAILED` | 409 | look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start; reason and owner from the closed list: camera_not_ready (camera), setup_failed (setup), data_failed (data); error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed |
+| `LOOK_FAILED` | 409 | look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start; reason and owner from the closed list: camera_not_ready (camera), setup_failed (setup), data_failed (data); error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed (what was asked for on a screen is tested by Plania when the initiative closes) |
 | `LOOK_REFUSED` | 409 | look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | datos_failed: the datos did not load into the copy's database | migration_failed: the worktree's migrations did not apply to the copy, hint) |
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
 | `MAP_NOT_READ` | 409 | app_map or name_map_parts: the project's app map has not been read from its code yet; it is read on the next merge into the start branch |
@@ -1158,6 +1158,15 @@ Advanced settings, which can be left alone:
 - **Live:** writes from agents, CI or the screen appear within a second. A ticket that changed column glides to
   its new place and glows briefly. The header shows "En vivo" while the event stream is connected. Animations
   stop under the system's reduced-motion setting.
+
+### The final review of an initiative (PLA-I125)
+
+When an initiative's last step is delivered, Plania makes a clean copy of that exact version with a database of its own, opens
+the pages, compares them with what was asked for and photographs them. The card says what is there, half done or missing, with
+a photo of each. It always says what proof it is showing: photos of the final version, photos taken while it was being built
+(with their moment), or none and why. «Probarla en vivo» opens the app itself beside the decision; it is never needed to
+decide. After fixes only what changed comes back. «La cámara» in a project's Ajustes lists the screens with no photo, why, and
+whose turn it is. How it works: [ADR 0026](docs/adr/0026-a-final-review-shows-proof-from-one-room-through-one-reader.md).
 
 ### On the phone
 

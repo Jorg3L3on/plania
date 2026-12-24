@@ -99,6 +99,13 @@ to `src/captures/not-found.ts`.
 - **Every night** after 01:00 the server runs it (`src/jobs/ensayo.ts`) and keeps the result in `machine_state`
   (`camera_rehearsal`). The Brief reads it: a case that failed, or a rehearsal that could not run, is an item. A release
   package carries no `test/` folder, so there the job does nothing.
+- **A page that scrolls inside a box** is opened out before the photo and put back after it. A photo is 8,000 px tall at most,
+  or as far as the part it must show, up to 20,000.
+- **Taking one photo again**: `pnpm capture <project> --still <id> [--out <file.png>]` makes a clean copy of the same version
+  with a database of its own, takes the same page, writes the file and removes the copy. It stores nothing in Plania. The
+  command is under «Detalles» of every photo Plania took itself.
+- **Ports** for copies come from `src/lib/ports.ts` only: it holds a port from the moment it is given until the app answers, so
+  two copies that start together never get the same one.
 
 ## Lint, dead code and the seeded tests (PLA-I98)
 
