@@ -28,7 +28,7 @@ const { ToolError } = await import("../src/mcp/queries.js");
 const { look, endLooks, liveLooks, resetLooks, setLookDeps, sweepLooks, warmCopyOf, lookSuffix, LOOK_IDLE_MS, LOOK_INI_IDLE_MS, LOOK_SLOT_WAIT_MS } = await import("../src/captures/look.js");
 const { migrationsMark, slotWithin } = await import("../src/captures/look-warm.js");
 const { ONE_BRANCH_EVENT } = await import("../src/runner/one-branch.js");
-const { supported } = await import("../src/lib/system-support.js");
+const { missingFor } = await import("../src/lib/system-support.js");
 type Browser = import("../src/captures/chrome.js").Browser;
 type LookDeps = import("../src/captures/look.js").LookDeps;
 type Json = Record<string, any>;
@@ -306,7 +306,7 @@ describe("PLA-I108-10 #2: a look at a copy that is up is quick", () => {
     assert.equal(seen.closes, 2);
   });
 
-  test("measured: two views of a copy that is up, with a real Chrome on a tiny local app, in under 20 seconds", { skip: !supported("stills") && "no Chrome on this system" }, async () => {
+  test("measured: two views of a copy that is up, with a real Chrome on a tiny local app, in under 20 seconds", { skip: missingFor("stills") ? "no Chrome on this system" : false }, async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "plania-i108-10-app-"));
     made.push(dir);
     writeFileSync(

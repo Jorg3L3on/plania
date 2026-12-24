@@ -61,7 +61,9 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env, exists: (p: str
   const home = env.HOME || homedir();
   // PLA-I2-19: PLAYWRIGHT_BROWSERS_PATH and $XDG_CACHE_HOME too; newer Playwright unpacks chrome-linux64.
   const xdgCache = env.XDG_CACHE_HOME?.trim() && path.isAbsolute(env.XDG_CACHE_HOME.trim()) ? env.XDG_CACHE_HOME.trim() : path.join(home, ".cache");
-  const mac = ["chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium", "chrome-mac/Chromium.app/Contents/MacOS/Chromium"];
+  // Newer Playwright ships Chrome for Testing on macOS in place of Chromium.app.
+  const macApps = ["Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing", "Chromium.app/Contents/MacOS/Chromium"];
+  const mac = ["chrome-mac-arm64", "chrome-mac-x64", "chrome-mac"].flatMap((dir) => macApps.map((app) => `${dir}/${app}`));
   const linux = ["chrome-linux/chrome", "chrome-linux64/chrome"];
   const caches: [string, string[]][] = [
     ...(env.PLAYWRIGHT_BROWSERS_PATH && path.isAbsolute(env.PLAYWRIGHT_BROWSERS_PATH) ? [[env.PLAYWRIGHT_BROWSERS_PATH, [...linux, ...mac]] as [string, string[]]] : []),

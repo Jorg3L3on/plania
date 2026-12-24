@@ -222,6 +222,14 @@ test("Chrome is found on PATH and in the Playwright caches (macOS, XDG, PLAYWRIG
   mkdirSync(path.dirname(old), { recursive: true });
   writeFileSync(old, "");
   assert.equal(findChrome({ HOME: home, PATH: "", PLAYWRIGHT_BROWSERS_PATH: pwb }, inTmp), old);
+  // macOS: Playwright's Chrome for Testing, and the Chromium.app it shipped before.
+  for (const [dir, app] of [["mac-new", "Google Chrome for Testing"], ["mac-old", "Chromium"]] as const) {
+    const macHome = path.join(TMP, dir);
+    const bin = path.join(macHome, "Library", "Caches", "ms-playwright", "chromium-1243", "chrome-mac-arm64", `${app}.app`, "Contents", "MacOS", app);
+    mkdirSync(path.dirname(bin), { recursive: true });
+    writeFileSync(bin, "");
+    assert.equal(findChrome({ HOME: macHome, PATH: "" }, inTmp), bin);
+  }
   assert.equal(findChrome({ HOME: home, PATH: "" }, () => false), null);
 });
 
