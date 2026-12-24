@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { ownerOf, type FailureReason } from "../../src/captures/reasons.js";
 import { CameraFailure, type Browser, type LaunchBrowser } from "../../src/captures/camara/tipos.js";
 import { logIn, prepareAccount, shoot, type Exec, type ViewPage } from "../../src/captures/run.js";
+import { pageReadScript } from "../../src/captures/veredicto/pagina.js";
 import { VIEWPORTS, type CaptureSettings, type ViewportName } from "../../src/captures/settings.js";
 import { conFrente, type Oido } from "./frente.js";
 import { AMARILLO, AZUL, CANVAS, CUENTAS, LOGIN, MORADO, ROJO, VERDE, VIVAS, type Ensayo } from "./app.js";
@@ -214,6 +215,40 @@ export const CASOS: Caso[] = [
         const whole = (await take(e, b, "/poster-pagina", { full_page: true })).foto;
         assert.equal(whole.height, 3000);
         for (const [y, red] of [[100, 200], [630, 150], [1020, 100], [1530, 60], [2040, 20], [2520, 10]] as const) assert.ok(Math.abs(whole.at(10, y)[0] - red) <= 3, `at ${y} the page's own red is ${red}, and the photo has ${whole.at(10, y)[0]}`);
+      }),
+  },
+  {
+    key: "desplaza-adentro",
+    name: "Página que se mueve por dentro",
+    from: "PLA-I125-6 (the audit: only the first screen)",
+    correct: "The whole list is in the photo, its bar once at the top, the part framed where it is drawn, and the app is left as it was.",
+    run: (e) =>
+      withBrowser(e, async (b) => {
+        for (const size of ["desktop", "phone"] as const) {
+          const { foto, part } = await take(e, b, "/adentro", { full_page: true, scroll: "#pagos" }, size);
+          assert.equal(foto.height, 50 + 1500 + 120 + 400 + 40, `${size}: the whole list`);
+          assert.deepEqual(foto.runs(20, ROJO), [[0, 50]], `${size}: the bar, once`);
+          assert.deepEqual(foto.runs(210, AZUL), [[foto.height - 40, foto.height]], `${size}: its last line`);
+          assert.deepEqual(part && [part.x, part.y, part.w, part.h], [200, 1550, 300, 120], `${size}: the part`);
+          assert.deepEqual(foto.runs(210, MORADO), [[1550, 1670]], `${size}: the box and the picture agree`);
+          const read = await b.page.evaluate<{ marks: Record<string, { box: { y: number } }> }>(pageReadScript({ selectors: ["#pagos"], words: [] }));
+          assert.equal(read.marks["#pagos"]?.box.y, 1550, `${size}: what the page says of itself is where the photo shows it`);
+        }
+        assert.ok(await b.page.evaluate<boolean>("document.documentElement.scrollHeight <= innerHeight && document.getElementById('caja').scrollHeight > document.getElementById('caja').clientHeight && !document.getElementById('caja').style.minHeight"), "the app scrolls inside again");
+      }),
+  },
+  {
+    key: "pagina-muy-larga",
+    name: "Página más larga que la foto",
+    from: "PLA-I82-4, PLA-I125-6 (the audit: the 8,000 px cut)",
+    correct: "A photo that does not reach the end says how tall the page is. When what was asked for is further down, the photo reaches it.",
+    run: (e) =>
+      withBrowser(e, async (b) => {
+        const cut = await take(e, b, "/larga", { full_page: true });
+        assert.deepEqual([cut.foto.height, b.page.proof!().full_height], [8000, 13120], "cut, and said");
+        const down = await take(e, b, "/larga", { full_page: true, scroll: "#pagos" });
+        assert.deepEqual(down.foto.runs(50, MORADO), [[11000, 11120]], "the part is in the photo");
+        assert.equal(b.page.proof!().full_height, 13120);
       }),
   },
   {

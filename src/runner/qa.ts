@@ -30,6 +30,7 @@ import { testsOf } from "./qa-tests.js";
 import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { spawn } from "node:child_process";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
+import { givePort, portHeld } from "../lib/ports.js";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { hostname } from "node:os";
@@ -501,7 +502,15 @@ const defaultReadLog = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") :
 
 // ---- The app for the captures
 
-export function freePort(): Promise<number> {
+/** A port nothing listens on and nobody else was just given (PLA-I125-6). */
+export const freePort = (ask: () => Promise<number> = askPort): Promise<number> =>
+  givePort(async () => {
+    let port = await ask();
+    for (let i = 0; i < 20 && portHeld(port); i++) port = await ask();
+    return port;
+  });
+
+function askPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = createServer();
     srv.unref();

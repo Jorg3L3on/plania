@@ -111,12 +111,15 @@ function pick(slug: string, views: View[] | null, own: CaptureStill[], shared: C
     list.push(f);
   };
   const viewOf = (r: CaptureStill) => views?.find((v) => v.key === r.pageKey) ?? views?.find((v) => matches(v, r));
-  const mine = views ? own.filter((r) => viewOf(r)) : own;
-  const now = mine.filter(current);
+  // PLA-I125-6: a picture the builder handed in is never proof of a version, whatever commit it was handed in at, and
+  // only stands, as a work photo, for the view it names: its address may be a guess.
+  const given = (r: CaptureStill) => !!r.proof?.given;
+  const mine = (views ? own.filter((r) => viewOf(r)) : own).filter((r) => !given(r) || !views || views.some((v) => v.key === r.pageKey));
+  const now = mine.filter((r) => current(r) && !given(r));
   for (const r of [...now.filter((x) => x.roomId), ...now.filter((x) => !x.roomId)]) put(fotos, fotoOf(slug, r, "current", viewOf(r)));
   // The photos of the whole app at this version stand for a view that is only an address.
   for (const v of views ?? []) if (plain(v)) for (const r of shared) if (r.path === v.path && current(r)) put(fotos, fotoOf(slug, r, "current", v));
-  for (const r of mine) if (!current(r)) put(trabajo, fotoOf(slug, r, "work", viewOf(r)));
+  for (const r of mine) if (!current(r) || given(r)) put(trabajo, fotoOf(slug, r, "work", viewOf(r)));
   const order = (k: string) => (views ? views.findIndex((v) => v.key === k) : 0);
   const sort = (l: FotoCambio[]) => l.sort((a, b) => order(a.key) - order(b.key) || a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport));
   return { fotos: sort(fotos), trabajo: sort(trabajo) };

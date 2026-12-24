@@ -116,7 +116,9 @@ describe("the card", () => {
     assert.doesNotMatch(failed, /ECONNREFUSED/);
     const bare = decision(result([], { state: "waiting", at: null, reviewer: null }));
     bare.fotos.pasos[0].fotos = [];
-    assert.ok(text(draw(bare)).includes("Todavía no hay fotos de esta versión."));
+    // PLA-I125-6: with nothing to show, one line says why and whose turn it is.
+    bare.resultado.proof = { rung: "none", photos: "none", live: null, why: { reason: "not_yet", owner: "plania" } };
+    assert.ok(text(draw(bare)).includes("No hay ninguna foto que enseñarte."));
     for (const [how, line] of [["no_report", "no llegó a terminar"], ["none", "no tiene segunda revisión"], ["pending", "sigue en marcha"]] as const) assert.ok(text(draw(decision(result(SEIS, { reviewer: how })))).includes(line), how);
     assert.equal(lib.notaRevisor(result(SEIS)), null);
   });

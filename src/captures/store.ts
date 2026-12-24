@@ -87,6 +87,14 @@ const keptProof = (p: StillProof): StillProof => {
     http_status: p.http_status,
     console_errors: p.console_errors.slice(0, PROOF_MAX).map((e) => e.slice(0, 500)),
     failed_requests: p.failed_requests.slice(0, PROOF_MAX).map((r) => ({ url: bare(r.url), status: r.status, error: r.error?.slice(0, 300) ?? null })),
+    // PLA-I125-6: what «Detalles» says of it, when the camera said it.
+    ...(p.account !== undefined ? { account: p.account?.slice(0, 200) ?? null } : {}),
+    ...(p.state !== undefined ? { state: p.state?.slice(0, 200) ?? null } : {}),
+    ...(p.whole !== undefined ? { whole: p.whole } : {}),
+    ...(p.full_height !== undefined ? { full_height: p.full_height } : {}),
+    ...(p.bars !== undefined ? { bars: p.bars } : {}),
+    ...(p.timings ? { timings: p.timings } : {}),
+    ...(p.given ? { given: true as const } : {}),
   };
 };
 
@@ -301,12 +309,15 @@ export async function stillsOfTasks(db: Q, taskIds: string[], o: { clean?: boole
     .orderBy(desc(captureStills.takenAt), desc(captureStills.id));
 }
 
-/** A ticket's looks (side «mira»), newest first. clean: only the ones that came out with nothing uncommitted. */
+/** PLA-I125-6: not a picture somebody handed in (look's from_file), which proves nothing about a commit. */
+const notGiven = sql`coalesce(${captureStills.proof}->>'given', '') <> 'true'`;
+
+/** A ticket's looks (side «mira»), newest first. clean: only the ones Plania's camera took with nothing uncommitted. */
 export async function looksOf(db: Q, taskId: string, o: { clean?: boolean } = {}): Promise<CaptureStill[]> {
   return db
     .select()
     .from(captureStills)
-    .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira"), ...(o.clean ? [eq(captureStills.status, "ok"), eq(captureStills.dirty, false)] : [])))
+    .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira"), ...(o.clean ? [eq(captureStills.status, "ok"), eq(captureStills.dirty, false), notGiven] : [])))
     .orderBy(desc(captureStills.takenAt), desc(captureStills.id));
 }
 

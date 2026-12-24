@@ -6,6 +6,7 @@
 // taken and the Ventana says «En vivo». The process is a registered footprint (port:N, teardown kill -TERM -<pgid>)
 // and stops when the owner turns it off, when nobody has looked at the floor for IDLE_MS, or when Plania stops.
 // Everything here is in memory: one Plania server per Mac. Tests inject every outside call (setPruebaDeps).
+import { givePort, letGoPort, portHeld } from "../lib/ports.js";
 import { cloneModules, installScripts } from "../lib/clone-modules.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "../runner/start-branch.js";
 import { exitAfterDrain } from "../ops/shutdown.js";
@@ -540,12 +541,11 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   lap("base");
   // PLA-52: one copy picks at a time, and holds its port before the next one looks: El Probador starts the test copy
   // and the delivery's copy together, and both took the same free port (the second one died at start).
-  const picking = portLock.then(async () => {
-    const n = await pickPort(db, s.port);
+  const picking = givePickedPort(db, s.port).then((n) => {
     if (n && copies.get(c.id) === c && !c.stopping) c.port = n;
+    letGoPort(n);
     return n;
   });
-  portLock = picking.catch(() => null);
   const port = await picking;
   if (!port) return fail(db, c, w.noPort(s.port, s.port + PORT_SPAN - 1), true);
   if (copies.get(c.id) !== c || c.stopping) return;
@@ -715,7 +715,9 @@ export async function prepareModules(slug: string, lenders: string[], wt: string
   });
 }
 
-let portLock: Promise<unknown> = Promise.resolve();
+/** PLA-I125-6: the same for a copy this file does not keep (a builder's look, the check-up): the port is held until its
+ *  app answers (letGoPort), so two starting together never get one port. */
+export const givePickedPort = (db: Db, base: number): Promise<number | null> => givePort(() => pickPort(db, base));
 
 // The first port from base up that no copy, no registered server and nothing listening holds.
 export async function pickPort(db: Db, base: number): Promise<number | null> {
@@ -727,7 +729,7 @@ export async function pickPort(db: Db, base: number): Promise<number | null> {
   const registered = new Set(rows.map((r) => Number(r.locator.replace(/^port:/, ""))));
   const busy = deps.portBusy ?? defaultPortBusy;
   for (let port = base; port < base + PORT_SPAN && port <= 65535; port++) {
-    if (RESERVED.has(port) || mine.has(port) || registered.has(port)) continue;
+    if (RESERVED.has(port) || mine.has(port) || registered.has(port) || portHeld(port)) continue;
     if (await busy(port)) continue;
     return port;
   }
@@ -805,7 +807,8 @@ export async function tomar(db: Db, slug: string): Promise<PruebaRead> {
   const c = newCopy(slug, "sandbox", startBranchOf(p.settings), null, "capturing", false, s.port);
   copies.set(c.id, c);
   void (deps.capture ?? runCapture)(db, { project: slug, checkout: repoPathOf(p.slug, p.settings, env()), base_url: urlOf(s.port), actor: ctx().actor })
-    .catch(() => undefined)
+    // Its pages keep their own errors; what is left is a capture that never began, and nobody was told (PLA-I125-6).
+    .catch((e) => console.log(`[captures] ${slug}: the app's photos were not taken: ${short(e)}`))
     .finally(() => {
       if (copies.get(slug) === c) copies.delete(slug);
     });

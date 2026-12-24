@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { chromium, type BrowserContext, type Page, type Request } from "playwright-core";
 import { runEnv } from "../../runner/run-env.js";
 import { within } from "./esperar.js";
-import { MAX_TALL, WALK_SCRIPT, wholePage } from "./entera.js";
+import { tallFor, walkScript, wholePage, type Measured } from "./entera.js";
 import { readyPhoto, untilQuiet, waitingScript, type Frame } from "./lista.js";
 import { cameraBrowser } from "./navegador.js";
 import { CameraFailure, NAV_TIMEOUT_MS, READY_TIMEOUT_MS, type BrowserPage, type LaunchBrowser, type Nav, type Proof, type SavedCookie, type Viewport, type Waiting } from "./tipos.js";
@@ -80,6 +80,9 @@ class Traffic {
 
 class PlaywrightPage implements BrowserPage {
   private size = DESKTOP;
+  // PLA-I125-6: how the page now open went: what each part took, and what a whole page measured.
+  private took: NonNullable<Proof["timings"]> = {};
+  private whole: Measured | null = null;
   private constructor(
     private readonly open: (v: Viewport, state?: Awaited<ReturnType<BrowserContext["storageState"]>>) => Promise<BrowserContext>,
     private context: BrowserContext,
@@ -115,6 +118,9 @@ class PlaywrightPage implements BrowserPage {
   async goto(url: string, timeoutMs: number = NAV_TIMEOUT_MS): Promise<Nav> {
     this.alive();
     this.traffic.reset();
+    this.took = {};
+    this.whole = null;
+    const from = Date.now();
     try {
       await this.page.goto(url, { waitUntil: "load", timeout: timeoutMs });
     } catch (e) {
@@ -124,6 +130,7 @@ class PlaywrightPage implements BrowserPage {
       // The app sent the browser elsewhere while it was opening: where it ended is read below, not a failure.
       if (!/interrupted by another navigation|ERR_ABORTED/.test(why)) throw new CameraFailure("setup_failed", `could not open ${url}: ${/net::\w+/.exec(why)?.[0] ?? why}`);
     }
+    this.took.open = Date.now() - from;
     return { status: this.traffic.status, url: this.page.url() };
   }
 
@@ -153,20 +160,26 @@ class PlaywrightPage implements BrowserPage {
   }
 
   async settle(timeoutMs: number = READY_TIMEOUT_MS): Promise<void> {
+    const from = Date.now();
     await untilQuiet(() => this.waiting(null), timeoutMs);
+    this.took.ready = (this.took.ready ?? 0) + Date.now() - from;
   }
 
-  async screenshot(fullPage: boolean, timeoutMs: number = READY_TIMEOUT_MS): Promise<Buffer> {
-    const tall = fullPage ? MAX_TALL : null;
-    if (fullPage) await this.evaluate(WALK_SCRIPT);
+  async screenshot(fullPage: boolean, timeoutMs: number = READY_TIMEOUT_MS, downTo?: number): Promise<Buffer> {
+    const from = Date.now();
+    const max = tallFor(downTo);
+    const tall = fullPage ? max : null;
+    if (fullPage) await this.evaluate(walkScript(max));
     const shot = () => this.shot();
     const frame = async (): Promise<Frame> => {
-      if (fullPage) return wholePage({ evaluate: (js) => this.evaluate(js), shot }, this.size);
+      if (fullPage) return wholePage({ evaluate: (js) => this.evaluate(js), shot }, this.size, { max, measured: (m) => (this.whole = m) });
       const png = await shot();
       return { key: createHash("sha256").update(png).digest("hex"), png: async () => png };
     };
     try {
-      return await readyPhoto({ waiting: () => this.waiting(tall), frame }, timeoutMs);
+      const png = await readyPhoto({ waiting: () => this.waiting(tall), frame }, timeoutMs);
+      this.took.photo = Date.now() - from;
+      return png;
     } catch (e) {
       if (e instanceof CameraFailure) throw e;
       this.alive();
@@ -175,7 +188,7 @@ class PlaywrightPage implements BrowserPage {
   }
 
   proof(): Proof {
-    return { url: bare(this.page.url()), http_status: this.traffic.status, console_errors: [...this.traffic.errors], failed_requests: [...this.traffic.failed] };
+    return { url: bare(this.page.url()), http_status: this.traffic.status, console_errors: [...this.traffic.errors], failed_requests: [...this.traffic.failed], ...(this.whole ? { bars: this.whole.bars, ...(this.whole.full > this.whole.tall ? { full_height: this.whole.full } : {}) } : {}), timings: { ...this.took } };
   }
 
   async cookies(): Promise<{ name: string; value: string }[]> {

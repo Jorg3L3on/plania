@@ -19,6 +19,8 @@ const { createTask, claim } = await import("../src/mcp/writes.js");
 const { setProject } = await import("../src/mcp/project.js");
 const { findProject, ToolError } = await import("../src/mcp/queries.js");
 const { look, endLooks, liveLooks, resetLooks, setLookDeps, sweepLooks, lookSuffix, LOOK_IDLE_MS } = await import("../src/captures/look.js");
+const { looksOf } = await import("../src/captures/store.js");
+const { stepProof } = await import("../src/captures/proof.js");
 const { parseCaptureSettings, viewportsOf } = await import("../src/captures/settings.js");
 type Browser = import("../src/captures/camara/tipos.js").Browser;
 type LookDeps = import("../src/captures/look.js").LookDeps;
@@ -212,6 +214,29 @@ describe("look", () => {
     assert.equal(r.stills[0]!.width, 1440);
     await assert.rejects(look(db, { project: "zigzag", key, from_file: { path: "/etc/hosts" } }, ctx, deps()), (e: unknown) => e instanceof ToolError && e.code === "LOOK_REFUSED" && (e.detail as Json).reason === "bad_file");
     rmSync(file);
+  });
+
+  test("PLA-I125-6: a picture handed in must be of the size it says, and is never proof of the commit", async () => {
+    const file = path.join(wt, "shot.png");
+    writeFileSync(file, png(600, 900, "any picture"));
+    await assert.rejects(look(db, { project: "zigzag", key, from_file: { path: "shot.png" } }, ctx, deps()), (e: unknown) => e instanceof ToolError && (e.detail as Json).reason === "bad_file" && /1440 wide.*this one is 600/.test((e.detail as Json).hint));
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "second");
+    writeFileSync(path.join(TMP, "clean.png"), png(780, 1688, "clicked"));
+    rmSync(file);
+    git("checkout", "--", "shot.png");
+    const r = await look(db, { project: "zigzag", key, from_file: { path: path.join(TMP, "clean.png"), key: "abierto", viewport: "phone" } }, ctx, deps());
+    assert.deepEqual([r.dirty, r.stills[0]!.width, r.stills[0]!.height], [false, 390, 844]);
+    const { rows } = await raw.query("select task_id, proof, commit from capture_stills where id = $1", [r.stills[0]!.id]);
+    assert.equal(rows[0].proof.given, true);
+    const all = await looksOf(db, rows[0].task_id);
+    assert.ok(all.some((x) => x.id === r.stills[0]!.id));
+    assert.ok(!(await looksOf(db, rows[0].task_id, { clean: true })).some((x) => x.id === r.stills[0]!.id), "finish does not count it");
+    const head = { id: rows[0].task_id, muestra: { frase: "x", vistas: [{ key: "abierto", label: "Abierto", path: "/abierto" }, { key: "inicio2", label: "Inicio", path: "/" }] } };
+    await raw.query("update tasks set head_commit = $2 where id = $1", [rows[0].task_id, rows[0].commit]).catch(() => undefined);
+    const shown = await stepProof(db, "zigzag", head as never);
+    assert.ok(!shown.fotos.some((x) => x.id === r.stills[0]!.id), "nor the reader as current");
+    assert.ok(!shown.trabajo.some((x) => x.key === "inicio2" && x.id === r.stills[0]!.id), "nor for a view it does not name, by a guessed address");
   });
 
   test("only the session that holds the ticket may look, and an unknown size is refused", async () => {

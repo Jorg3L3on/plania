@@ -40,7 +40,8 @@ import type { Ctx } from "../mcp/tx.js";
 import { heavyQueue, type HeavyQueue } from "../runner/heavy.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { appWindow, settleTree } from "./app-wrote.js";
-import { copyCommandEnv, installCommand, makeCopyDatabase, pgPathFor, pickPort, syncEnvFile } from "./prueba.js";
+import { letGoPort } from "../lib/ports.js";
+import { copyCommandEnv, installCommand, makeCopyDatabase, pgPathFor, givePickedPort, syncEnvFile } from "./prueba.js";
 import { checkoutEnv, pngHeight, runCapture, shellExec, type CaptureDeps, type Exec, type ViewPage } from "./run.js";
 import { ownerOf, type FailureReason } from "./reasons.js";
 import { accountOf, rolesOf, viewportsOf, type CaptureSettings } from "./settings.js";
@@ -249,7 +250,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
   const lease = t.leaseUntil ? new Date(t.leaseUntil).getTime() : 0;
   if (!t.owner || t.owner.session_id !== ctx.actor.session_id || lease <= now()) throw refuse("not_your_ticket");
   const wt = (t.workspace as Workspace | null)?.worktree_path?.trim();
-  // PLA-I105-3: recorded as a look that could not happen, so finish lets the visual items wait for the photo pass.
+  // PLA-I105-3: recorded as a look that could not happen, so finish does not ask this step for photos nobody could take.
   if (!wt || !existsSync(wt)) await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: LOOK_FAILED_EVENT, actor: ctx.actor, payload: { step: "worktree", error: "no worktree on this machine", session_id: ctx.actor.session_id } }).catch(() => undefined);
   if (!wt || !existsSync(wt)) throw refuse("no_worktree", { hint: "the claim names no worktree_path on this machine (start with workspace.worktree_path)" });
   const views = viewsOf(input.views ?? [], s);
@@ -470,7 +471,7 @@ async function failed(db: Db, p: typeof projects.$inferSelect, t: { id: string; 
     owner,
     error: e.message.slice(0, 300),
     tail: e.tail,
-    hint: "the machine could not start or photograph the copy; this is not your change's failure. Do not start the app or make a database by hand: finish the step, and say in the result that the look failed (its visual items wait for the photo pass)",
+    hint: "the machine could not start or photograph the copy; this is not your change's failure. Do not start the app or make a database by hand: finish the step, and say in the result that the look failed: what was asked for on a screen is tested by Plania when the initiative closes",
   });
 }
 
@@ -568,7 +569,7 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
     dbEnv = made.env;
     drop = made.drop;
   }
-  const port = await (deps.pickPort ?? pickPort)(db, s.port);
+  const port = await (deps.pickPort ?? givePickedPort)(db, s.port);
   if (port === null) {
     await drop?.().catch(() => undefined);
     throw new StartError("port", `no free port from ${s.port} up`);
@@ -616,7 +617,10 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
     }
     try {
       const r = await doFetch(url, { redirect: "manual", signal: AbortSignal.timeout(5_000) });
-      if (r.status < 500) return live;
+      if (r.status < 500) {
+        letGoPort(port);
+        return live;
+      }
     } catch {
       // not up yet
     }
@@ -666,9 +670,14 @@ async function fromFile(
   const viewport = f.viewport ?? "desktop";
   const size = a.sizes[viewport];
   if (!size) throw refuse("unknown_viewport", { unknown: [viewport], allowed: Object.keys(a.sizes) });
+  // PLA-I125-6: any picture passed as a photo of the app. One of a window of that size has its width, at one pixel per
+  // point or at the size's own scale.
+  const wide = png.readUInt32BE(16);
+  const scale = [size.scale, 1].find((x) => wide === size.width * x);
+  if (!scale) throw refuse("bad_file", { field: "viewport", hint: `a photo of the ${viewport} size is ${size.width} wide${size.scale > 1 ? ` (or ${size.width * size.scale} at its scale)` : ""}, and this one is ${wide}: set the browser's window to that size, or name another viewport` });
   const key = f.key ?? slugOf(f.label ?? path.basename(file, ".png"));
   if (!KEY_RE.test(key)) throw refuse("bad_file", { field: "key", hint: "lowercase letters, digits and dashes" });
-  const width = Math.round(png.readUInt32BE(16) / size.scale);
+  const width = size.width;
   const row = await recordStill(db, p.slug, {
     projectId: p.id,
     taskId: t.id,
@@ -678,7 +687,7 @@ async function fromFile(
     path: f.page_path && PATH_RE.test(f.page_path) ? f.page_path.slice(0, 300) : "/",
     viewport,
     width,
-    height: pngHeight(png, size.scale),
+    height: pngHeight(png, scale),
     commit: a.commit,
     branch: a.branch,
     actor: ctx.actor,
@@ -687,6 +696,8 @@ async function fromFile(
     ok: true,
     png,
     url: null,
+    // Handed in, not taken by Plania's camera: the reader never shows it as proof of a version (src/captures/proof.ts).
+    proof: { url: "", http_status: null, console_errors: [], failed_requests: [], given: true },
   });
   return {
     id: row.id,
@@ -728,6 +739,7 @@ async function stop(db: Db, live: Live, deps: LookDeps = moduleDeps, opts: { kee
   // PLA-I108-10: keepDb: only the server goes; the caller starts another on the same database.
   if (!opts.keepDb) await live.drop?.().catch(() => undefined);
   live.drop = null;
+  letGoPort(live.port);
   if (deps.footprints !== false) await releaseFootprint(db, { project: live.slug, kind: "server", locator: `port:${live.port}` }, lookCtx()).catch(() => undefined);
   // PLA-I125-1: the photos on disk outlive the server: a run is still reading them when a copy starts again or stops for
   // being idle, and the steps of an initiative share the folder. They go once nobody is left to read them.

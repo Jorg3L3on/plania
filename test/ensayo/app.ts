@@ -70,6 +70,16 @@ const BARRA = page(
   <nav style="position:fixed;left:0;right:0;bottom:0;height:60px;background:${AZUL};z-index:3"></nav>`,
 );
 
+// PLA-I125-6: a window that never scrolls: a bar, a side menu, and a list that moves in a box of its own.
+const ADENTRO = page(`<div style="height:100vh;display:flex;flex-direction:column;overflow:hidden">
+  <header style="height:50px;flex:none;background:${ROJO}"></header>
+  <div style="flex:1;min-height:0;display:flex">
+    <aside style="width:200px;overflow-y:auto;background:${GRIS}"></aside>
+    <main id="caja" style="flex:1;overflow-y:auto">${block(VERDE, 1500)}<section id="pagos" style="width:300px;height:120px;background:${MORADO}"></section>${block(VERDE, 400)}<div style="height:40px;background:${AZUL}"></div></main>
+  </div></div>`);
+// A page far longer than a photo, with what was asked for near its end.
+const LARGA = page(`${block(VERDE, 11000)}<section id="pagos" style="margin-left:40px;width:300px;height:120px;background:${MORADO}"></section>${block(VERDE, 2000)}`);
+
 const PARTE = page(`${block("#ffffff", 1400)}<section id="pagos" style="margin-left:40px;width:300px;height:120px;background:${MORADO}"></section>${block("#ffffff", 900)}
   <nav id="barra" style="position:fixed;left:0;right:0;bottom:0;height:60px;background:${AZUL}"></nav>`);
 
@@ -135,6 +145,8 @@ const PAGES: Record<string, string> = {
   "/grafica": GRAFICA,
   "/barra": BARRA,
   "/parte": PARTE,
+  "/adentro": ADENTRO,
+  "/larga": LARGA,
   "/poster": POSTER,
   "/poster-pagina": POSTER_PAGINA,
   [LOGIN]: ENTRAR,

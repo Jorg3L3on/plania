@@ -2,7 +2,7 @@
 // values it shows beside a label, and what is painted over what. The verdict's mechanical checks
 // (src/captures/veredicto/comprobar.ts) work on this alone, so a finding is always something that was on the page.
 // The script changes nothing the app can see: it scrolls, measures and goes back to where it was.
-import { FIXED_JS } from "../camara/entera.js";
+import { FIXED_JS, UNROLL_JS } from "../camara/entera.js";
 
 export type Box = { x: number; y: number; w: number; h: number };
 /** A value beside its label: «Tu calificación» and «8/10». kind says what may be compared with what. */
@@ -34,6 +34,9 @@ export type PageRead = { url: string; width: number; height: number; text: strin
 /** find: the selectors and the words to look for, each the key of its mark. */
 export const pageReadScript = (find: { selectors: string[]; words: string[] } = { selectors: [], words: [] }): string => `(() => { /* __planiaRead */
   ${FIXED_JS}
+  ${UNROLL_JS}
+  // The page as its photo shows it: what scrolls inside a box of its own is opened (PLA-I125-6).
+  const back = unroll();
   const MAX = 60;
   const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const shown = (e) => {
@@ -277,5 +280,6 @@ export const pageReadScript = (find: { selectors: string[]; words: string[] } = 
   for (const w of ${JSON.stringify(find.words)}) { const l = lines.find((x) => flat(x.text) === flat(w)); if (l) mark(w, l.e); }
   const out = { marks, url: location.pathname, width: innerWidth, height: Math.ceil(document.documentElement.scrollHeight), text: lines.map((l) => l.text).join('\\n').slice(0, 60000), sections };
   scrollTo({ left: wasX, top: wasY, behavior: 'instant' });
+  back();
   return out;
 })()`;

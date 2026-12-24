@@ -11,7 +11,7 @@ import type { Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { until } from "./camara/esperar.js";
-import { FIXED_JS, MAX_TALL } from "./camara/entera.js";
+import { FIXED_JS, MAX_TALL, UNROLL_JS } from "./camara/entera.js";
 import { ownerOf, type FailureReason } from "./reasons.js";
 import { launchCamera } from "./camara/playwright.js";
 import { CameraFailure, READY_TIMEOUT_MS, type BrowserPage, type LaunchBrowser, type Nav, type Proof, type SavedCookie, type Waiting } from "./camara/tipos.js";
@@ -61,6 +61,7 @@ export const RUN_WORDS = defineWords({
     noChrome: (why: string) => `No se pudo abrir Chrome: ${why}`,
     code: (code: number | null) => `código ${code}`,
     noUser: (why: string) => `No se pudo preparar el usuario de prueba: ${why}`,
+    ownDatabase: "Para entrar hace falta una copia con su propia base: en la base de la app no se cambia ninguna contraseña",
     noSignIn: (why: string) => `No se pudo entrar: ${why}`,
     // PLA-346: src/captures/access.ts reads both back (a failure of the machine, never of the account).
     tooMany: (user: string) => `No se pudo entrar con ${user}: la app respondió que hubo demasiados intentos de entrar (429); espera unos minutos y vuelve a mirar`,
@@ -105,6 +106,7 @@ export const RUN_WORDS = defineWords({
     noChrome: (why: string) => `Could not open Chrome: ${why}`,
     code: (code: number | null) => `code ${code}`,
     noUser: (why: string) => `Could not prepare the test user: ${why}`,
+    ownDatabase: "Signing in needs a copy with its own database: no password is changed in the app's",
     noSignIn: (why: string) => `Could not sign in: ${why}`,
     tooMany: (user: string) => `Could not sign in as ${user}: the app answered that there were too many sign-in attempts (429); wait a few minutes and look again`,
     signedBefore: (error: string) => `${error}. This account had signed in on this copy before: a failure of the machine, not of your change`,
@@ -264,7 +266,7 @@ const reasonOf = (e: unknown): FailureReason => (e instanceof CameraFailure ? e.
 // PLA-I114-7: url: where a wrong photo landed.
 // PLA-I115-1: links: the paths a good photo's page links to.
 // PLA-I125-2: reason: why there is no photo; proof: what the browser saw (address, status, errors), photo or not.
-export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; url?: string; not_found?: boolean; script?: boolean; links?: string[]; reason?: FailureReason; owner?: ReturnType<typeof ownerOf>; proof?: Proof };
+export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; url?: string; not_found?: boolean; script?: boolean; unread?: string; links?: string[]; reason?: FailureReason; owner?: ReturnType<typeof ownerOf>; proof?: Proof };
 export type CaptureSummary = {
   run_id: string;
   project: string;
@@ -507,13 +509,17 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     throw new WrongPage(toLogin ? w.asksLogin(pg.path) : w.wrongPage(pg.label, shown, want), at, toLogin ? "login_required" : undefined);
   }
   // PLA-I109-2: where the part the change is in sits on the page, measured now (after the actions and the scroll), in
-  // CSS pixels from the document's top, so the owner's review frames that part on the whole-page photo.
-  const part = target ? await page.evaluate<Part | null>(partScript(target, !pg.scroll, Boolean(pg.full_page))).catch(() => null) : null;
+  // CSS pixels from the document's top, so the owner's review frames that part on the whole-page photo. A page that cannot
+  // be measured gives no photo: it used to give one of the whole page with no word of the part (PLA-I125-6).
+  const part = target ? await page.evaluate<Part | null>(partScript(target, !pg.scroll, Boolean(pg.full_page))) : null;
   // PLA-I115-1: the addresses this page links to, on its own site, so a Mapa pass can find a real address for a screen
   // whose route has a value (/quinielas/[ceremonia]) from a page that leads there.
   const links = await page.evaluate<string[]>(LINKS_SCRIPT).catch(() => []);
-  return { png: await ready(page.screenshot(Boolean(pg.full_page), readyMs)), url: at || nav.url, part: validPart(part), links: Array.isArray(links) ? links.slice(0, MAX_LINKS) : [] };
+  return { png: await ready(page.screenshot(Boolean(pg.full_page), readyMs, endOf(part))), url: at || nav.url, part: validPart(part), links: Array.isArray(links) ? links.slice(0, MAX_LINKS) : [] };
 }
+
+/** Where a part ends on the page: as far down as its photo has to reach. */
+const endOf = (p: Part | null): number | undefined => (validPart(p) ? p!.y + p!.h : undefined);
 
 /** PLA-I125-2: a page whose script broke before it drew anything: an uncaught error and nothing to see. */
 async function whiteScreen(page: BrowserPage): Promise<string | null> {
@@ -548,8 +554,11 @@ export const partScript = (target: string, byId: boolean, wholePage = false): st
   if (!el) return null;
   let shift = window.scrollY;
   let stuck = [];
+  let back = () => {};
   if (${wholePage}) {
     ${FIXED_JS}
+    ${UNROLL_JS}
+    back = unroll();
     for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
       const side = fixedSide(e);
       if (side) shift = side === 'bottom' ? Math.max(0, Math.min(document.documentElement.scrollHeight, ${MAX_TALL}) - innerHeight) : 0;
@@ -558,6 +567,7 @@ export const partScript = (target: string, byId: boolean, wholePage = false): st
   }
   const r = el.getBoundingClientRect();
   for (const [e, was] of stuck) was === null ? e.removeAttribute('style') : e.setAttribute('style', was);
+  back();
   return { x: r.left + window.scrollX, y: r.top + shift, w: r.width, h: r.height };
 })()`;
 
@@ -569,6 +579,7 @@ export async function sessionCookies(
 ): Promise<{ name: string; value: string }[]> {
   const s = input.settings.session;
   if (!s) return [];
+  if (writesOwnDatabase(input.settings, input.env)) throw new Error(say(RUN_WORDS).ownDatabase);
   const exec = deps.exec ?? shellExec;
   const password = (deps.password ?? (() => randomBytes(18).toString("base64url")))();
   const r = await exec(s.password_command.replaceAll("{user}", s.user), { cwd: input.checkout, stdin: `${password}\n${password}\n`, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
@@ -601,6 +612,7 @@ export async function photoCheck(input: { base_url: string; checkout: string; se
   try {
     await browser.page.setViewport(VIEWPORTS.desktop);
     if (pg.session && s.session) {
+      if (writesOwnDatabase(s, input.env)) return { ok: false, page: pg.key, error: say(RUN_WORDS).ownDatabase };
       const exec = deps.exec ?? shellExec;
       const password = (deps.password ?? (() => randomBytes(18).toString("base64url")))();
       const r = await exec(s.session.password_command.replaceAll("{user}", s.session.user), { cwd: input.checkout, stdin: `${password}\n${password}\n`, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
@@ -620,15 +632,21 @@ export async function photoCheck(input: { base_url: string; checkout: string; se
 /** A view that was never opened, and why. */
 type Refused = { error: string; reason: FailureReason };
 
+/** The copies of this project have a database of their own, and what was asked would run on the app's. */
+const writesOwnDatabase = (s: Pick<CaptureSettings, "database">, env?: Record<string, string>): boolean => Boolean(s.database && !env?.[s.database.env_var]);
+
 /** PLA-I108-4: a test account made ready to sign in: its rows (a role's own seed) and a fresh password, never stored. */
 export async function prepareAccount(
   exec: Exec,
   acct: NonNullable<ReturnType<typeof accountOf>>,
-  at: { checkout: string; env?: Record<string, string> },
+  at: { checkout: string; env?: Record<string, string>; settings?: Pick<CaptureSettings, "database"> },
   makePassword: () => string = () => randomBytes(18).toString("base64url"),
 ): Promise<{ password: string } | Refused> {
   const w = say(RUN_WORDS);
   const lastLine = (r: { code: number | null; stdout: string; stderr: string }) => (r.stderr || r.stdout).trim().split("\n").pop()?.slice(0, 200) ?? w.code(r.code);
+  // PLA-I125-6: preparing an account writes to the app's database. On a project whose copies have one of their own, a
+  // capture without it was changing the password in the database the developer works on: nobody is signed in instead.
+  if (at.settings && writesOwnDatabase(at.settings, at.env)) return { error: w.ownDatabase, reason: "data_failed" };
   const opts = { cwd: at.checkout, timeoutMs: 120_000, env: checkoutEnv(at.env ?? {}) };
   if (acct.seed_command) {
     const made = await exec(acct.seed_command.replaceAll("{user}", acct.user).replaceAll("{as}", acct.as ?? ""), opts);
@@ -773,7 +791,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
           try {
             const shot = await shoot(browser.page, base, pg, settings, deps.loadWaitMs);
             await save(pg, vp, shot, browser.page.proof?.());
-            await deps.onPage?.({ page: browser.page, view: pg, viewport: vp, still: stills.at(-1)!.id }).catch((e) => console.log(`[captures] ${pg.key} (${vp}) could not be read: ${short(e)}`));
+            await deps.onPage?.({ page: browser.page, view: pg, viewport: vp, still: stills.at(-1)!.id }).catch((e) => (stills.at(-1)!.unread = short(e)));
           } catch (e) {
             if (held && e instanceof LoginAgain) {
               held.push({ pg, vp });
@@ -792,7 +810,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     const signIn = async (as: string | null): Promise<Refused | null> => {
       const acct = accountOf(settings, as);
       if (!acct) return { error: say(RUN_WORDS).noAccount(as ?? ""), reason: "setup_failed" };
-      const ready = await prepareAccount(exec, acct, input, deps.password);
+      const ready = await prepareAccount(exec, acct, { ...input, settings }, deps.password);
       if ("error" in ready) return ready;
       try {
         await browser.page.setViewport(VIEWPORTS.desktop);
@@ -911,7 +929,7 @@ export function longerNav(page: BrowserPage, ms: number): BrowserPage {
     setViewport: (v) => page.setViewport(v),
     goto: (url) => page.goto(url, ms),
     evaluate: <T>(e: string) => page.evaluate<T>(e),
-    screenshot: (full, limit) => page.screenshot(full, Math.max(ms, limit ?? 0)),
+    screenshot: (full, limit, downTo) => page.screenshot(full, Math.max(ms, limit ?? 0), downTo),
     ...(page.settle ? { settle: (limit?: number) => page.settle!(Math.max(ms, limit ?? 0)) } : {}),
     ...(page.proof ? { proof: () => page.proof!() } : {}),
     ...(page.cookies ? { cookies: () => page.cookies!() } : {}),

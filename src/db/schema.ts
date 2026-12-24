@@ -1505,7 +1505,25 @@ export type ThreadMessage = typeof threadMessages.$inferSelect;
 // text, so the last good still of that page stays readable beside it.
 export const CAPTURE_STATUSES = ["ok", "error"] as const;
 /** What the camera saw while it took a still: at most 20 errors and 20 requests, addresses without their query. */
-export type StillProof = { url: string; http_status: number | null; console_errors: string[]; failed_requests: { url: string; status: number | null; error: string | null }[] };
+export type StillProof = {
+  url: string;
+  http_status: number | null;
+  console_errors: string[];
+  failed_requests: { url: string; status: number | null; error: string | null }[];
+  // PLA-I125-6: what «Detalles» says of a photo. All optional: a photo from before has none of it.
+  /** The test account it was taken as; null: signed out. */
+  account?: string | null;
+  /** The situation the view asked for, in its own words. */
+  state?: string | null;
+  whole?: boolean;
+  /** How tall the page really was, when it did not fit whole in the photo. */
+  full_height?: number;
+  /** Bars fixed to the window, each drawn once and in its place. */
+  bars?: number;
+  timings?: { sign_in?: number; open?: number; ready?: number; photo?: number };
+  /** A picture handed in by whoever builds, not taken by Plania's camera: it is proof of no version. */
+  given?: true;
+};
 export const captureStills = pgTable(
   "capture_stills",
   {

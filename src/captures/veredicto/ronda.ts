@@ -153,7 +153,8 @@ async function take(db: Db, { project: p, initiative: i, room, branch, base_url,
         );
         await writeTx(db, p, ctx, (tx) => tieToRoom(tx, room, r.run_id));
         stills.push(...r.stills.filter((x) => x.status === "ok").map((x) => x.id));
-        return r.stills.filter((x) => x.status !== "ok");
+        // PLA-I125-6: photographed but not read is not opened either: nothing can be said of a page nobody read.
+        return r.stills.filter((x) => x.status !== "ok" || x.unread);
       };
       // A view that failed is taken once more, as the page alone when the part it names was not found: that the part is
       // missing is the verdict's to say, with the page in front.
@@ -161,7 +162,7 @@ async function take(db: Db, { project: p, initiative: i, room, branch, base_url,
         const v = views.find((x) => x.key === f.page)!;
         const { scroll: _scroll, ...plain } = v;
         const [again] = await shoot([f.script ? (plain as ViewPage) : v], [f.viewport]);
-        if (again) unopened.push({ step: s.key, view: again.page, viewport: again.viewport, owner: again.owner ?? "setup", ...(again.reason ? { reason: again.reason } : {}), error: again.error ?? "", still: null });
+        if (again) unopened.push({ step: s.key, view: again.page, viewport: again.viewport, owner: again.unread ? "camera" : (again.owner ?? "setup"), ...(again.unread ? { reason: "camera_not_ready" as const } : again.reason ? { reason: again.reason } : {}), error: again.error ?? again.unread ?? "", still: null });
       }
     }
   } finally {

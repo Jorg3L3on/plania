@@ -12,8 +12,45 @@ import sharp from "sharp";
 import type { Viewport } from "./tipos.js";
 import type { Frame } from "./lista.js";
 
-/** The tallest photo, in CSS pixels (PLA-I82-4). */
+/** The tallest photo, in CSS pixels (PLA-I82-4). PLA-I125-6: a page that goes on says so in its proof, and one whose
+ *  part is further down is photographed down to it, up to REACH_TALL. */
 export const MAX_TALL = 8000;
+export const REACH_TALL = 20_000;
+const PART_ROOM = 120;
+export const tallFor = (downTo = 0): number => (downTo > MAX_TALL ? Math.min(REACH_TALL, Math.ceil(downTo + PART_ROOM)) : MAX_TALL);
+
+// PLA-I125-6: an app whose window never scrolls, because one box inside it does (a bar on top, a list that moves under
+// it). A photo of the page was only its first screen. unroll() opens that box to its whole height, with whatever holds
+// it, and returns how to put everything back. A dialog's own list is not the page: it stays as it is.
+export const UNROLL_JS = `
+  const unroll = () => {
+    const root = document.documentElement;
+    if (root.scrollHeight > innerHeight + 1) return () => {};
+    let box = null, most = innerWidth * innerHeight * 0.4;
+    for (const e of document.body ? document.body.querySelectorAll('*') : []) {
+      if (e.scrollHeight <= e.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(e).overflowY) || e.closest('dialog, [role=dialog], [aria-modal=true], textarea')) continue;
+      const r = e.getBoundingClientRect();
+      const area = r.width * r.height;
+      if (area >= most) { box = e; most = area; }
+    }
+    if (!box) return () => {};
+    const at = box.scrollTop, undo = [];
+    for (let e = box; e; e = e.parentElement) {
+      const s = getComputedStyle(e), r = e.getBoundingClientRect(), was = e.getAttribute('style');
+      const up = e.parentElement && getComputedStyle(e.parentElement);
+      const set = { height: 'auto', 'max-height': 'none', 'min-height': Math.floor(r.height) + 'px', 'overflow-y': 'visible', 'overflow-x': e === box || s.overflowX === 'hidden' ? 'clip' : 'visible', transition: 'none' };
+      // A box that no longer scrolls would push its neighbours aside to fit its content.
+      if (s.minWidth === 'auto') set['min-width'] = '0';
+      if (up && /flex/.test(up.display) && up.flexDirection.startsWith('column')) set.flex = 'none';
+      if (s.position === 'fixed' || s.position === 'absolute') Object.assign(set, { position: 'relative', inset: 'auto', width: r.width + 'px' });
+      undo.push(() => (was === null ? e.removeAttribute('style') : e.setAttribute('style', was)));
+      for (const [k, v] of Object.entries(set)) e.style.setProperty(k, v, 'important');
+    }
+    const back = () => { for (const f of undo) f(); box.scrollTop = at; };
+    if (root.scrollHeight > innerHeight + 1) return back;
+    back();
+    return () => {};
+  };`;
 
 // Shared by the photo and by what frames a part of it (partScript, src/captures/run.ts): which side of the window a fixed
 // element belongs to. One inside a transformed parent moves with the page and is not fixed at all.
@@ -30,21 +67,25 @@ export const FIXED_JS = `
   };`;
 
 /** Scrolls through the page once, so what loads or appears when it comes into view does so before the photo. */
-export const WALK_SCRIPT = `(async () => { /* __planiaWalk */
+export const walkScript = (max: number): string => `(async () => { /* __planiaWalk */
+  ${UNROLL_JS}
+  const back = unroll();
   const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   for (const i of document.querySelectorAll('img[loading="lazy"], iframe[loading="lazy"]')) i.loading = 'eager';
-  for (let y = 0; y < Math.min(document.documentElement.scrollHeight, ${MAX_TALL}); y += innerHeight) {
+  for (let y = 0; y < Math.min(document.documentElement.scrollHeight, ${max}); y += innerHeight) {
     scrollTo({ top: y, behavior: 'instant' });
     await frame();
   }
   scrollTo({ top: 0, behavior: 'instant' });
+  back();
   await frame();
 })()`;
 
-// Holds the page still for the pieces: answers the page's height, and leaves piece(y, first, last) and release() behind.
-const HOLD_SCRIPT = `(() => { /* __planiaHold */
+// Holds the page still for the pieces: answers how tall the photo is, how tall the page is and its fixed bars, and leaves piece(y, first, last) and release() behind.
+const holdScript = (max: number): string => `(() => { /* __planiaHold */
   ${FIXED_JS}
-  const undo = [];
+  ${UNROLL_JS}
+  const undo = [unroll()];
   const set = (e, props) => {
     const was = e.getAttribute('style');
     for (const [k, v] of Object.entries(props)) e.style.setProperty(k, v, 'important');
@@ -91,14 +132,19 @@ const HOLD_SCRIPT = `(() => { /* __planiaHold */
       scrollTo({ top: 0, behavior: 'instant' });
     },
   };
-  return Math.min(Math.ceil(document.documentElement.scrollHeight), ${MAX_TALL});
+  const full = Math.ceil(document.documentElement.scrollHeight);
+  return { tall: Math.min(full, ${max}), full, bars: fixed.filter((f) => f.side !== 'window').length };
 })()`;
 
 const hold = (call: string) => `window[Symbol.for('plania.hold')].${call}`;
 
+/** What a whole page turned out to be: its real height, and the bars fixed to the window. */
+export type Measured = { tall: number; full: number; bars: number };
 /** One whole-page frame. shot photographs the window as it is now. */
-export async function wholePage(page: { evaluate<T>(js: string): Promise<T>; shot(): Promise<Buffer> }, v: Viewport): Promise<Frame> {
-  const tall = await page.evaluate<number>(HOLD_SCRIPT);
+export async function wholePage(page: { evaluate<T>(js: string): Promise<T>; shot(): Promise<Buffer> }, v: Viewport, o: { max?: number; measured?: (m: Measured) => void } = {}): Promise<Frame> {
+  const m = await page.evaluate<Measured>(holdScript(o.max ?? MAX_TALL));
+  o.measured?.(m);
+  const { tall } = m;
   const pieces: { top: number; png: Buffer }[] = [];
   try {
     for (let y = 0; y === 0 || y < tall; y += v.height) {

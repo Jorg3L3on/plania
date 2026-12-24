@@ -14,6 +14,11 @@ export type Proof = {
   http_status: number | null;
   console_errors: string[];
   failed_requests: { url: string; status: number | null; error: string | null }[];
+  /** PLA-I125-6: how the photo came out: how tall the page was when it did not fit, its fixed bars, how long each part
+   *  took. Absent until there is a photo. */
+  full_height?: number;
+  bars?: number;
+  timings?: { open?: number; ready?: number; photo?: number };
 };
 
 /** Something a page is still waiting for: what kind, and which one (an address, a tag), for whoever looks into it. */
@@ -36,8 +41,9 @@ export interface BrowserPage {
   goto(url: string, timeoutMs?: number): Promise<Nav>;
   evaluate<T>(expression: string): Promise<T>;
   /** The photo, taken only once the page is ready (src/captures/camara/lista.ts); a page that never gets there throws
-   *  CameraFailure "camera_not_ready" and there is no picture. */
-  screenshot(fullPage: boolean, timeoutMs?: number): Promise<Buffer>;
+   *  CameraFailure "camera_not_ready" and there is no picture. downTo: how far down a whole page must reach, in CSS
+   *  pixels, when what matters is below where a photo usually ends (PLA-I125-6). */
+  screenshot(fullPage: boolean, timeoutMs?: number, downTo?: number): Promise<Buffer>;
   /** Waits until the page has nothing left to load, so it can be read, followed or acted on; the same rule as the photo
    *  without its two frames. Optional for fakes. */
   settle?(timeoutMs?: number): Promise<void>;

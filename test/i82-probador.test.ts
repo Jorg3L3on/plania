@@ -50,6 +50,7 @@ const fakeBrowser = (seen: Seen, opts: { land?: (url: string) => string } = {}) 
         if (js.includes("a ? a.href")) return `${BASE}/panel/novias/n1` as T;
         if (js.includes("overlay")) return { overlay: "", body: "ok" } as T;
         if (js.includes("__planiaScroll")) return (js.includes("no-existe") ? "missing" : "ok") as T;
+        if (js.includes("__planiaPart")) return null as T;
         throw new Error(`unexpected script ${js.slice(0, 40)}`);
       },
       async screenshot(full: boolean) {
