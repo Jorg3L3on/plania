@@ -138,7 +138,7 @@ function PushSwitch() {
 // The night look (board BarraMas): a floating sheet under the «…», icons in the soft ink, the theme as three pills.
 // PLA-I124-1 (canvas «Inicio, mejor», board «El menú Más»): a count is a chip with its words, the tokens have their key
 // again, and the notify row and the theme sit together with no heading.
-function MoreMenu({ onLogout, counts }: { onLogout: () => void; counts: NavCounts }) {
+function MoreMenu({ onLogout, counts }: { onLogout: (all?: boolean) => void; counts: NavCounts }) {
   const navigate = useNavigate();
   const w = words(SHELL);
   const nav = new Map(navItems().map((x) => [x.to, x.label]));
@@ -180,8 +180,12 @@ function MoreMenu({ onLogout, counts }: { onLogout: () => void; counts: NavCount
         <PushSwitch />
         <ThemeChoices pills />
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onLogout}>
+        <DropdownMenuItem onSelect={() => onLogout()}>
           <Ico name="undo" size={16} /> {w.logout}
+        </DropdownMenuItem>
+        {/* PLA-394: when a device was lost, or he does not know who has his session. */}
+        <DropdownMenuItem onSelect={() => onLogout(true)} data-menu="logout-all">
+          <Ico name="undo" size={16} /> {w.logoutAll}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -194,9 +198,9 @@ export function AppShell() {
   // PLA-29: Compañía (/ceo) is the building itself: it runs edge to edge under the header, with no gutter or
   // max width around it. The phone keeps room for the tab bar.
   // PLA-I62: La corriente (Compañía) and Plomería (/machine) too.
-  // PLA-I86-11, PLA-I123: Te toca and Brief too.
+  // PLA-I86-11, PLA-I123: Te toca and Brief too. PLA-I125-5: and the live app of a review.
   const path = useLocation().pathname;
-  const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path);
+  const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path) || path.startsWith("/ceo/sala/");
   // Te toca's count in the nav: the same read its page shows.
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
   const waiting = screenRead.data?.waiting ?? 0;
@@ -217,8 +221,8 @@ export function AppShell() {
   useAtajoPaleta(paleta, setPaleta, hayPaleta);
   useAbrirPaleta(setPaleta, hayPaleta);
 
-  async function logout() {
-    await api.logout();
+  async function logout(all = false) {
+    await (all ? api.logoutAll() : api.logout());
     queryClient.clear();
     forgetReads(); // PLA-74
     navigate("/login", { replace: true });

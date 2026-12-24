@@ -2,9 +2,8 @@
 // by screen: a still belongs to a screen when its path (or the URL it ended on) matches the screen's route, a value in
 // the route ([id], :id, [...rest]) matching any word. The newest good desktop still of the test copy wins; a delivery's
 // before/after pair and a builder's own look are left out (side is null for the plain ones).
-import { sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { imageUrl } from "../../captures/store.js";
+import { imageUrl, mapStills } from "../../captures/store.js";
 import type { MapaPhoto } from "../../../ui/src/lib/mapa.js";
 
 /** The route as a pattern of whole paths: «/producto/[id]» matches «/producto/42», never «/producto». */
@@ -43,16 +42,12 @@ export type MapShots = { photos: Record<string, MapaPhoto>; redirects: Record<st
 export async function mapShots(db: Db, projectId: string, slug: string, routes: string[]): Promise<MapShots> {
   const out: MapShots = { photos: {}, redirects: {}, fallos: {} };
   if (!routes.length) return out;
-  const rows = await db.execute<{ id: string; path: string; url: string | null; taken_at: Date | string; status: string; error: string | null }>(sql`
-    select distinct on (path) id, path, url, taken_at, status, error from capture_stills
-    where project_id = ${projectId} and viewport = 'desktop' and side is null and not dirty
-      and (status = 'ok' or page_key like 'mapa-%')
-    order by path, taken_at desc`);
+  const rows = await mapStills(db, projectId);
   // Fixed routes first, so «/producto/nuevo» takes its own still before «/producto/[id]» does.
   const pats = routes.map((r) => ({ r, re: routePattern(r), fixed: !/[[:*]/.test(r) }));
   const match = (p: string) => pats.find((x) => x.fixed && x.re.test(p)) ?? pats.find((x) => x.re.test(p));
-  const newest = new Map<string, { row: (typeof rows.rows)[number]; at: string }>();
-  for (const row of rows.rows) {
+  const newest = new Map<string, { row: (typeof rows)[number]; at: string }>();
+  for (const row of rows) {
     const at = new Date(row.taken_at).toISOString();
     // A good still also counts for the page it landed on; a failed one only for the page it was asked for.
     for (const p of row.status === "ok" ? [pathOf(row.path), pathOf(row.url)] : [pathOf(row.path)]) {

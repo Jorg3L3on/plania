@@ -607,7 +607,10 @@ describe("PLA-I74-3: scenario rows", () => {
       assert.equal((await w.task(w.stepKey!))?.status, "In review", "approved, not merged: it goes in with its initiative");
       await w.until("the review of the whole on the owner's screen", async () => !!(await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid])), 12);
       const q = (await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid]))!;
-      const r = await w.click("responder", `/api/projects/${w.slug}/questions/${q.id}/answer`, { answer: "Se ve bien" });
+      // PLA-I125-4: his approval names the version the card showed him.
+      const resultado = (await w.cards()).find((d) => d.id === `q-${q.id}`)!.resultado as { commit: string };
+      assert.match(resultado.commit, /^[0-9a-f]{40}$/);
+      const r = await w.click("responder", `/api/company/decisions/q-${q.id}`, { action: "elegir", option: 1, commit: resultado.commit });
       assert.equal(r.status, 200, JSON.stringify(r.json));
       await w.until("the initiative in the test copy", async () => (await w.task(w.stepKey!))?.status === "Merged", 12);
       await publicar(w);

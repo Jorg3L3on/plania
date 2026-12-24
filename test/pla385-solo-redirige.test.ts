@@ -1,32 +1,19 @@
-// PLA-385: a skeleton on screen is a page still loading, and a page with a value in its address whose code only sends
+// PLA-385: a page with a value in its address whose code only sends
 // people elsewhere is opened once with a made-up value: it ends as a redirect, never as a screen that needs test data.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import vm from "node:vm";
 import type pg from "pg";
 import type { CaptureInput } from "../src/captures/run.js";
 import { resetTestDb, useTestEnv } from "./helpers.js";
 
 useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
-const { LOADING_SCRIPT } = await import("../src/captures/loading.js");
 const { onlyRedirects } = await import("../src/screen/map/read/redirect-only.js");
 const { mapRead, saveMap } = await import("../src/screen/map/store.js");
 const F = await import("../src/screen/map/fotos.js");
-
-test("PLA-385: a skeleton on screen is loading; a hidden or off-screen one is not", () => {
-  const loading = (top: number, shown: boolean) => {
-    const el = { getBoundingClientRect: () => ({ width: 100, height: 40, top, bottom: top + 40, left: 0, right: 100 }), checkVisibility: () => shown };
-    const document = { body: {}, getAnimations: () => [], querySelectorAll: (s: string) => (s.split(", ").includes('[data-slot="skeleton"]') ? [el] : []), createTreeWalker: () => ({ nextNode: () => false }) };
-    return vm.runInNewContext(LOADING_SCRIPT, { document, NodeFilter: { SHOW_COMMENT: 128 }, innerHeight: 900, innerWidth: 1440 });
-  };
-  assert.equal(loading(0, true), true);
-  assert.equal(loading(0, false), false);
-  assert.equal(loading(2000, true), false);
-});
 
 const IMPORT = 'import { redirect, notFound } from "next/navigation";\n';
 const RETIRED = `${IMPORT}export default async function Old({ searchParams }: { searchParams: Promise<{ a?: string }> }) {\n  const q = await searchParams;\n  for (const k of Object.keys(q)) { if (!k) continue; }\n  redirect(\`/lista?a=\${q.a}\`);\n}\n`;

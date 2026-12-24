@@ -92,12 +92,13 @@ type RootPkg = { version?: string; engines?: { node?: string }; scripts?: Record
 
 // package.json for the package: the same dependencies (the lockfile must still match), and only the scripts whose
 // file ships. Dev scripts (watch, Vite, tests, generators) are dropped.
+// PLA-I125-2: and the one that downloads the photos' browser, which is a dependency's own command.
 export function buyerPackageJson(pkg: RootPkg): RootPkg {
   const scripts: Record<string, string> = {};
   for (const [name, cmd] of Object.entries(pkg.scripts ?? {})) {
     if (name.startsWith("dev")) continue;
     const refs = [...cmd.matchAll(/scripts\/([\w.-]+\.ts)/g)].map((m) => m[1]!);
-    if (refs.length > 0 && refs.every((r) => BUYER_SCRIPTS.includes(r))) scripts[name] = cmd;
+    if (name === "camera:install" || (refs.length > 0 && refs.every((r) => BUYER_SCRIPTS.includes(r)))) scripts[name] = cmd;
   }
   return { ...pkg, scripts };
 }

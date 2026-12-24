@@ -1,11 +1,12 @@
 // PLA-I67-4: the calls behind an agent's references (src/api/company-oficio-refs.ts). Screen cookie only.
+import { pedir } from "@/lib/llave";
 import { ApiError } from "./api";
 import type { Reference, ReferenceFields, SeatRun } from "./references";
 
 const base = (slug: string, agent: string) => `/api/company/projects/${encodeURIComponent(slug)}/team/${encodeURIComponent(agent)}/references`;
 
 async function call<T>(method: string, url: string, body?: BodyInit, type?: string): Promise<T> {
-  const res = await fetch(url, { method, credentials: "same-origin", headers: type ? { "Content-Type": type } : undefined, body });
+  const res = await pedir(url, { method, credentials: "same-origin", headers: type ? { "Content-Type": type } : undefined, body });
   if (!res.ok) {
     const { error, ...detail } = (await res.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
     throw new ApiError(res.status, error ?? `HTTP_${res.status}`, detail);

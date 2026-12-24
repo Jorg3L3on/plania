@@ -53,10 +53,14 @@ import { stackHold } from "../runner/stack.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { releaseSteps, type ReleaseStep } from "../captures/release-steps.js";
 import { photoHoldOf } from "../runner/review-run.js";
-import { finalFotos, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
-import type { FotosDelCambio } from "../captures/fotos-cambio.js";
+import { MODULE_REVIEW_WORDS, finalFotos, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
+import { finalResult, type FotosDelCambio } from "../captures/proof.js";
+import type { Result } from "../captures/veredicto/tipos.js";
+import { isFinalReview } from "../runner/review-marks.js";
+// oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
+import { answerReview } from "./review-answer.js";
 import { questionsWithPo } from "../asking/at-end.js";
-import { cleanMarcas, marcasText } from "../captures/preguntas.js";
+import { cleanMarcas, marcasText, sinMarcas } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
 import { defineWords, say } from "../words.js";
@@ -116,6 +120,7 @@ export const DECISION_WORDS = defineWords({
     notMoved: "Plania no dejó moverlo.",
     answered: "La pregunta ya tiene respuesta.",
     oneOption: "Una sola opción.",
+    okWithMarks: "Señalaste algo que cambiar. Pide los cambios, o quita lo señalado antes de aprobar.",
     questionHere: "Aquí: Elegir, Responder o Descartar.",
     answerRefused: "Plania no aceptó la respuesta.",
     stepHere: "Aquí: Hecho.",
@@ -179,6 +184,7 @@ export const DECISION_WORDS = defineWords({
     notMoved: "Plania did not allow moving it.",
     answered: "The question already has an answer.",
     oneOption: "Only one option.",
+    okWithMarks: "You pointed at something to change. Ask for the changes, or remove the marks before approving.",
     questionHere: "Here: Pick, Answer or Dismiss.",
     answerRefused: "Plania did not accept the answer.",
     stepHere: "Here: Done.",
@@ -201,7 +207,7 @@ const KEEP_ACTED = 24 * HOUR;
 const RANK: Record<DecisionKind, number> = { plan: 0, proposal: 1, question: 2, pr: 3, deliverable: 4, leccion: 5, step: 6, action: 7, release: 8 };
 
 export type DecisionKind = "proposal" | "plan" | "action" | "question" | "deliverable" | "pr" | "step" | "release" | "leccion";
-export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma";
+export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma" | "arreglar";
 // PLA-I36-7: a structured option also says what it changes and what it costs (cost as words).
 export type DecisionOption = { n: number; label: string; recommended: boolean; effect?: string; cost?: string };
 // PLA-I36-8: a PO's plan for an order.
@@ -337,6 +343,10 @@ export type Decision = {
   final?: FinalCard;
   // PLA-I108 (join): the review of an initiative on one branch carries its single before-and-after pass (PLA-I108-3).
   fotos?: FotosDelCambio; // PLA-I109-2: the initiative's photos of the change
+  // PLA-I125-4: what Plania found when it tested the version this review is about (finalResult). An answer names its commit.
+  resultado?: Result;
+  /** With resultado: the initiative's own title, for a card drawn away from its page. */
+  iniciativa?: string;
   // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
@@ -820,7 +830,7 @@ async function ticketRows(db: Db, since: Date, slugById: Map<string, Project>): 
 
 async function questionRows(db: Db, since: Date, slugById: Map<string, Project>, companyPaused: boolean): Promise<Decision[]> {
   const rows = await db
-    .select({ q: questions, key: tasks.key })
+    .select({ q: questions, key: tasks.key, titled: tasks.title })
     .from(questions)
     .innerJoin(tasks, eq(tasks.id, questions.taskId))
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
@@ -831,22 +841,23 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
   const { closes, fotos } = await finalFotos(db, reviewIds);
   const finals = await finalCards(db, reviewIds).catch(() => new Map<string, FinalCard>());
   const withPo = await questionsWithPo(db).catch(() => new Set<string>());
-  for (const { q, key } of rows) {
+  for (const { q, key, titled } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
     if (!q.answeredAt && withPo.has(q.id)) continue;
     const cierre = closes.get(q.id);
     const final = finals.get(q.id);
+    const resultado = fotos.has(q.id) ? await finalResult(db, p.slug, key).catch(() => null) : null;
     out.push({
       id: `q-${q.id}`,
       project: p.slug,
       title: firstLine(q.question, 200),
       kind: "question",
       options: q.options.length ? q.options.map((label, i) => ({ n: i + 1, label, recommended: false })) : null,
-      actions: q.answeredAt ? [] : q.options.length ? ["elegir", "responder", "descartar"] : ["responder", "descartar"],
+      actions: q.answeredAt ? [] : q.options.length ? ["elegir", ...(resultado?.state === "ready" ? (["arreglar"] as const) : []), "responder", "descartar"] : ["responder", "descartar"],
       // PLA-197: a dismissed question reads as dismissed, never as an answer.
-      state: !q.answeredAt ? null : q.answer === DISMISSED_ANSWER ? { action: "descartar", at: q.answeredAt.toISOString(), result: {} } : { action: "responder", at: q.answeredAt.toISOString(), result: { answer: q.answer } },
+      state: !q.answeredAt ? null : q.answer === DISMISSED_ANSWER ? { action: "descartar", at: q.answeredAt.toISOString(), result: {} } : { action: "responder", at: q.answeredAt.toISOString(), result: { answer: q.answer === null ? null : sinMarcas(q.answer) } },
       at: q.askedAt.toISOString(),
       ref: key,
       detail: q.humanOnly ? say(DECISION_WORDS).onlyYou : null,
@@ -857,6 +868,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       ...(cierre ? { cierre } : {}),
       ...(final ? { final } : {}),
       ...(fotos.has(q.id) ? { fotos: fotos.get(q.id) } : {}),
+      ...(resultado ? { resultado, iniciativa: titled } : {}),
     });
   }
   return out;
@@ -967,7 +979,7 @@ export async function decisionsRead(db: Db, now = new Date(), inboxed?: Map<stri
 
 // ---- acting
 
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown; shape?: string; parent?: string };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown; shape?: string; parent?: string; commit?: string; fix?: string[]; bien?: string[] };
 export type DecisionRefusal = { error: string; status: 400 | 404 | 409; hint: string; [k: string]: unknown };
 export type DecisionDone = { ok: true; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 
@@ -1300,6 +1312,12 @@ async function actOnTicket(db: Db, id: string, taskId: string, input: DecisionIn
   return after(db, id, { action: input.action, at: new Date().toISOString(), result: { ticket: t.key, status } });
 }
 
+/** The plain answer route's words on a final review (src/api/routes.ts); null when the question is any other. */
+export async function answerReviewHere(db: Db, questionId: string, text: string): Promise<DecisionDone | DecisionRefusal | null> {
+  if (!UUID.test(questionId) || !(await isFinalReview(db, questionId))) return null;
+  return actOnQuestion(db, `q-${questionId}`, questionId, { action: "responder", text });
+}
+
 async function actOnQuestion(db: Db, id: string, qid: string, input: DecisionInput): Promise<DecisionDone | DecisionRefusal> {
   const [q] = await db.select().from(questions).where(eq(questions.id, qid)).limit(1);
   if (!q) return refuse("DECISION_NOT_FOUND", say(DECISION_WORDS).decisionGone, 404);
@@ -1327,9 +1345,21 @@ async function actOnQuestion(db: Db, id: string, qid: string, input: DecisionInp
   } else if (input.action === "responder") {
     text = input.text?.trim() ?? "";
     if (!text) return refuse("TEXT_REQUIRED", say(DECISION_WORDS).writeAnswer);
+  } else if (input.action === "arreglar" && (await isFinalReview(db, q.id))) {
+    text = "";
   } else return refuse("INVALID_ACTION", say(DECISION_WORDS).questionHere, 400);
+  // PLA-I125-5: what he pointed at, on the review's photos or on the live app, goes with his answer to whoever builds.
+  // Approving with something pointed at would lose it, so it is not taken as an approval.
+  const marcas = cleanMarcas(input.marcas);
+  const ok = ([MODULE_REVIEW_WORDS.es.ok, MODULE_REVIEW_WORDS.en.ok] as string[]).includes(text);
+  if (marcas.length && ok) return refuse("INVALID_OPTION", say(DECISION_WORDS).okWithMarks, 400);
   try {
-    await answer(db, { project: p!.slug, question_id: q.id, answer: text }, { ...webCtx, tool: "screen.decision_answer" });
+    // PLA-I125-4: a final review is answered about one version: what is approved, waived and sent back goes with it.
+    if (marcas.length || (await isFinalReview(db, q.id))) {
+      const out = await answerReview(db, p!, q, { kind: input.action === "arreglar" ? "fix" : ok ? "approve" : "other", text, commit: input.commit, fix: input.fix, bien: input.bien, marcas: input.marcas });
+      if ("error" in out) return refuse(out.error, out.hint, out.status, { commit: out.commit ?? null });
+      text = out.answer;
+    } else await answer(db, { project: p!.slug, question_id: q.id, answer: text }, { ...webCtx, tool: "screen.decision_answer" });
   } catch (e) {
     if (e instanceof ToolError) return refuse(e.code, say(DECISION_WORDS).answerRefused, 409, e.detail);
     throw e;
@@ -1337,7 +1367,7 @@ async function actOnQuestion(db: Db, id: string, qid: string, input: DecisionInp
   // PLA-I108-6: a module review answered lands its initiative now, not on the next heartbeat minute, so «Publicar» on
   // the same card finds it in the test copy.
   await (await import("./landing.js")).landAfterReview(db, q.id);
-  return after(db, id, { action: input.action, at: new Date().toISOString(), result: { answer: text } });
+  return after(db, id, { action: input.action, at: new Date().toISOString(), result: { answer: sinMarcas(text) } });
 }
 
 // PLA-I36-2: a manual step, marked done as Bandeja does (the ticket may go back to Ready at once).

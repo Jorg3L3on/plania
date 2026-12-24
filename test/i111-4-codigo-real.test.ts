@@ -28,7 +28,7 @@ const { runSession } = await import("../src/runner/run-session.js");
 const { saveMap } = await import("../src/screen/map/store.js");
 const { reconcile, viewOnScreens, STEP_REACH } = await import("../src/captures/codigo-real.js");
 const one = await import("../src/runner/one-branch.js");
-const { fotosDelCambio } = await import("../src/captures/fotos-cambio.js");
+const { finalProof } = await import("../src/captures/proof.js");
 const { cambioOf } = await import("../src/captures/muestra.js");
 const { mismatchedOf } = await import("../src/asking/at-end.js");
 const { ROUTE_MISMATCH } = await import("../src/mcp/ideas.js");
@@ -330,7 +330,7 @@ describe("the same commit delivered again, short and then whole", () => {
     assert.deepEqual(await evs(key, one.STEP_COMMITS_EVENT), first, "no second range");
     const t = await row(key);
     assert.deepEqual([t.cambio, t.se_ve, t.muestra?.vistas.map((v: Json) => v.key)], ["se_ve", true, ["carrito"]]);
-    const paso = (await fotosDelCambio(db, P, ini))!.pasos.find((p) => p.key === key)!;
+    const paso = (await finalProof(db, P, ini))!.pasos.find((p) => p.key === key)!;
     assert.deepEqual(paso.fotos.map((f) => f.viewport), ["desktop", "phone"]);
   });
 

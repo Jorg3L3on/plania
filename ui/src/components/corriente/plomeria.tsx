@@ -18,6 +18,7 @@ import { seatName, thousands } from "@/lib/corriente";
 import { tableroView } from "@/lib/maquinas";
 import { logWords } from "@/lib/calidad";
 import { AYUDA, EXPORT_ALL_URL, HELP_REPORT_URL } from "@/lib/ayuda";
+import { descarga } from "@/lib/llave";
 import { PLOMERIA } from "@/lib/plomeria-words";
 import { slowLine } from "@/lib/maquina-lenta";
 import { getLanguage, words, type Language } from "@/lib/i18n";
@@ -502,13 +503,13 @@ export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbi
         <section className="mqn-col" style={{ gap: 10 }} aria-label={ayuda.title} data-block="ayuda">
           <div className="mqn-pl-downloads">
             <div>
-              <a className="mqn-link" href={HELP_REPORT_URL} download data-control="informe-ayuda">
+              <a className="mqn-link" {...descarga(HELP_REPORT_URL)} data-control="informe-ayuda">
                 {ayuda.report}
               </a>
               <span className="mqn-note sm">{ayuda.reportCap}</span>
             </div>
             <div>
-              <a className="mqn-link" href={EXPORT_ALL_URL} download data-control="exportar-todo">
+              <a className="mqn-link" {...descarga(EXPORT_ALL_URL)} data-control="exportar-todo">
                 {ayuda.exportAll}
               </a>
               <span className="mqn-note sm">{ayuda.exportAllCap}</span>

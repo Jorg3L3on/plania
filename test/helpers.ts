@@ -4,6 +4,8 @@ import { rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import pg from "pg";
+import { noneRevoked } from "../src/auth/revoked.js";
+import { PAGE_KEY_HEADER, pageKey, sessionIn } from "../src/auth/session.js";
 import { resetPool } from "../src/db/client.js";
 import { MemoryCaminoKeyStore, useCaminoKeyStore } from "../src/camino/keys.js";
 import { migrate, readMigrations } from "../src/db/migrate.js";
@@ -27,13 +29,32 @@ export const TEST_READ_TOKEN = "test-read-token";
 export const TEST_CI_TOKEN = "test-ci-token";
 
 // Must run before the app reads its env, so call it at module top level before importing src/.
+// PLA-394: a browser names the page behind every write, and the server refuses a signed-in write that names none. A test
+// that sends the owner's cookie and says nothing of the page is Plania's own screen; one about the page says so itself.
+class ScreenRequest extends Request {
+  constructor(input: ConstructorParameters<typeof Request>[0], init?: RequestInit) {
+    super(input, init);
+    const h = this.headers;
+    if (!/^(GET|HEAD)$/.test(this.method) && h.has("cookie") && !h.has("origin") && !h.has("sec-fetch-site")) h.set("origin", new URL(this.url).origin);
+    const session = h.has(PAGE_KEY_HEADER) ? null : sessionIn(h.get("cookie"));
+    if (session) h.set(PAGE_KEY_HEADER, pageKey(session.value));
+  }
+}
+const PlainRequest = globalThis.Request;
+/** A request with what the caller wrote and nothing else, for app.fetch: what a page or a program that is not Plania's
+ *  sends. test/pla-394-*.ts use it; test/pla-394-pantalla.test.ts runs the screen's own code against the server. */
+export const bareRequest = (input: string, init?: RequestInit): Request => new PlainRequest(input, init);
+
 export function useTestEnv(): void {
+  globalThis.Request = ScreenRequest;
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   process.env.MCP_BEARER_TOKEN = TEST_BEARER;
   process.env.MCP_READ_TOKEN = TEST_READ_TOKEN;
   process.env.PLANIA_CI_TOKEN = TEST_CI_TOKEN;
   process.env.SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes";
   process.env.PLANIA_JOBS = "0";
+  // PLA-399: a server that has not read the list of ended sessions lets nobody in; here it read an empty one.
+  noneRevoked();
   // PLA-I108-7: without PLANIA_TZ the server counts in the machine's zone; tests do not depend on the machine
   // they run on. A test of the zone itself deletes this or passes its own env.
   process.env.PLANIA_TZ ??= "UTC";

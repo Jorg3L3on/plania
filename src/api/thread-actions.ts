@@ -29,6 +29,7 @@ import { enqueueWake } from "../runner/events.js";
 import { queueRetro } from "../runner/retro.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "../runner/start-branch.js";
 import { refreshAfterMerge } from "../captures/prueba.js";
+import { sameCommit } from "../captures/version.js";
 import type { ThreadRef } from "../runner/threads.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -41,6 +42,7 @@ export const THREAD_ACTION_WORDS = defineWords({
     changesNote: (text: string) => `Cambios que pide ${ownerEs()}: ${text}`,
     baseNotWork: "El PR no apunta a la rama de trabajo: desde aquí solo se fusiona ahí.",
     stackFirst: (title: string) => `Primero acepta «${title}»: este paso está construido encima de él.`,
+    notApproved: "La rama cambió después de tu visto bueno: te llega otra revisión de lo que hay ahora.",
     prNotOpen: (n: unknown) => `El PR #${n} está cerrado sin fusionar: pide cambios o abre otro.`,
     noMergeCommit: "GitHub no muestra el commit de fusión.",
     mergeFailed: "No se pudo fusionar el PR.",
@@ -63,6 +65,7 @@ export const THREAD_ACTION_WORDS = defineWords({
     changesNote: (text: string) => `Changes ${ownerName("en")} asks for: ${text}`,
     baseNotWork: "The PR does not aim at the working branch: from here it only merges there.",
     stackFirst: (title: string) => `Accept «${title}» first: this step is built on top of it.`,
+    notApproved: "The branch changed after your approval: a new review of what is there now reaches you.",
     prNotOpen: (n: unknown) => `PR #${n} was closed without merging: ask for changes or open another.`,
     noMergeCommit: "GitHub does not show the merge commit.",
     mergeFailed: "The PR could not be merged.",
@@ -129,7 +132,8 @@ export type PrMerge =
   | { kind: "conflict"; repo: string; number: number; base: string }
   | { kind: "refused"; refusal: ActionRefusal };
 
-export async function mergePr(db: Db, project: typeof projects.$inferSelect, url: string): Promise<PrMerge> {
+// PLA-I125-4: only, the version that was approved: a pull request that ends anywhere else is not merged.
+export async function mergePr(db: Db, project: typeof projects.$inferSelect, url: string, only: string | null = null): Promise<PrMerge> {
   const [, repo, number] = PR.exec(url)!;
   const base = startBranchOf(project.settings);
   const gh = async (step: string, args: string[]) => {
@@ -154,6 +158,7 @@ export async function mergePr(db: Db, project: typeof projects.$inferSelect, url
     return { kind: "merged", already: true, sha: done.mergeCommit?.oid ?? null, url: view.url || url, ...at };
   }
   if (view.state !== "OPEN") return { kind: "refused", refusal: refuse("PR_NOT_OPEN", w().prNotOpen(number), { state: view.state }) };
+  if (only && !sameCommit(view.headRefOid, only)) return { kind: "refused", refusal: refuse("REVIEW_VERSION_CHANGED", w().notApproved, { head: view.headRefOid, approved: only }) };
   // PLA-108 (guided test PLA-86): MIA-I10-5 conflicted with sandbox after MIA-40 was accepted, and Aceptar only said
   // «No se pudo fusionar: revisa el PR», a step the owner cannot take. A conflict goes back to Taller to bring the
   // branch up to date, and the owner is told so.
@@ -368,6 +373,11 @@ async function reply(db: Db, msg: ThreadMessage, text: string): Promise<ActionDo
   const [q] = await db.select().from(questions).where(eq(questions.id, msg.questionId)).limit(1);
   if (!q) return refuse("NO_QUESTION", w().questionGone);
   if (q.answeredAt) return refuse("ALREADY_ANSWERED", w().answered, { answer: q.answer });
+  // PLA-I125-7: a final review is approved about one version, whatever door the words come in by, and a thread names none:
+  // approving here is refused; any other words go to the product owner and decide nothing by themselves (PLA-398). Loaded
+  // when asked for: the decisions' file reaches this one.
+  const review = await (await import("./company-decisions.js")).answerReviewHere(db, q.id, text);
+  if (review) return "error" in review ? refuse(review.error, review.hint) : record(db, msg, { action: "responder", at: new Date().toISOString(), result: { question_id: q.id, answer: (review.state.result as { answer?: string }).answer ?? text } });
   const [project] = await db.select().from(projects).where(eq(projects.id, q.projectId)).limit(1);
   await answer(db, { project: project!.slug, question_id: q.id, answer: text }, { ...webCtx, tool: "screen.thread_answer" });
   return record(db, msg, { action: "responder", at: new Date().toISOString(), result: { question_id: q.id, answer: text } });

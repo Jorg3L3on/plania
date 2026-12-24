@@ -130,3 +130,8 @@ commit (a `step.accepted` newer than its newest `step.commits`), the close passe
   bought.
 - A conflict with the start branch is met once per initiative, at the close, instead of once per step and per accept.
 - The owner's accept of a step is a judgement, not a merge: what lands is the whole initiative, once (PLA-I99-12).
+
+## Amended by PLA-I125 (2026-12-23)
+
+The photo pass row above is history: no «antes» is taken (PLA-I109). The close photographs the initiative's final commit in a
+room of its own, not in the initiative's folder: see [0026](0026-a-final-review-shows-proof-from-one-room-through-one-reader.md).

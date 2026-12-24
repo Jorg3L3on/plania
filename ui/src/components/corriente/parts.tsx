@@ -18,7 +18,7 @@ export const Btn = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButton
 });
 
 /** A link that looks like a button (navigation, never an action). */
-export const BtnLink = ({ to, kind = "secondary", className, children, ...rest }: { to: string; kind?: BtnKind; className?: string; children: ReactNode } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href">) => (
+export const BtnLink = ({ to, kind = "secondary", className, children, ...rest }: { to: string; kind?: BtnKind; className?: string; state?: unknown; children: ReactNode } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href">) => (
   <Link to={to} className={cls("cor-btn", kind, className)} {...rest}>
     {children}
   </Link>

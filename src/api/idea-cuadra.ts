@@ -13,9 +13,8 @@ import { ST } from "../state/status.js";
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
-import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb, type Db } from "../db/client.js";
 import { events, projects, tasks, type Task } from "../db/schema.js";
 import { findProject } from "../mcp/queries.js";
@@ -148,7 +147,7 @@ const CuadraBody = z.object({ id: z.string().min(1).max(40), answer: z.string().
 export const ideaCuadraRoutes = new Hono();
 ideaCuadraRoutes.post("/projects/:slug/ideas/:key/cuadra", async (c) => {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "FORBIDDEN", hint: "settling an assumption is the owner's screen only" }, 403);
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   if (!c.req.header("Content-Type")?.startsWith("application/json")) return c.json({ error: "JSON_REQUIRED" }, 415);
   const input = CuadraBody.safeParse(await c.req.json().catch(() => undefined));
   if (!input.success) return c.json({ error: "INVALID_BODY" }, 400);

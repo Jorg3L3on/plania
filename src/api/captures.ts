@@ -11,10 +11,17 @@
 //   GET  /api/projects/:slug/entrega               the copy's read (null when off)
 //   POST /api/projects/:slug/entrega/encender      {key}: start the copy of that delivery (its ticket's branch)
 //   POST /api/projects/:slug/entrega/apagar        turn it off
+// PLA-I125-5: the live app of a final review (src/captures/sala-viva.ts):
+//   GET  /api/projects/:slug/sala/:key             its state, its address and what the owner asked for
+//   GET  /api/projects/:slug/resultado/:key        PLA-I125-4: what Plania found when it tested the version under review
+//   POST /api/projects/:slug/sala/:key             {action}: abrir, usar, cerrar, or marcar with a pin on the live app
+//   GET  /api/projects/:slug/captures/:id/detalles PLA-I125-6: how one photo was taken
+//   GET  /api/projects/:slug/camara                PLA-I125-6: what could not be photographed, why, and the last rehearsal
 // PLA-I74-6: «Revisar proyecto» (src/captures/revision.ts):
 //   GET  /api/projects/:slug/revision              the last check-up, the one running, the measured waits
 //   POST /api/projects/:slug/revision              start one (202), or say one is already running
 import { Hono, type Context } from "hono";
+import { ownPage } from "../auth/origin.js";
 import { withDb } from "../db/client.js";
 import { ToolError } from "../mcp/errors.js";
 import { apagar, apagarEntrega, encender, entregaRead, pruebaRead, tomar } from "../captures/prueba.js";
@@ -22,6 +29,9 @@ import { warmEntrega } from "../captures/entrega.js";
 import { assertKey, probadorRead } from "../captures/probador.js";
 import { startVivo, vivoRead } from "../captures/vivo.js";
 import { preguntar } from "../captures/preguntas.js";
+import { camaraDe, detallesDe } from "../captures/detalles.js";
+import { finalResult } from "../captures/proof.js";
+import { abrirSala, cerrarSala, salirSala, seguirSala, leerSala, marcarSala, usarSala } from "../captures/sala-viva.js";
 import { imagenBytes, imagenesRead } from "../captures/imagenes.js";
 import { latestStills, stillFile } from "../captures/store.js";
 import { revisionRead, startRevision } from "../captures/revision.js";
@@ -99,7 +109,7 @@ captureRoutes.post("/:slug/entrega/encender", async (c) => {
 captureRoutes.get("/:slug/entrega/vivo", (c) => c.json({ vivo: vivoRead(c.req.param("slug")) }));
 captureRoutes.post("/:slug/entrega/vivo", async (c) => {
   try {
-    return c.json({ vivo: await withDb((db) => startVivo(db, c.req.param("slug"))) });
+    return c.json({ vivo: await withDb((db) => startVivo(db, c.req.param("slug"), ownPage(c.req.raw))) });
   } catch (e) {
     return fail(c, e);
   }
@@ -107,6 +117,42 @@ captureRoutes.post("/:slug/entrega/vivo", async (c) => {
 captureRoutes.post("/:slug/entrega/apagar", async (c) => {
   try {
     return c.json({ entrega: null, prueba: await withDb((db) => apagarEntrega(db, c.req.param("slug"))) });
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+captureRoutes.get("/:slug/resultado/:key", async (c) => {
+  try {
+    const r = await withDb((db) => finalResult(db, c.req.param("slug"), assertKey(c.req.param("key"))));
+    return r ? c.json(r) : c.json({ error: "TASK_NOT_FOUND" }, 404);
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+captureRoutes.get("/:slug/sala/:key", async (c) => {
+  try {
+    return c.json(await withDb((db) => leerSala(db, c.req.param("slug"), assertKey(c.req.param("key")))));
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+captureRoutes.post("/:slug/sala/:key", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { action?: unknown; marca?: unknown; pagina?: unknown };
+  try {
+    const slug = c.req.param("slug");
+    const key = assertKey(c.req.param("key"));
+    if (body.action === "marcar") return c.json({ marca: await withDb((db) => marcarSala(db, slug, key, body.marca)) });
+    // Which of his pages asks: a name it gave itself (PLA-394).
+    const pagina = typeof body.pagina === "string" ? body.pagina.slice(0, 64) : "";
+    // The page that asks is the page that may frame the app: Plania's own, or the request did not get here (PLA-394).
+    if (body.action === "abrir") return c.json(await withDb((db) => abrirSala(db, slug, key, ownPage(c.req.raw) ?? undefined, pagina)));
+    if (body.action === "usar") usarSala(slug, key);
+    else if (body.action === "sigo") seguirSala(slug, key, pagina);
+    else if (body.action === "salir") salirSala(slug, key, pagina);
+    else if (body.action === "cerrar") await cerrarSala(slug, key, pagina);
+    else return c.json({ error: "INVALID_FILTER", field: "action" }, 400);
+    return c.json({ ok: true });
   } catch (e) {
     return fail(c, e);
   }
@@ -152,6 +198,17 @@ captureRoutes.post("/:slug/probador/:key/preguntar", async (c) => {
   } catch (e) {
     return fail(c, e);
   }
+});
+
+// PLA-I125-6: how one photo was taken, for whoever programs, and the project's camera in Ajustes (src/captures/detalles.ts).
+captureRoutes.get("/:slug/captures/:id/detalles", async (c) => {
+  const id = c.req.param("id");
+  const read = /^[0-9a-f-]{36}$/.test(id) ? await withDb((db) => detallesDe(db, c.req.param("slug"), id)) : null;
+  return read ? c.json(read) : c.json({ error: "NOT_FOUND" }, 404);
+});
+captureRoutes.get("/:slug/camara", async (c) => {
+  const read = await withDb((db) => camaraDe(db, c.req.param("slug")));
+  return read ? c.json(read) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
 });
 
 captureRoutes.get("/:slug/captures/:file", async (c) => {

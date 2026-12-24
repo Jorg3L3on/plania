@@ -31,8 +31,8 @@ const { machineSignIn, accessDenied } = await import("../src/captures/access.js"
 const { say } = await import("../src/words.js");
 const { defaultGit } = await import("../src/runner/worktree.js");
 const { ONE_BRANCH_EVENT } = await import("../src/runner/one-branch.js");
-type Browser = import("../src/captures/chrome.js").Browser;
-type SavedCookie = import("../src/captures/chrome.js").SavedCookie;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
+type SavedCookie = import("../src/captures/camara/tipos.js").SavedCookie;
 type LookDeps = import("../src/captures/look.js").LookDeps;
 type Json = Record<string, any>;
 

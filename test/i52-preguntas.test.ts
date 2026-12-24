@@ -41,7 +41,7 @@ before(async () => {
   const [p] = (await raw.query(`select id from projects where slug = 'zigzag'`)).rows;
   const [tr] = (await raw.query(`select id from tasks where key = $1`, [key])).rows;
   for (const [vp, w, h] of [["desktop", 1280, 800], ["phone", 390, 844]] as const) {
-    await store.recordStill(db, "zigzag", { projectId: p.id, taskId: tr.id, runId: crypto.randomUUID(), pageKey: "sucursales", pageLabel: "Sucursales", path: "/panel/sucursales", viewport: vp, width: w, height: h, commit: null, branch: null, actor: ctx.actor, side: "mira", dirty: false, ok: true, png: solid(w, h), url: null });
+    await store.recordStill(db, "zigzag", { projectId: p.id, taskId: tr.id, runId: crypto.randomUUID(), pageKey: "sucursales", pageLabel: "Sucursales", path: "/panel/sucursales", viewport: vp, width: w, height: h, commit: "c".repeat(40), branch: null, actor: ctx.actor, side: "mira", dirty: false, ok: true, png: solid(w, h), url: null });
   }
   const { thread } = await resolveThread(db, "zigzag");
   const [m] = (await raw.query(`insert into thread_messages (thread_id, author_agent, author_role, body, links) values ($1, 'taller-zigzag', 'taller', 'Listo', $2::jsonb) returning id`, [thread.id, JSON.stringify([{ kind: "ticket", ref: key, title: "Pantalla" }, { kind: "pr", ref: "https://github.com/x/zigzag/pull/3", title: "PR" }])])).rows;

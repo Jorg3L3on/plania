@@ -8,6 +8,8 @@ src/pedidos/consultas.ts | «…» in consultaPrompt only quotes the owner's own
 src/lib/scan/wallets.ts | detector data: the diff scanner's finding labels for wallet shapes, a developer tool's report, not the screen
 src/lib/scan/patterns.ts | detector data: the diff scanner's personal-data finding labels (CLABE, RFC, tarjeta), a developer tool's report, not the screen
 src/maquinas/llaves.ts | "ejemplo" and "código" are Llave.from enum values the screen matches on (data)
+src/captures/camara/entera.ts | detector false positive: JavaScript run inside the browser (the scroll through the page), no sentence there
+src/captures/sala-viva.ts | detector false positive: JavaScript run inside the browser (finds the element a pin is on), no sentence there
 src/captures/run.ts | the flagged literals are JavaScript run inside the browser (the login fill, the fill/select action, clickScript), not sentences
 src/maquinas/reader.ts | detector false positive at runIn: the template ${r.stdout}\n${r.stderr} and the code after it read as text; no sentence there
 src/api/places.ts | the Spanish place names are lookup keys (callers pass them in Spanish and old scopes store them); placeEn says them in English
@@ -31,4 +33,5 @@ src/mcp/ask-guard.ts | detector data: TECHNICAL and the PLA-337 pattern match wo
 src/mcp/protocol.ts | PLA-I108-6: the protocol is agent-only English naming the screen's «Al final» level
 src/screen/map/sample.ts | PLA-I110-1: a sample app's part and piece names («Administración», «Tarjeta de producto») are fixture data, shown only on demo projects
 src/mcp/route.ts | PLA-I111-2: detector data: SCREEN_WORDS and BEHAVIOUR_WORDS match an idea's words in both languages; «…» only quotes the matched word or an example inside agent-only English hints
-src/captures/loading.ts | PLA-383: detector data: JavaScript run inside the browser that matches an app's own loading words in both languages («cargando», «loading»); no sentence the owner or an agent reads
+src/captures/veredicto/pagina.ts | detector false positive: JavaScript run inside the browser (what a page says and where), no sentence there
+src/captures/veredicto/pedido.ts | PLA-I125-3: detector data: SMALL is the list of small words of both languages an item's text is compared without

@@ -34,6 +34,7 @@ Rules for items
   handles exactly; never make one up. Omit about when no handle fits.
 - At most {{MAX_ITEMS_PER_APP}} items per app (blockers and needs_you first). Merge related things into one item.
 - For each entry in facts.source_errors, add ONE "cross" needs_you item that says what is missing and the fix.
+- Leave facts.camera_rehearsal alone: Plania adds that item itself when the rehearsal failed.
 - Inside each status, most urgent first.
 
 Return only JSON that matches the schema. No prose.

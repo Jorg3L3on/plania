@@ -335,7 +335,7 @@ export const ListoCard = ({ v, reading, after, empty, foot }: { v: PasoView; rea
                     </span>
                     {/* PLA-I101-5: let go without proof; never the green of a done check. */}
                     {c.waived !== undefined && <span className="fs-waived">{c.waived ? w.waivedWhy(c.waived) : w.waived}</span>}
-                    {c.waiting && <span className="fs-waived" data-waiting-photos>{w.waitingPhotos}</span>}
+                    {c.waiting && <span className="fs-waived" data-waiting-photos>{c.owner ? w.waitingOwner : w.waitingPhotos}</span>}
                     {after?.(j)}
                   </li>
                 ))}

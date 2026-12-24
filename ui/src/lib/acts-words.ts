@@ -26,6 +26,12 @@ export const ACTS_WORDS = defineWords({
       INVALID_ACTION: "Eso no se puede hacer aquí. Recarga la página y vuelve a intentarlo.",
       PR_NOT_OPEN: "El PR está cerrado sin fusionar: pide ajuste o que Taller abra otro.",
       NO_TICKET: "El mensaje no enlaza un paso.",
+      // PLA-I125-4: the final review, answered about one exact version.
+      REVIEW_VERSION_CHANGED: "Hay una versión más nueva que la que estabas viendo. Míralo otra vez antes de decidir.",
+      REVIEW_COMMIT_REQUIRED: "No quedó claro qué versión estabas viendo. Recarga la página y vuelve a intentarlo.",
+      REVIEW_NOT_TESTED: "Esta versión todavía no está probada. Apruébala con las fotos o pide cambios con tus palabras.",
+      REVIEW_ITEM_UNKNOWN: "El resultado cambió mientras lo veías. Recarga la página y vuelve a elegir.",
+      REVIEW_NOTHING_TO_FIX: "No elegiste nada que arreglar.",
     } as Record<string, string>,
     start: {
       queued: "Quedó en fila: arranca en cuanto haya lugar.",
@@ -91,6 +97,11 @@ export const ACTS_WORDS = defineWords({
       INVALID_ACTION: "That can't be done here. Reload the page and try again.",
       PR_NOT_OPEN: "The PR was closed without merging: ask for changes or have Taller open another.",
       NO_TICKET: "The message doesn't link to a step.",
+      REVIEW_VERSION_CHANGED: "There is a newer version than the one you were looking at. Look again before you decide.",
+      REVIEW_COMMIT_REQUIRED: "It was not clear which version you were looking at. Reload the page and try again.",
+      REVIEW_NOT_TESTED: "This version is not tested yet. Approve it with the photos, or ask for changes in your own words.",
+      REVIEW_ITEM_UNKNOWN: "The result changed while you were looking. Reload the page and choose again.",
+      REVIEW_NOTHING_TO_FIX: "You chose nothing to fix.",
     },
     start: {
       queued: "Queued: it starts as soon as there is room.",

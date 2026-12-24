@@ -2,6 +2,8 @@
 // a Bearer (any agent token, a run's token) is 403 even with a cookie, no cookie is 401. No MCP tool reaches these.
 //   GET  /api/screen/setting                 {screen}: "nueva" (default, PLA-374) or "compania"
 //   PUT  /api/screen/setting {screen}        the owner's switch
+//   GET  /api/screen/review                  {review}: "wrong" (default), "all" or "live": «Cómo revisas» (PLA-I125-4)
+//   PUT  /api/screen/review {review}         the owner's choice
 //   GET  /api/screen                         the header's facts and Te toca's cards (src/screen/read.ts)
 //   POST /api/screen/stop                    «Parar todo» (src/screen/stop-all.ts) → {paused, already, stopped, lines}
 //   POST /api/screen/delete/:id {name, code} Borrar on a delivery that deletes data: the name and the code the screen
@@ -9,12 +11,12 @@
 // Resuming is Compañía's own switch (POST /api/company/switch {paused: false}). Producto's map (PLA-I86-7) adds its own
 // read here.
 import { Hono, type Context } from "hono";
-import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb } from "../db/client.js";
 import { actOnDecision, decisionsRead } from "./company-decisions.js";
 import { deletingCard, screenRead } from "../screen/read.js";
+import { REVIEW_MODES, readReviewMode, setReviewMode } from "../screen/review-mode.js";
 import { SCREENS, readScreen, setScreen } from "../screen/setting.js";
 import { stopEverything, type StopAllDeps } from "../screen/stop-all.js";
 import { deleteConfirmed, ownerLine } from "../../ui/src/lib/pantalla.js";
@@ -29,7 +31,7 @@ export const setStopAllDeps = (d: StopAllDeps | null): void => {
 
 screenRoutes.use("*", async (c, next) => {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "FORBIDDEN", hint: "the owner's screen only" }, 403);
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return next();
 });
 
@@ -46,6 +48,14 @@ screenRoutes.put("/setting", async (c) => {
   const b = await body(c, z.object({ screen: z.enum(SCREENS) }).strict());
   if (b instanceof Response) return b;
   return c.json({ screen: await withDb((db) => setScreen(db, b.screen)) });
+});
+
+screenRoutes.get("/review", async (c) => c.json({ review: await withDb((db) => readReviewMode(db)) }));
+
+screenRoutes.put("/review", async (c) => {
+  const b = await body(c, z.object({ review: z.enum(REVIEW_MODES) }).strict());
+  if (b instanceof Response) return b;
+  return c.json({ review: await withDb((db) => setReviewMode(db, b.review)) });
 });
 
 screenRoutes.get("/", async (c) => c.json(await withDb((db) => screenRead(db, stopDeps.now?.() ?? new Date()))));

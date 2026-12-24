@@ -1,3 +1,6 @@
+import { MAX_PROPOSALS, proposeFindings } from "../captures/veredicto/proponer.js";
+import { PROPOSAL_KINDS } from "../captures/veredicto/tipos.js";
+import { REPEATED_NEEDS } from "../captures/veredicto/texto.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { appSecrets } from "./app-secrets.js";
 import { refuseSecretText } from "./secret-text.js";
@@ -756,7 +759,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "It answers in seconds: the project's checks (settings.qa.verify) are not run here. They run after it, outside your run, on a clean checkout of the delivered commit (the one result.commit names, else the workspace's HEAD), so uncommitted work is not checked. The answer carries verification {state, commit, checks}: queued, or pass when that commit already passed them. A failing check sends the step back to Ready with the failing output in its note and your session is resumed: fix, commit, finish again. Only a project that keeps its checks inside finish (settings.qa.verify_on_finish true) runs them here and refuses with VERIFY_FAILED.",
         "version: the one you read (STALE_VERSION if it moved); omit it to take the current one. note: the initiative's new next_action, when it changed.",
         "A branch that adds a numbered migration file must hold that number (reserve_sequence name 'migration'): MIGRATION_NOT_RESERVED, or MIGRATION_NUMBER_TAKEN when another ticket holds it.",
-        "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see. A view behind the login that the test account could not open at your last look of it is refused (MUESTRA_ACCESS: give the view as: \"<role>\", or fix the route, look again, then finish). No step is photographed after finish: your own look photos of the delivered commit are what the owner sees. Every muestra view names the part the change is in (scroll, or a #anchor in path: MUESTRA_PART_REQUIRED); a screen delivery needs a clean look photo of each view at desktop and phone, with that part found (CHANGE_PHOTOS_MISSING, PHOTO_PART_MISSING), and those photos close its visual checks (VISUAL_NEEDS_PHOTO names the views that lack one). A step whose plan says se_ve false sends no muestra (MUESTRA_NOT_EXPECTED). Where the project's app map was read, the diff decides through it: only the views that open a screen the diff reaches count (look at those), a step planned to show nothing whose diff reaches a screen needs a muestra (MUESTRA_REQUIRED names the screens) and the miss reaches the owner, a diff that reaches no screen takes no muestra, and a step whose reached screens all photograph the same as before your change (look before changing them) is internal: its photos are dropped. A step built in a folder of its own beside a sibling is joined onto the initiative's branch here: STEP_NOT_INTEGRATED names the files in conflict; merge the initiative's branch into yours, resolve, commit and call finish again.",
+        "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see. A view behind the login that the test account could not open at your last look of it is refused (MUESTRA_ACCESS: give the view as: \"<role>\", or fix the route, look again, then finish). No step is photographed after finish: your own look photos of the delivered commit are what the owner sees. Every muestra view names the part the change is in (scroll, or a #anchor in path: MUESTRA_PART_REQUIRED); a screen delivery needs a clean look photo of each view at desktop and phone, with that part found (CHANGE_PHOTOS_MISSING, PHOTO_PART_MISSING), and with them result.check_ns ticks the checks you looked at. A check that only asks for a thing to be on the screen stays open on a step of an initiative and does not stop finish: the test of the whole initiative closes it (waiting_photos in the answer). A step whose plan says se_ve false sends no muestra (MUESTRA_NOT_EXPECTED). Where the project's app map was read, the diff decides through it: only the views that open a screen the diff reaches count (look at those), a step planned to show nothing whose diff reaches a screen needs a muestra (MUESTRA_REQUIRED names the screens) and the miss reaches the owner, a diff that reaches no screen takes no muestra, and a step whose reached screens all photograph the same as before your change (look before changing them) is internal: its photos are dropped. A step built in a folder of its own beside a sibling is joined onto the initiative's branch here: STEP_NOT_INTEGRATED names the files in conflict; merge the initiative's branch into yours, resolve, commit and call finish again.",
       ].join(" "),
       inputSchema: {
         project,
@@ -1040,9 +1043,9 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Use it instead of starting the app or making a database yourself. Call it after the first working version, compare with the design and the Done when items, fix, and call it again; two or three rounds is normal.",
         "views: [{path, label?, key?, session? (behind the login: Plania signs in with the project's test user), as? (signed in as another test account of the project by its role, e.g. admin), follow?, acciones? [{click} | {fill, value}], scroll?}] as in finish's muestra, up to 8. viewports: only these sizes (names).",
         "datos: the muestra's datos (SQL of fake rows), loaded once into the copy's own database before the photos (one transaction; never the app's database), so a view that needs rows shows them. Give the same datos as the muestra: your photos are the ones the owner sees.",
-        "sign_in: true also answers sign_in {user, password, login_path, user_field, password_field}, valid only on this copy, with base_url, for a browser that walks the copy. from_file {path, label?, viewport?, page_path?}: store a PNG your browser saved (a state reached by clicking) as a still.",
-        "dirty: true means the photos include uncommitted changes: fine while iterating; photos that prove a delivery are taken after the commit. Cite stills in a visual result: attachments their image_url, check_ns the Done when items they prove.",
-        "LOOK_REFUSED (detail reason): no_capture_settings, not_your_ticket, no_worktree, no_views, bad_view, too_many_views, unknown_viewport, bad_file, machine_busy (the machine is running another build or checks and the copy was not started in time: keep working and look again in a few minutes), datos_failed (the datos did not load: detail error; fix the SQL and look again), migration_failed (your worktree's migrations did not apply to the copy: detail command, tail; fix the migration). LOOK_FAILED (detail step, error, tail): the machine could not start the copy; never your change's failure: finish the step and say so.",
+        "sign_in: true also answers sign_in {user, password, login_path, user_field, password_field}, valid only on this copy, with base_url, for a browser that walks the copy. from_file {path, label?, viewport?, page_path?}: store a PNG your browser saved (a state reached by clicking) as a still. It must be the size of the viewport it names (bad_file otherwise), and it is kept as a picture you handed in: a work photo, never proof of the final version.",
+        "dirty: true means the photos include uncommitted changes: fine while iterating; photos that prove a delivery are taken after the commit. Cite stills in a visual result: commit the one look answers (without it nothing is ticked), attachments their image_url, check_ns the Done when items they prove.",
+        "LOOK_REFUSED (detail reason): no_capture_settings, not_your_ticket, no_worktree, no_views, bad_view, too_many_views, unknown_viewport, bad_file, machine_busy (the machine is running another build or checks and the copy was not started in time: keep working and look again in a few minutes), datos_failed (the datos did not load: detail error; fix the SQL and look again), migration_failed (your worktree's migrations did not apply to the copy: detail command, tail; fix the migration). LOOK_FAILED (detail step, reason, owner, error, tail): the machine could not start the copy; never your change's failure: finish the step and say so.",
       ].join(" "),
       inputSchema: {
         project,
@@ -1225,12 +1228,45 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       description: [
         "Mark one Done when item as not going to be done, with the reason (it then counts as closed for In review and Done).",
         "The reason is the record at every status, including once the ticket is In review or later. An approval_id is ignored.",
-        "A visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner: anyone else gets WAIVE_VISUAL_FORBIDDEN and proves it with a visual result, or, once the owner has answered a question on this ticket to accept it, waives with that answer copied word for word in the reason.",
+        "A check that names what was asked for on a screen is waived only by the QA lane or the owner: anyone else gets WAIVE_VISUAL_FORBIDDEN and proves it with a visual result, or, once the owner has answered a question on this ticket to accept it, waives with that answer copied word for word in the reason.",
       ].join(" "),
       inputSchema: z.object({ project, actor, request_id, verbose, key, n: z.number().int(), reason: z.string().min(1) }).loose(),
       annotations: write,
     },
     writeHandler("waive_check", (input, ctx) => waiveCheck(db, input as Parameters<typeof waiveCheck>[1], ctx)),
+  );
+
+  server.registerTool(
+    "propose_findings",
+    {
+      description: [
+        "The QA run of an initiative's close: propose what is wrong on a screen, about the things that were asked (the keys in your brief). You propose, the page decides.",
+        "Plania checks each proposal against the page it photographed: kept ones reach the owner in Plania's own words; dropped ones are counted and never shown, with why (not_on_page, part_not_found, says_too_little, not_whole_line, asked_for, agrees, already_found). Do not send a dropped one again.",
+        `kind leftover: an old part still there that shows the same things as the asked one (other: its heading as the page shows it); the page confirms it when both lists share items. repeated: one other part says the same sentence (text: ${REPEATED_NEEDS}; the other part may say it inside a longer line; other optional). disagree: one value with two figures (label, copied). covered: a fixed bar hides it. overlap: something is painted over it. What is missing is not proposed: the page already said it. viewport when it is only on one size.`,
+        "Errors: REVIEWER_ONLY, VERDICT_NOT_OPEN, ASKED_NOT_FOUND, TOO_MANY_PROPOSALS.",
+      ].join(" "),
+      inputSchema: {
+        project,
+        actor,
+        request_id,
+        key: z.string().min(1).describe("The initiative's key"),
+        proposals: z
+          .array(
+            z.object({
+              asked: z.string().min(1).max(80),
+              kind: z.enum(PROPOSAL_KINDS),
+              other: z.string().min(1).max(120).optional().describe("The other part, by its heading on the page"),
+              text: z.string().min(1).max(400).optional().describe("The words, copied from the page"),
+              label: z.string().min(1).max(80).optional().describe("The value's name, copied from the page"),
+              viewport: z.enum(["desktop", "phone"]).optional(),
+            }),
+          )
+          .min(1)
+          .max(MAX_PROPOSALS),
+      },
+      annotations: write,
+    },
+    writeHandler("propose_findings", (input, ctx) => proposeFindings(db, input, ctx)),
   );
 
   server.registerTool(

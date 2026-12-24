@@ -269,8 +269,8 @@ describe("the session cookie behind tailscale serve", () => {
     assert.equal(await secure("http://mac.tail1234.ts.net/api/login", { "X-Forwarded-Proto": "https" }), true);
     assert.equal(await secure("http://localhost:3737/api/login"), false);
     assert.equal(await secure("http://127.0.0.1:3737/api/login"), false);
-    assert.equal(await secure("https://plania.example/api/login"), true);
-    assert.equal(await secure("http://plania.example/api/login"), false);
+    assert.equal(await secure("https://mac.tail1234.ts.net/api/login"), true);
+    assert.equal(await secure("http://mac.tail1234.ts.net/api/login"), false);
     assert.equal(await secure("http://127.0.0.1:3737/api/login", { "X-Forwarded-Proto": "http" }), false);
     const out = await app.request("http://127.0.0.1:3737/api/logout", { method: "POST", headers: { "X-Forwarded-Proto": "https" } });
     assert.match(out.headers.get("set-cookie") ?? "", /Max-Age=0.*Secure|Secure.*Max-Age=0/);

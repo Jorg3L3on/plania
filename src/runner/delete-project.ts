@@ -2,7 +2,7 @@
 // In order:
 //   1. Its switch goes off, so nothing new starts while it is being deleted.
 //   2. Its live runs are stopped through the runner's own stop path, and waited for (stopProjectRuns).
-//   3. Its folders under the worktrees root go: each runner worktree is removed through git in the product repo
+//   3. The rooms of its initiatives go, folder and database (src/captures/rooms.ts). Then its folders under the worktrees root go: each runner worktree is removed through git in the product repo
 //      (`git worktree remove --force`, then `prune`), and <root>/<slug> (scratch folders, the read copy) is deleted.
 //      The product repo's own checkout and its branches are never touched.
 //   4. In one transaction: its team's agent tokens are revoked, its team (agents.project_id) is deleted, and the
@@ -15,6 +15,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { endRooms } from "../captures/rooms.js";
 import { agentTokens, agents, projects, type Project } from "../db/schema.js";
 import { stopProjectRuns } from "./runner.js";
 import { carefulGit, defaultGit, isInside, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
@@ -58,6 +59,8 @@ export async function removeProjectFolders(project: Pick<Project, "slug" | "sett
 export async function deleteProject(db: Db, project: Project, deps: DeleteProjectDeps = deleteProjectDeps): Promise<DeletedProject> {
   await db.update(projects).set({ runsPaused: true, runsPausedAt: new Date(), updatedAt: sql`now()` }).where(eq(projects.id, project.id));
   const stopped = await (deps.stop ?? stopProjectRuns)(project.id, `project ${project.slug} deleted`);
+  // PLA-I125-7: the rooms go while their rows still name their folders and databases.
+  await endRooms(db, project, { ...(deps.git ? { git: deps.git } : {}), ...(deps.env ? { env: deps.env } : {}), ...(deps.worktreeRoot ? { worktreeRoot: deps.worktreeRoot } : {}) });
   const worktrees = await removeProjectFolders(project, deps);
   const team = await db.transaction(async (tx) => {
     const rows = await tx.select({ id: agents.id, slug: agents.slug }).from(agents).where(eq(agents.projectId, project.id));

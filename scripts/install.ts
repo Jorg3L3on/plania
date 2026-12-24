@@ -14,7 +14,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv, parseArgs } from "node:util";
-import { findChrome } from "../src/captures/chrome.js";
+import { cameraBrowser } from "../src/captures/camara/navegador.js";
 import { install, InstallError, INSTALL_WORDS, type MachineCheck } from "../src/db/install.js";
 import { withDatabase } from "../src/db/migrate.js";
 import { terminalAsk, workingAddress } from "../src/install/connect.js";
@@ -101,7 +101,7 @@ try {
       const found: Record<string, string> = {};
       const pgBin = pgBinFolder(major, { serverBinDir: binDir });
       if (pgBin) found.PLANIA_PG_BIN = pgBin;
-      const chrome = findChrome();
+      const chrome = cameraBrowser();
       if (chrome) found.PLANIA_CHROME_PATH = chrome;
       return found;
     },

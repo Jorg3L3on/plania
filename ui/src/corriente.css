@@ -2918,7 +2918,8 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 .fc-recorte[data-whole] { max-height: 70svh; }
 .fc-recorte img { display: block; width: 100%; height: auto; }
 .fc-loading { position: absolute; inset: 0; display: grid; place-content: center; min-height: 120px; color: var(--cor-muted); font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
-.fc-parte { position: absolute; z-index: 3; border: 2px solid var(--cor-violet-2); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(5, 5, 7, 0.28); pointer-events: none; }
+/* PLA-398: drawn outside the part, with air: on its edge it covered the first letters. */
+.fc-parte { position: absolute; z-index: 3; box-sizing: content-box; margin: -8px; padding: 6px; border: 2px solid var(--cor-violet-2); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(5, 5, 7, 0.28); pointer-events: none; }
 .fc-pie { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; line-height: 1.4; color: var(--cor-body); min-width: 0; }
 .fc-frase { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .fc-stale { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-amber); }

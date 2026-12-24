@@ -175,6 +175,16 @@ test("rule answer-waiting: an answered question wakes whoever asked it; a dismis
   assert.deepEqual(await pass(), [`loop-taller:${t.key}:answer-waiting`]);
 });
 
+test("PLA-I125-4: a review answered with what to fix went to whoever builds; it does not wake who asked too", async () => {
+  const t = await ticket({ status: "Blocked" });
+  const [q] = await db()
+    .insert(questions)
+    .values([{ projectId: pid, taskId: t.id, question: "¿Se ve bien?", askedBy: { agent: "loop-taller", session_id: "x" }, askedAt: minutesAgo(5), answer: "Arreglar: «A».", answeredAt: minutesAgo(1) }] as never)
+    .returning();
+  await event("review.fixes", { taskId: t.id, taskKey: t.key, payload: { question_id: q!.id, steps: [] } });
+  assert.deepEqual(await pass(), []);
+});
+
 test("rule pr-feedback: a red CI or a review on a ticket In review gets Taller", async () => {
   const red = await ticket({ status: "In review" });
   const reviewed = await ticket({ status: "In review" });

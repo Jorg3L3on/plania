@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { descarga } from "@/lib/llave";
 import { ApiError, api, type OrgMember, type OrgProject, type PackageSource, type TeamView } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
@@ -447,7 +448,7 @@ export const CompaniaPage = ({ links }: { links: EquiposLinks }) => {
             <li className="warn">{w.b5}</li>
           </ul>
           {tab === "export" ? (
-            <a className="cor-btn primary" href={href} download="compania.tar" data-control="guardar-archivo">
+            <a className="cor-btn primary" {...descarga(href)} data-control="guardar-archivo">
               {w.saveFile}
             </a>
           ) : (

@@ -11,7 +11,7 @@
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
@@ -26,6 +26,11 @@ import { autoView } from "@/lib/aprobar-sola";
 import { cierreHallazgos, cierreQaLinea, type CierreCard } from "@/lib/cierre";
 import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, pieFijo, type FinalCard } from "@/lib/al-final";
 import { FotosFinal } from "./fotos-final";
+import { CardResultado } from "./resultado";
+import { cuandoProbo, encabezado, respondida, resultadoDe, resultadoWords } from "@/lib/resultado";
+import { useReviewMode } from "./revision-modo";
+import { marcasDe, paraMandar, useMarcas } from "@/lib/marcas-revision";
+import { salaWords } from "@/lib/sala";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Switch, You } from "./parts";
@@ -261,6 +266,13 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
   const [dismissing, setDismissing] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const w = words(PENDIENTE_WORDS);
+  // PLA-I125-5: what he pointed at goes with an answer that asks for changes. While there is any, approving waits.
+  const marks = useMarcas(d.project, d.fotos?.key ?? null);
+  const marcas = marks.length ? { marcas: paraMandar(marks) } : {};
+  const held = marks.length > 0 && esFinal(d);
+  // PLA-I125-7: a final review (only one carries a result) is answered about the version this card shows, whichever of
+  // its buttons is pressed.
+  const version = d.resultado?.commit ? { commit: d.resultado.commit } : {};
   const body = (
     <>
       {options.length > 0 && (
@@ -276,7 +288,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
       {d.kind === "proposal" && d.recommended_reason && <p className="cor-cap">{w.recommends(d.recommended_reason)}</p>}
       <div className="cor-acts">
         {options.length > 0 && d.actions.includes("elegir") && (
-          <Btn kind="primary" disabled={busy || pick === null} onClick={() => pick !== null && acts.decisions.decide(d, { action: "elegir", option: pick }, `elegir-${pick}`)} data-action="elegir">
+          <Btn kind="primary" disabled={busy || pick === null || (held && pick === OK_OPTION)} onClick={() => pick !== null && acts.decisions.decide(d, { action: "elegir", option: pick, ...version, ...marcas }, `elegir-${pick}`)} data-action="elegir">
             {busy ? "…" : w.answer}
           </Btn>
         )}
@@ -285,10 +297,10 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
         {publicar && esFinal(d) && d.actions.includes("elegir") && options.some((o) => o.n === OK_OPTION) && (
           <Btn
             kind="secondary"
-            disabled={busy}
+            disabled={busy || held}
             title={words(AL_FINAL_WORDS).aprobarPublicarHint}
             onClick={() => {
-              acts.decisions.decide(d, { action: "elegir", option: OK_OPTION }, "aprobar-publicar");
+              acts.decisions.decide(d, { action: "elegir", option: OK_OPTION, ...version }, "aprobar-publicar");
               void navigate(publicar);
             }}
             data-action="aprobar-publicar"
@@ -335,6 +347,11 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
           </span>
         )}
       </div>
+      {held && pick === OK_OPTION && (
+        <p className="cor-cap" role="status" data-marcas-pendientes={marks.length}>
+          {salaWords().okHeld}
+        </p>
+      )}
       {dismissing && (
         <div className="cor-ajuste-row" role="group" aria-label={w.dismiss} data-control="descartar-confirmar">
           <p className="cor-cap">{w.dismissAsk(d.kind === "proposal")}</p>
@@ -360,7 +377,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
           onSubmit={(e) => {
             e.preventDefault();
             if (text.trim().length < 2) return;
-            acts.decisions.decide(d, { action: "responder", text: text.trim() }, "responder");
+            acts.decisions.decide(d, { action: "responder", text: text.trim(), ...version, ...marcas }, "responder");
             setOwn(false);
             setText("");
           }}
@@ -493,6 +510,12 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   const [ajuste, setAjuste] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
+  // PLA-I125-5: answered: what he had pointed at went with it.
+  const answered = !!d.state;
+  const review = d.fotos?.key;
+  useEffect(() => {
+    if (answered && review && d.project) marcasDe(d.project, review).clear();
+  }, [answered, review, d.project]);
   const delivery = isDelivery(d);
   // PLA-274: the same read as the card's photo (Shots, same query key), so the evidence line knows whether the
   // card shows photos. Only the big card draws them.
@@ -505,9 +528,13 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   const failed = delivery && d.actions.includes("verificar") && !!d.hold && !d.verify;
   // PLA-I82-8 (guided test 4): the owner reads the work by its title; ticket keys stay off the card (CLAUDE.md rule 9).
   // PLA-297: a question reads whole (its title is the first 200 characters of it).
-  const title = d.kind === "question" && d.body?.trim() ? d.body.trim() : d.title;
+  // PLA-I125-4: a finished initiative says first what Plania found when it tested it; its own words go under it.
+  const res = resultadoDe(d);
+  const modo = useReviewMode(!!res);
+  const lead = res ? encabezado(res, modo.mode ?? "wrong") : respondida(d);
+  const title = lead?.title ?? (d.kind === "question" && d.body?.trim() ? d.body.trim() : d.title);
   const w = words(PENDIENTE_WORDS);
-  const why = delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
+  const why = lead ? lead.text : delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
   return (
     <article className={`cor-pend ${big ? "big" : ""} ${d.state ? "done" : ""}`} data-pendiente={d.id} data-kind={d.kind} aria-label={`${kindWord(d)}: ${d.title}`}>
       <div className="cor-pend-top">
@@ -518,12 +545,14 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
             {p.title}
           </Link>
         )}
-        <Label tone="amber">{kindWord(d)}</Label>
+        {(res || !lead) && <Label tone="amber">{res ? [resultadoWords().kicker, res.round && resultadoWords().round(res.round.n)].filter(Boolean).join(" · ") : kindWord(d)}</Label>}
+        {res?.state === "ready" && res.at && <span className="res-chip">{resultadoWords().tested(cuandoProbo(res.at))}</span>}
       </div>
       <div className="cor-pend-main">
         <div className="cor-pend-text">
           {/* PLA-I107: inside a ficha the card sits under the page's headings, never beside the page's own title.
               PLA-349: an h3, not an h4: on Resumen the page's headings are h2 and an h4 skipped a level (axe). */}
+          {lead && !here && d.iniciativa && <p className="res-de">{d.iniciativa}</p>}
           {frame ? (
             <h3 className="cor-pend-title">
               <Enlazado text={title} />
@@ -565,13 +594,25 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}
+              {res && modo.mode && (
+                <CardResultado key={modo.mode + (res.commit ?? "")} d={d} r={res} mode={modo.mode} acts={acts} publicar={d.final ? links.publicar(d) : null}>
+                  {d.body && <p className="cor-text">{d.body}</p>}
+                  {d.cierre && <Cierre c={d.cierre} />}
+                  {d.final && <Asumido f={d.final} />}
+                </CardResultado>
+              )}
+              {res && !modo.mode && (
+                <p className="cor-cap" role="status">
+                  {resultadoWords().loading}
+                </p>
+              )}
               {/* PLA-I109-3: a module review shows every step's photos of the change before its options. */}
-              {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} />}
+              {!res && d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} slug={d.project ?? ""} />}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
-              {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
+              {!res && d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
               {/* PLA-I108-6: and what was decided for him while it was built. */}
-              {d.kind === "question" && d.final && <Asumido f={d.final} />}
-              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} publicar={d.final ? links.publicar(d) : null} pie={pieFijo(d)} />}
+              {!res && d.kind === "question" && d.final && <Asumido f={d.final} />}
+              {!res && (d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} publicar={d.final ? links.publicar(d) : null} pie={pieFijo(d)} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
                 <>

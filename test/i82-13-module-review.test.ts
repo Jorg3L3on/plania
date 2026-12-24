@@ -71,8 +71,8 @@ test("the last step landing raises one module review, on the auto-accepted path 
 
   const [qa] = await reviewsOf(a.i);
   const [qb] = await reviewsOf(b.i);
-  assert.match(qa!.question, /«Agenda» está completo en la copia de prueba: sus 3 pasos entraron \(todos con sus fotos, sin pedirte el visto bueno\)/);
-  assert.match(qb!.question, /«Pagos» está completo en la copia de prueba: sus 2 pasos entraron \(1 con sus fotos, sin pedirte el visto bueno\)\. Revisa el módulo entero/);
+  assert.match(qa!.question, /«Agenda» está completo en la copia de prueba: sus 3 pasos entraron \(todos sin pedirte el visto bueno\)/);
+  assert.match(qb!.question, /«Pagos» está completo en la copia de prueba: sus 2 pasos entraron \(1 sin pedirte el visto bueno\)\. Revisa el módulo entero/);
   assert.equal(qa!.humanOnly, true);
   assert.deepEqual(qa!.options, ["Se ve bien", "Quiero cambios"]);
   const [ev] = await db.select().from(events).where(and(eq(events.taskKey, a.i), eq(events.type, MODULE_REVIEW)));

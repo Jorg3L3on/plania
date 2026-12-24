@@ -47,9 +47,8 @@ import { entregarPr } from "./entrega-rota.js";
 import { pedirArreglo } from "./deploy-fix.js";
 import { caminoRoutes } from "./company-camino.js";
 import { Hono, type Context } from "hono";
-import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb } from "../db/client.js";
 import { boundedReader } from "../lib/bounded-read.js";
 import { machineLoadNow } from "../runner/admission.js";
@@ -121,7 +120,7 @@ companyRoutes.use("*", async (c, next) => {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) {
     return c.json({ error: "FORBIDDEN", hint: "the runner's settings and kill switches are the owner's screen only" }, 403);
   }
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return next();
 });
 
@@ -428,15 +427,23 @@ companyRoutes.get("/projects/:slug/hecho", async (c) => {
 // PLA-I35-1 (src/api/company-decisions.ts): act on one Te toca row.
 const DecisionBody = z
   .object({
-    action: z.enum(["elegir", "responder", "hecho", "aplazar", "aceptar", "fusionar", "cambios", "empezar", "cambiar", "cancelar", "despues", "aplicar", "verificar", "aprobar", "once", "rechazar", "descartar", "forma"]), // PLA-I67-3: a lesson. Plania Light: forma, «Darle forma»
+    action: z.enum(["elegir", "responder", "hecho", "aplazar", "aceptar", "fusionar", "cambios", "empezar", "cambiar", "cancelar", "despues", "aplicar", "verificar", "aprobar", "once", "rechazar", "descartar", "forma", "arreglar"]), // PLA-I125-4: arreglar, a final review's fixes. PLA-I67-3: a lesson. Plania Light: forma, «Darle forma»
     option: z.union([z.number().int().min(1).max(20), z.array(z.number().int().min(1).max(20)).min(1).max(5)]).optional(),
     text: z.string().trim().min(1).max(2000).optional(),
     // PLA-I52-6, Devolver a Taller: the pins the owner put on the pictures. PLA-I109-3: on the photos of the change
     // (side is accepted from an open screen of the old version and ignored).
     marcas: z
-      .array(z.object({ vista: z.string().max(40), side: z.enum(["antes", "despues"]).optional(), width: z.enum(["desktop", "phone"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1), note: z.string().max(600) }).strict())
+      .array(z.object({ vista: z.string().max(40), side: z.enum(["antes", "despues"]).optional(), width: z.enum(["desktop", "phone"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1), note: z.string().max(600),
+        // PLA-I125-5: what is known of the thing pointed at; cleaned again by cleanMarcas (src/captures/preguntas.ts).
+        step: z.string().max(40).optional(), route: z.string().max(500).optional(), selector: z.string().max(500).optional(), text: z.string().max(200).optional(),
+        box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).strict().optional(), viewport: z.object({ w: z.number(), h: z.number() }).strict().optional(),
+        account: z.string().max(120).optional(), commit: z.string().max(40).optional(), still: z.string().max(36).optional() }).strict())
       .max(12)
       .optional(),
+    // PLA-I125-4, a final review: the version he looked at, and which of the things not right are fixed and which stay.
+    commit: z.string().regex(/^[0-9a-f]{7,40}$/).optional(),
+    fix: z.array(z.string().max(80)).max(60).optional(),
+    bien: z.array(z.string().max(80)).max(60).optional(),
     // aplicar: the file and the lines the owner reviewed (a file step).
     path: z.string().trim().min(1).max(300).optional(),
     lines: z.string().min(1).max(20000).optional(),

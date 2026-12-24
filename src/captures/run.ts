@@ -10,11 +10,14 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
-import { launchChrome, type BrowserPage, type LaunchBrowser, type SavedCookie } from "./chrome.js";
+import { until } from "./camara/esperar.js";
+import { FIXED_JS, MAX_TALL, UNROLL_JS } from "./camara/entera.js";
+import { ownerOf, type FailureReason } from "./reasons.js";
+import { launchCamera } from "./camara/playwright.js";
+import { CameraFailure, READY_TIMEOUT_MS, type BrowserPage, type LaunchBrowser, type Nav, type Proof, type SavedCookie, type Waiting } from "./camara/tipos.js";
 import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
-import { CHARTS_SCRIPT, LOADING_SCRIPT, untilDrawn, untilLoaded } from "./loading.js";
-import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
+import { notFoundOf, notFoundUnder, PAGE_HEADS_SCRIPT, pageSaysNotFound, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";
 import { runEnv } from "../runner/run-env.js";
 import { defineWords, say } from "../words.js";
@@ -29,8 +32,19 @@ export const RUN_WORDS = defineWords({
     // PLA-I92-3: probador.ts notFound() reads this back.
     notFound: (path: string, what: string) => `${path} muestra la página de «no encontrada» (${what}): esa ruta no existe en la copia`,
     answered: (path: string, status: number) => `${path} respondió ${status}`,
-    // PLA-383
-    stillLoading: (path: string) => `${path} seguía cargando cuando tocaba tomar la foto`,
+    // PLA-383, PLA-I125-2: what: the kinds of thing it was still missing (src/captures/camara/lista.ts).
+    stillLoading: (path: string, what: string) => `${path} seguía cargando cuando tocaba tomar la foto${what ? ` (faltaba: ${what})` : ""}`,
+    waiting: {
+      page: "que terminara de abrir",
+      network: "una respuesta del servidor",
+      fonts: "las letras",
+      image: "una imagen",
+      busy: "una parte que avisa que está ocupada",
+      transition: "el paso de una pantalla a otra",
+      moving: "que dejara de moverse",
+    } as Record<Waiting["kind"], string>,
+    blank: (error: string) => `la pantalla quedó en blanco (${error})`,
+    asksLogin: (path: string) => `${path} pidió entrar`,
     loginAgain: (path: string) => `${path} pidió entrar otra vez`,
     noMatch: (path: string, follow: string) => `En ${path} no hay nada que coincida con ${follow}`,
     leaves: (follow: string) => `${follow} lleva fuera de la copia de prueba`,
@@ -47,6 +61,7 @@ export const RUN_WORDS = defineWords({
     noChrome: (why: string) => `No se pudo abrir Chrome: ${why}`,
     code: (code: number | null) => `código ${code}`,
     noUser: (why: string) => `No se pudo preparar el usuario de prueba: ${why}`,
+    ownDatabase: "Para entrar hace falta una copia con su propia base: en la base de la app no se cambia ninguna contraseña",
     noSignIn: (why: string) => `No se pudo entrar: ${why}`,
     // PLA-346: src/captures/access.ts reads both back (a failure of the machine, never of the account).
     tooMany: (user: string) => `No se pudo entrar con ${user}: la app respondió que hubo demasiados intentos de entrar (429); espera unos minutos y vuelve a mirar`,
@@ -64,7 +79,18 @@ export const RUN_WORDS = defineWords({
     noLogin: (user: string, page: string) => `Could not sign in as ${user} (still on ${page})`,
     notFound: (path: string, what: string) => `${path} shows the «not found» page (${what}): that path does not exist in the copy`,
     answered: (path: string, status: number) => `${path} answered ${status}`,
-    stillLoading: (path: string) => `${path} was still loading when it was time for the photo`,
+    stillLoading: (path: string, what: string) => `${path} was still loading when it was time for the photo${what ? ` (missing: ${what})` : ""}`,
+    waiting: {
+      page: "for it to finish opening",
+      network: "an answer from the server",
+      fonts: "its fonts",
+      image: "an image",
+      busy: "a part that says it is busy",
+      transition: "the change from one screen to another",
+      moving: "for it to stop moving",
+    } as Record<Waiting["kind"], string>,
+    blank: (error: string) => `the screen came out blank (${error})`,
+    asksLogin: (path: string) => `${path} asked to sign in`,
     loginAgain: (path: string) => `${path} asked to sign in again`,
     noMatch: (path: string, follow: string) => `On ${path} nothing matches ${follow}`,
     leaves: (follow: string) => `${follow} leads outside the test copy`,
@@ -80,6 +106,7 @@ export const RUN_WORDS = defineWords({
     noChrome: (why: string) => `Could not open Chrome: ${why}`,
     code: (code: number | null) => `code ${code}`,
     noUser: (why: string) => `Could not prepare the test user: ${why}`,
+    ownDatabase: "Signing in needs a copy with its own database: no password is changed in the app's",
     noSignIn: (why: string) => `Could not sign in: ${why}`,
     tooMany: (user: string) => `Could not sign in as ${user}: the app answered that there were too many sign-in attempts (429); wait a few minutes and look again`,
     signedBefore: (error: string) => `${error}. This account had signed in on this copy before: a failure of the machine, not of your change`,
@@ -147,7 +174,7 @@ export type CaptureDeps = {
   password?: () => string;
   fetch?: typeof fetch;
   loginWaitMs?: number;
-  /** PLA-383: how long a page that says it is loading is waited for. */
+  /** PLA-383: how long a page may take to be ready for its photo. */
   loadWaitMs?: number;
   formWaitMs?: number; // PLA-I74-7
   // PLA-I108-10: browsers a caller keeps between captures of the same copy (a builder's looks). One per slot: «anon»
@@ -155,6 +182,8 @@ export type CaptureDeps = {
   // from here is never closed by the capture, and a slot named in signed is already signed in: no password is set and
   // no login form is filled again.
   kept?: KeptBrowsers;
+  /** PLA-I125-3: called with the page still open, right after its good photo is stored: the verdict reads it there. */
+  onPage?: (at: { page: BrowserPage; view: ViewPage; viewport: string; still: string }) => Promise<void>;
 };
 // PLA-346: state is each slot's signed-in cookies, kept by the copy: a browser opened anew for the slot gets them
 // instead of a sign-in. ever names the slots that signed in on this copy at some point.
@@ -189,13 +218,18 @@ export type CaptureInput = {
 // A muestra's view as a page to shoot: the page fields plus what to do on it before the still.
 // PLA-I82-4: scroll, a CSS selector of the part to bring into view before the photo.
 // PLA-I92-3 (review): empty_ok: the view shows a state on purpose (a muestra view with estado, an empty-state still),
-// so a 200 page is never read as the not-found page; a 404 status still is.
+// so its words for an empty list are never read as the not-found page. The app's own not-found page still is, unless
+// that is the state the view shows (PLA-I125-7, notFoundUnder).
 // PLA-I114-5: not_found_heading: a short first heading that says not-found also fails the photo (the Mapa's photos).
-// PLA-383: must_load: a page still loading after the wait is a failed photo, not a picture of its loading screen.
-export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean; must_load?: boolean };
+// PLA-383: must_load: kept for the callers that send it; since PLA-I125-2 no page still loading is photographed.
+export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean; must_load?: boolean; estado?: string };
 // PLA-327: a step of the delivery's own photo script (follow, acciones, scroll) found nothing to act on. That is the
 // muestra's mistake, not the machine's: probador.ts sends it back to the builder even when «antes» failed the same way.
-class ScriptStep extends Error {}
+class ScriptStep extends CameraFailure {
+  constructor(message: string) {
+    super("change_broke_page", message);
+  }
+}
 
 // PLA-327: «input[type=text]» misses <input> written with no type, which is a text box all the same (a real delivery's
 // name field). A fill that names [type=text] also tries the same selector with no type attribute.
@@ -206,22 +240,36 @@ export function fillFallback(selector: string): string | null {
   return selector.replace(TYPE_TEXT, ":not([type])");
 }
 // PLA-I92-3: the view opened the app's not-found page (a 404, or a 200 that shows it): a failed photo, never a pass.
-class NotFound extends Error {}
+class NotFound extends CameraFailure {
+  constructor(message: string) {
+    super("page_not_found", message);
+  }
+}
 // PLA-346: a view behind the session landed on the login page.
-class LoginAgain extends Error {}
+class LoginAgain extends CameraFailure {
+  constructor(message: string) {
+    super("login_required", message);
+  }
+}
+/** A session the app no longer knows (401) is signed in once more; an account without the right (403) is not. */
+const refusedLogin = (pg: ViewPage, message: string, again: boolean): CameraFailure => (pg.session && again ? new LoginAgain(message) : new CameraFailure("login_required", message));
 // PLA-I74-10: the photo was of another page than the one the view declares.
-class WrongPage extends Error {
+class WrongPage extends CameraFailure {
   constructor(
     message: string,
     readonly at: string,
+    reason: FailureReason = "wrong_address",
   ) {
-    super(message);
+    super(reason, message);
   }
 }
+// PLA-I125-2: a failure nobody named is the camera's: it is never put on whoever made the change.
+const reasonOf = (e: unknown): FailureReason => (e instanceof CameraFailure ? e.reason : "camera_crashed");
 
 // PLA-I114-7: url: where a wrong photo landed.
 // PLA-I115-1: links: the paths a good photo's page links to.
-export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; url?: string; not_found?: boolean; script?: boolean; links?: string[] };
+// PLA-I125-2: reason: why there is no photo; proof: what the browser saw (address, status, errors), photo or not.
+export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; url?: string; not_found?: boolean; script?: boolean; unread?: string; links?: string[]; reason?: FailureReason; owner?: ReturnType<typeof ownerOf>; proof?: Proof };
 export type CaptureSummary = {
   run_id: string;
   project: string;
@@ -302,17 +350,8 @@ export async function logIn(page: BrowserPage, base: string, s: NonNullable<Capt
 
 async function logInOnce(page: BrowserPage, base: string, s: NonNullable<CaptureSettings["session"]>, password: string, waitMs: number, formWaitMs: number): Promise<string | null> {
   await page.goto(base + s.login_path);
-  const live = Date.now() + Math.min(formWaitMs, waitMs);
-  while (Date.now() < live) {
-    let ready = false;
-    try {
-      ready = await page.evaluate<boolean>(formReadyScript(s.password_field));
-    } catch {
-      // mid-navigation
-    }
-    if (ready) break;
-    await new Promise((r) => setTimeout(r, 250));
-  }
+  // A read that fails is one between two pages: asked again.
+  await until(async () => (await page.evaluate<boolean>(formReadyScript(s.password_field)).catch(() => false)) || undefined, Math.min(formWaitMs, waitMs), ACTION_POLL_MS);
   // PLA-346: what the app answers to the sign-in itself; a 429 is its own throttle, said in plain words.
   const seen = page.watch?.();
   const filled = await page.evaluate<string>(`(() => {
@@ -335,19 +374,17 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
   if (filled === "missing") return say(RUN_WORDS).noFields(s.login_path, s.user_field, s.password_field);
   if (filled === "noform") return say(RUN_WORDS).noForm(s.login_path);
   const prefix = s.after_login_prefix;
-  const until = Date.now() + waitMs;
-  while (Date.now() < until) {
-    await new Promise((r) => setTimeout(r, 250));
-    let at: string;
-    try {
-      at = await page.evaluate<string>("location.pathname");
-    } catch {
-      continue; // mid-navigation
-    }
-    if (at !== s.login_path && (!prefix || at.startsWith(prefix))) return (seen?.(), null);
-    // Throttled: the page will not leave the login however long it is waited for.
-    if (seen?.(true).includes(429)) break;
-  }
+  const left = await until(
+    async () => {
+      const at = await page.evaluate<string>("location.pathname").catch(() => null); // null: between two pages
+      if (at !== null && at !== s.login_path && (!prefix || at.startsWith(prefix))) return "in";
+      // Throttled: the page will not leave the login however long it is waited for.
+      return seen?.(true).includes(429) ? "throttled" : undefined;
+    },
+    waitMs,
+    ACTION_POLL_MS,
+  );
+  if (left === "in") return (seen?.(), null);
   if (seen?.().includes(429)) return say(RUN_WORDS).tooMany(s.user);
   return say(RUN_WORDS).noLogin(s.user, s.login_path);
 }
@@ -357,31 +394,53 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   // PLA-I82-4 (guided test 4): a #anchor in the path is not navigated to (a view with one timed out): the page opens
   // without it and the element is scrolled to before the photo. A hash route («#/x», «#!/x») is kept.
   const [bare, anchor] = splitAnchor(pg.path);
-  let nav = await page.goto(base + bare);
-  const check = () => {
-    // PLA-I92-3: a 404 is the not-found page, a failed photo with its own reason.
-    if (nav.status === 404) throw new NotFound(say(RUN_WORDS).notFound(pg.path, "404"));
-    if (nav.status !== null && nav.status >= 400) throw new Error(say(RUN_WORDS).answered(pg.path, nav.status));
-    const login = settings.session?.login_path;
-    if (pg.session && login && new URL(nav.url).pathname === login) throw new LoginAgain(say(RUN_WORDS).loginAgain(pg.path));
+  const readyMs = loadWaitMs ?? READY_TIMEOUT_MS;
+  const w = say(RUN_WORDS);
+  // PLA-I125-2: a page that is never ready says what it was missing; the details (addresses, tags) stay in the error's
+  // own waiting list, never in what the owner reads.
+  const ready = <T>(work: Promise<T>): Promise<T> =>
+    work.catch((e: unknown) => {
+      if (!(e instanceof CameraFailure) || e.reason !== "camera_not_ready") throw e;
+      throw new CameraFailure(e.reason, w.stillLoading(pg.path, [...new Set(e.waiting.map((x) => w.waiting[x.kind]))].join(", ")), e.waiting);
+    });
+  const login = settings.session?.login_path;
+  // Opens an address and waits until the page has nothing left to load, then refuses what is not the page: an error
+  // answer, the not-found page, the app's login.
+  const open = async (url: string) => {
+    nav = await ready(page.goto(url));
+    const answered = (status: number | null) => {
+      // PLA-I92-3: a 404 is the not-found page, a failed photo with its own reason.
+      if (status === 404) throw new NotFound(w.notFound(pg.path, "404"));
+      // PLA-I125-7: refused to the account that opened it: the setup's, which redelivering the same code never fixes.
+      if (status === 401 || status === 403) throw refusedLogin(pg, w.answered(pg.path, status), status === 401);
+      if (status !== null && status >= 400) throw new CameraFailure("page_error", w.answered(pg.path, status));
+      if (pg.session && login && new URL(nav.url).pathname === login) throw new LoginAgain(w.loginAgain(pg.path));
+    };
+    answered(nav.status);
+    if (!page.settle) return real();
+    await ready(page.settle(readyMs));
+    // The page's own script may have taken the browser on (a sign-in, an error page) once it had opened.
+    const now = page.proof?.();
+    if (now) {
+      nav = { status: now.http_status, url: await page.evaluate<string>("location.href") };
+      answered(nav.status);
+    }
+    await real();
+  };
+  const real = async () => {
+    await lost();
+    // PLA-I125-7: some apps draw the sign-in in place, at the address that was asked for.
+    if (pg.session && (await drewSignIn(page, nav.url, login, readyMs))) throw new LoginAgain(w.asksLogin(pg.path));
   };
   // PLA-I92-3 (guided test 7): an app answers 200 with its not-found page too (Next's notFound() once streaming began);
   // its title or heading says so.
   const lost = async () => {
-    if (pg.empty_ok) return;
-    const nf = notFoundOf(await page.evaluate<PageHeads>(PAGE_HEADS_SCRIPT).catch(() => null), { heading: !!pg.not_found_heading });
-    if (!nf) return;
-    throw new NotFound(say(RUN_WORDS).notFound(pg.path, nf));
+    const heads = await page.evaluate<PageHeads>(PAGE_HEADS_SCRIPT).catch(() => null);
+    const nf = pg.empty_ok ? notFoundUnder(pg.estado, heads) : (notFoundOf(heads, { heading: !!pg.not_found_heading }) ?? pageSaysNotFound(heads));
+    if (nf) throw new NotFound(w.notFound(pg.path, nf));
   };
-  // PLA-383: Chrome's load event plus a fixed settle caught an app's list screen on its loading screen while the machine
-  // was busy. A page that says it is loading is waited for before it is read, followed or photographed.
-  const loaded = async () => {
-    const done = await untilLoaded(() => page.evaluate<boolean>(LOADING_SCRIPT), loadWaitMs);
-    if (!done && pg.must_load) throw new Error(say(RUN_WORDS).stillLoading(pg.path));
-  };
-  check();
-  await loaded();
-  await lost();
+  let nav: Nav = { status: null, url: base + bare };
+  await open(base + bare);
   if (pg.follow) {
     // PLA-73: a follow that is a path («/panel/novias/») means the first link whose href starts with it; anything else
     // is a CSS selector, as before. Taller was told to give the prefix and the photo pass threw on it.
@@ -389,11 +448,14 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     const href = await page.evaluate<string | null>(`(() => { const a = document.querySelector(${JSON.stringify(sel)}); return a ? a.href : null; })()`);
     if (!href) throw new ScriptStep(say(RUN_WORDS).noMatch(pg.path, pg.follow));
     if (new URL(href).origin !== new URL(base).origin) throw new ScriptStep(say(RUN_WORDS).leaves(pg.follow));
-    nav = await page.goto(href);
-    check();
-    await loaded();
-    await lost();
+    await open(href);
   }
+  // PLA-I101-2: a disabled target is waited for like a missing one (it may enable after a load), then fails the view.
+  const found = async (look: () => Promise<string>): Promise<string> => {
+    let last = "missing";
+    await until(async () => ((last = await look()) === "missing" || last === "disabled" ? undefined : last), ACTION_WAIT_MS, ACTION_POLL_MS);
+    return last;
+  };
   for (const a of pg.acciones ?? []) {
     // PLA-105: a target that is not there yet (shown after an async load, e.g. the free times of a day) is looked for
     // again every ACTION_POLL_MS for up to ACTION_WAIT_MS; a fixed 400 ms missed it on a slow dev copy.
@@ -419,16 +481,11 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
             return 'ok';
           })()`,
       );
-    let done = await act();
-    // PLA-I101-2: a disabled target is waited for like a missing one (it may enable after a load), then fails the view.
-    for (let waited = 0; (done === "missing" || done === "disabled") && waited < ACTION_WAIT_MS; waited += ACTION_POLL_MS) {
-      await new Promise((res) => setTimeout(res, ACTION_POLL_MS));
-      done = await act();
-    }
+    const done = await found(act);
     if (done === "missing") throw new ScriptStep("click" in a ? say(RUN_WORDS).noClick(pg.path, a.click) : say(RUN_WORDS).noFill(pg.path, a.fill));
     if (done === "disabled" && "click" in a) throw new ScriptStep(say(RUN_WORDS).disabledClick(pg.path, a.click));
     if (done === "nooption") throw new ScriptStep(say(RUN_WORDS).noOption(pg.path, "fill" in a ? a.fill : "", "fill" in a ? a.value : ""));
-    await new Promise((res) => setTimeout(res, 400)); // let the page settle after the action
+    if (page.settle) await ready(page.settle(readyMs));
   }
   // PLA-76 (F-24): a page that answered 200 but shows the framework's error (Next's overlay, «Application error»)
   // is not a picture of the delivery: it becomes an error with the error's first line, so the card says «error»
@@ -436,22 +493,13 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   // PLA-I82-4: the part the view names (or its #anchor) is brought into view; it may show after an async load.
   const target = pg.scroll ?? (anchor ? `#${anchor}` : null);
   if (target) {
-    let done = await page.evaluate<string>(scrollScript(target, !pg.scroll));
-    // PLA-I101-2: a disabled target is waited for like a missing one (it may enable after a load), then fails the view.
-    for (let waited = 0; (done === "missing" || done === "disabled") && waited < ACTION_WAIT_MS; waited += ACTION_POLL_MS) {
-      await new Promise((res) => setTimeout(res, ACTION_POLL_MS));
-      done = await page.evaluate<string>(scrollScript(target, !pg.scroll));
-    }
+    const done = await found(() => page.evaluate<string>(scrollScript(target, !pg.scroll)));
     if (done === "missing") throw new ScriptStep(say(RUN_WORDS).noScroll(pg.path, target));
-    await new Promise((res) => setTimeout(res, 300));
   }
-  const crash = pageError(await page.evaluate<PageText>(PAGE_TEXT_SCRIPT).catch(() => null));
-  if (crash) throw new Error(say(RUN_WORDS).crash(pg.path, crash));
+  const crash = pageError(await page.evaluate<PageText>(PAGE_TEXT_SCRIPT).catch(() => null)) ?? (await whiteScreen(page));
+  if (crash) throw new CameraFailure("page_error", w.crash(pg.path, crash));
   // PLA-I92-3: an action may have led to the not-found page.
-  if (pg.acciones?.length) {
-    await loaded();
-    await lost();
-  }
+  if (pg.acciones?.length) await lost();
   // PLA-I74-10: the page the browser is on now (after the follow and the actions) must be the declared one; a photo of
   // another page is wrong, never shown as the delivery.
   const at = await page.evaluate<string>("location.href").catch(() => nav.url);
@@ -464,18 +512,64 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     } catch {
       // keep the raw value
     }
-    throw new WrongPage(say(RUN_WORDS).wrongPage(pg.label, shown, want), at);
+    // PLA-I125-2: the app's login, or a page that asks for a password at another address, is the sign-in's failure.
+    const asks = page.proof ? await page.evaluate<boolean>(ASKS_PASSWORD_SCRIPT).catch(() => false) : false;
+    const toLogin = asks || (login !== undefined && new URL(at).pathname === login);
+    throw new WrongPage(toLogin ? w.asksLogin(pg.path) : w.wrongPage(pg.label, shown, want), at, toLogin ? "login_required" : undefined);
   }
-  // PLA-388: a chart still drawing its lines is not photographed half done.
-  await untilDrawn(() => page.evaluate<string>(CHARTS_SCRIPT));
   // PLA-I109-2: where the part the change is in sits on the page, measured now (after the actions and the scroll), in
-  // CSS pixels from the document's top, so the owner's review frames that part on the whole-page photo.
-  const part = target ? await page.evaluate<Part | null>(partScript(target, !pg.scroll)).catch(() => null) : null;
+  // CSS pixels from the document's top, so the owner's review frames that part on the whole-page photo. A page that cannot
+  // be measured gives no photo: it used to give one of the whole page with no word of the part (PLA-I125-6).
+  const part = target ? await page.evaluate<Part | null>(partScript(target, !pg.scroll, Boolean(pg.full_page))) : null;
   // PLA-I115-1: the addresses this page links to, on its own site, so a Mapa pass can find a real address for a screen
   // whose route has a value (/quinielas/[ceremonia]) from a page that leads there.
   const links = await page.evaluate<string[]>(LINKS_SCRIPT).catch(() => []);
-  return { png: await page.screenshot(Boolean(pg.full_page)), url: at || nav.url, part: validPart(part), links: Array.isArray(links) ? links.slice(0, MAX_LINKS) : [] };
+  return { png: await ready(page.screenshot(Boolean(pg.full_page), readyMs, endOf(part))), url: at || nav.url, part: validPart(part), links: Array.isArray(links) ? links.slice(0, MAX_LINKS) : [] };
 }
+
+/** Where a part ends on the page: as far down as its photo has to reach. */
+const endOf = (p: Part | null): number | undefined => (validPart(p) ? p!.y + p!.h : undefined);
+
+/** PLA-I125-2: a page whose script broke before it drew anything: an uncaught error and nothing to see. */
+async function whiteScreen(page: BrowserPage): Promise<string | null> {
+  const error = page.proof?.().console_errors.find((x) => x.startsWith("Uncaught "));
+  if (!error || !(await page.evaluate<boolean>(BLANK_SCRIPT).catch(() => false))) return null;
+  return say(RUN_WORDS).blank(error.slice(0, 160));
+}
+const BLANK_SCRIPT = `!((document.body && document.body.innerText) || '').trim() && !document.querySelector('img, svg, canvas, video, iframe')`;
+/** PLA-I125-7, PLA-398: the app drew its sign-in at the address that was asked for. Who you are and one password is also
+ *  how a signed-in page asks to change an address or to connect an account, and no list of button words tells them apart.
+ *  What does is whether the session made a difference: a visitor with none is shown the very same form there. A way to
+ *  sign out on the page, or a password asked for as a new one, means the session was accepted. */
+async function drewSignIn(page: BrowserPage, url: string, login: string | undefined, limitMs: number): Promise<boolean> {
+  const read = signInFormScript(login);
+  const form = await page.evaluate<SignInForm | null>(read).catch(() => null);
+  if (!form || typeof form !== "object" || form.out) return false;
+  if (form.login) return true;
+  const other = await page.signedOut?.<SignInForm | null>(url, read, limitMs);
+  return !!other && other.path === form.path && other.says === form.says;
+}
+type SignInForm = { path: string; says: string; login: boolean; out: boolean };
+const signInFormScript = (login: string | undefined) => `(() => { /* __planiaSignIn */
+  const seen = (e) => !e.checkVisibility || e.checkVisibility();
+  const plain = (s) => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const says = (e) => plain(e.innerText || e.value || e.getAttribute('aria-label') || e.title);
+  const OUT = /^(cerrar (la )?sesion|salir|log ?out|sign ?out)\\b/;
+  const typed = (root) => [...root.querySelectorAll('input, select, textarea')].filter((e) => seen(e) && !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox'].includes(e.type));
+  const form = [...document.querySelectorAll('input[type=password]')].filter(seen).map((p) => {
+    const f = p.form && typed(p.form);
+    return f && f.length === 2 && f[1] === p && ['text', 'email', 'tel'].includes(f[0].type) && !f[0].readOnly && !f[0].disabled && p.autocomplete !== 'new-password' ? p.form : null;
+  }).find(Boolean);
+  if (!form) return null;
+  const login = ${JSON.stringify(login ?? null)};
+  return {
+    path: location.pathname,
+    says: JSON.stringify([[...document.querySelectorAll('h1, h2')].filter(seen).map(says), says(form), [...form.querySelectorAll('button, input')].filter(seen).map((e) => [e.type, e.name, e.placeholder || '', e.type === 'submit' ? says(e) : ''])]),
+    login: !!login && !!form.getAttribute('action') && new URL(form.getAttribute('action'), location.href).pathname === login,
+    out: [...document.querySelectorAll('a, button, [role=button], [role=menuitem], input[type=submit]')].some((e) => OUT.test(says(e))),
+  };
+})()`;
+const ASKS_PASSWORD_SCRIPT = `[...document.querySelectorAll('input[type=password]')].some((e) => !e.checkVisibility || e.checkVisibility())`;
 
 /** PLA-I115-1: the paths of the page's links on its own origin, without repeats. */
 const MAX_LINKS = 400;
@@ -491,15 +585,31 @@ const validPart = (p: unknown): Part | null => {
   return { x: Math.max(0, Math.round(x as number)), y: Math.max(0, Math.round(y as number)), w: Math.round(w as number), h: Math.round(h as number) };
 };
 
-/** PLA-I109-2: the box of the element the change is in (as scrollScript finds it), relative to the document's top. */
-export const partScript = (target: string, byId: boolean): string => `(() => { /* __planiaPart */
+/** PLA-I109-2: the box of the element the change is in (as scrollScript finds it), relative to the document's top.
+ *  PLA-I125-2: on a whole-page photo a fixed or sticky part is where that photo puts it (src/captures/camara/entera.ts). */
+export const partScript = (target: string, byId: boolean, wholePage = false): string => `(() => { /* __planiaPart */
   const raw = ${JSON.stringify(target)};
   let el = null;
   if (${byId}) el = document.getElementById(decodeURIComponent(raw.slice(1))) || document.getElementsByName(decodeURIComponent(raw.slice(1)))[0] || null;
   else { try { el = document.querySelector(raw); } catch { el = null; } }
   if (!el) return null;
+  let shift = window.scrollY;
+  let stuck = [];
+  let back = () => {};
+  if (${wholePage}) {
+    ${FIXED_JS}
+    ${UNROLL_JS}
+    back = unroll();
+    for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+      const side = fixedSide(e);
+      if (side) shift = side === 'bottom' ? Math.max(0, Math.min(document.documentElement.scrollHeight, ${MAX_TALL}) - innerHeight) : 0;
+      if (getComputedStyle(e).position === 'sticky') { stuck.push([e, e.getAttribute('style')]); e.style.setProperty('position', 'relative', 'important'); e.style.setProperty('inset', 'auto', 'important'); }
+    }
+  }
   const r = el.getBoundingClientRect();
-  return { x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height };
+  for (const [e, was] of stuck) was === null ? e.removeAttribute('style') : e.setAttribute('style', was);
+  back();
+  return { x: r.left + window.scrollX, y: r.top + shift, w: r.width, h: r.height };
 })()`;
 
 // PLA-I52-5: sign the test user in on a running copy and return the session cookies, for El Probador's live copy.
@@ -510,11 +620,12 @@ export async function sessionCookies(
 ): Promise<{ name: string; value: string }[]> {
   const s = input.settings.session;
   if (!s) return [];
+  if (writesOwnDatabase(input.settings, input.env)) throw new Error(say(RUN_WORDS).ownDatabase);
   const exec = deps.exec ?? shellExec;
   const password = (deps.password ?? (() => randomBytes(18).toString("base64url")))();
   const r = await exec(s.password_command.replaceAll("{user}", s.user), { cwd: input.checkout, stdin: `${password}\n${password}\n`, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
   if (r.code !== 0) throw new Error(say(RUN_WORDS).noUserCode(r.code));
-  const browser = await (deps.launch ?? launchChrome)();
+  const browser = await (deps.launch ?? launchCamera)();
   try {
     await browser.page.setViewport(VIEWPORTS.desktop);
     const err = await logIn(browser.page, input.base_url.replace(/\/$/, ""), s, password, deps.loginWaitMs ?? LOGIN_WAIT_MS);
@@ -535,13 +646,14 @@ export async function photoCheck(input: { base_url: string; checkout: string; se
   const base = input.base_url.replace(/\/$/, "");
   let browser: Awaited<ReturnType<LaunchBrowser>>;
   try {
-    browser = await (deps.launch ?? launchChrome)();
+    browser = await (deps.launch ?? launchCamera)();
   } catch (e) {
     return { ok: false, page: pg.key, error: say(RUN_WORDS).noChrome(short(e)) };
   }
   try {
     await browser.page.setViewport(VIEWPORTS.desktop);
     if (pg.session && s.session) {
+      if (writesOwnDatabase(s, input.env)) return { ok: false, page: pg.key, error: say(RUN_WORDS).ownDatabase };
       const exec = deps.exec ?? shellExec;
       const password = (deps.password ?? (() => randomBytes(18).toString("base64url")))();
       const r = await exec(s.session.password_command.replaceAll("{user}", s.session.user), { cwd: input.checkout, stdin: `${password}\n${password}\n`, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
@@ -558,9 +670,37 @@ export async function photoCheck(input: { base_url: string; checkout: string; se
   }
 }
 
+/** A view that was never opened, and why. */
+type Refused = { error: string; reason: FailureReason };
+
+/** The copies of this project have a database of their own, and what was asked would run on the app's. */
+const writesOwnDatabase = (s: Pick<CaptureSettings, "database">, env?: Record<string, string>): boolean => Boolean(s.database && !env?.[s.database.env_var]);
+
+/** PLA-I108-4: a test account made ready to sign in: its rows (a role's own seed) and a fresh password, never stored. */
+export async function prepareAccount(
+  exec: Exec,
+  acct: NonNullable<ReturnType<typeof accountOf>>,
+  at: { checkout: string; env?: Record<string, string>; settings?: Pick<CaptureSettings, "database"> },
+  makePassword: () => string = () => randomBytes(18).toString("base64url"),
+): Promise<{ password: string } | Refused> {
+  const w = say(RUN_WORDS);
+  const lastLine = (r: { code: number | null; stdout: string; stderr: string }) => (r.stderr || r.stdout).trim().split("\n").pop()?.slice(0, 200) ?? w.code(r.code);
+  // PLA-I125-6: preparing an account writes to the app's database. On a project whose copies have one of their own, a
+  // capture without it was changing the password in the database the developer works on: nobody is signed in instead.
+  if (at.settings && writesOwnDatabase(at.settings, at.env)) return { error: w.ownDatabase, reason: "data_failed" };
+  const opts = { cwd: at.checkout, timeoutMs: 120_000, env: checkoutEnv(at.env ?? {}) };
+  if (acct.seed_command) {
+    const made = await exec(acct.seed_command.replaceAll("{user}", acct.user).replaceAll("{as}", acct.as ?? ""), opts);
+    if (made.code !== 0) return { error: w.noSeed(acct.as ?? "", lastLine(made)), reason: "data_failed" };
+  }
+  const password = makePassword();
+  const r = await exec(acct.password_command.replaceAll("{user}", acct.user), { ...opts, stdin: `${password}\n${password}\n` });
+  return r.code === 0 ? { password } : { error: w.noUser(lastLine(r)), reason: "setup_failed" };
+}
+
 export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps = {}): Promise<CaptureSummary> {
   const exec = deps.exec ?? shellExec;
-  const launch = deps.launch ?? launchChrome;
+  const launch = deps.launch ?? launchCamera;
   const doFetch = deps.fetch ?? fetch;
   const [p] = await db.select().from(projects).where(eq(projects.slug, input.project));
   if (!p) throw new ToolError("PROJECT_NOT_FOUND", { project: input.project });
@@ -584,8 +724,12 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   const runId = randomUUID();
   const stills: CaptureOutcome[] = [];
 
-  const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string; part?: Part | null; links?: string[] } | { error: string; url?: string; notFound?: boolean; script?: boolean }) => {
+  const signed = new Map<string, number>(); // how long signing in as each account took
+  const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string; part?: Part | null; links?: string[] } | { error: string; reason: FailureReason; url?: string; notFound?: boolean; script?: boolean }, proof?: Proof) => {
     const v = sizes[vp]!;
+    const account = pg.session ? (accountOf(settings, pg.as ?? null)?.user ?? null) : null;
+    // PLA-I125-6: what «Detalles» says of it: as whom, in which state, how much of the page, and what each part took.
+    const taken = proof ? { ...proof, account, state: (pg as ViewPage).estado ?? null, whole: Boolean(pg.full_page), timings: { ...(signed.has(account ?? "") ? { sign_in: signed.get(account ?? "")! } : {}), ...proof.timings } } : proof;
     const common = {
       projectId: p.id,
       taskId,
@@ -603,12 +747,12 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     };
     const row =
       "png" in r
-        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null })
-        : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null });
-    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true, url: r.url } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}), ...("png" in r && r.links?.length ? { links: r.links } : {}) });
+        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null, proof: taken })
+        : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null, reason: r.reason, proof: taken });
+    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true, url: r.url } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}), ...("png" in r && r.links?.length ? { links: r.links } : {}), ...("error" in r ? { reason: r.reason, owner: ownerOf(r.reason) } : {}), ...(proof ? { proof } : {}) });
   };
-  const failAll = async (list: CapturePage[], error: string) => {
-    for (const vp of viewports) for (const pg of list) await save(pg, vp, { error });
+  const failAll = async (list: CapturePage[], error: string, reason: FailureReason) => {
+    for (const vp of viewports) for (const pg of list) await save(pg, vp, { error, reason });
   };
 
   // Is the test copy up? If not, every page records why and keeps its last good still.
@@ -620,7 +764,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     up = say(RUN_WORDS).copyDown(base);
   }
   if (up) {
-    await failAll(pages, up);
+    await failAll(pages, up, "setup_failed");
     return finish();
   }
 
@@ -666,7 +810,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   try {
     opened = await open(firstSlot);
   } catch (e) {
-    await failAll(pages, say(RUN_WORDS).noChrome(short(e)));
+    await failAll(pages, say(RUN_WORDS).noChrome(short(e)), "camera_not_ready");
     return finish();
   }
   // PLA-I82-2: a retake gives every page (and the login) nav_ms to load instead of Chrome's usual 30 s.
@@ -679,24 +823,26 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     // photo on every pass.
     // PLA-346: held collects the views a reused session was sent back to the login on, unsaved: the caller signs in
     // once and takes them again.
-    const shootAll = async (list: typeof pages, sessionError: string | null, held?: { pg: ViewPage; vp: string }[], only?: { pg: ViewPage; vp: string }[]) => {
+    const shootAll = async (list: typeof pages, sessionError: Refused | null, held?: { pg: ViewPage; vp: string }[], only?: { pg: ViewPage; vp: string }[]) => {
       for (const vp of viewports) {
         if (only && !only.some((h) => h.vp === vp)) continue;
         await browser.page.setViewport(sizes[vp]!);
         for (const pg of list) {
           if (only && !only.some((h) => h.vp === vp && h.pg === pg)) continue;
           if (pg.session && sessionError) {
-            await save(pg, vp, { error: sessionError });
+            await save(pg, vp, sessionError);
             continue;
           }
           try {
-            await save(pg, vp, await shoot(browser.page, base, pg, settings, deps.loadWaitMs));
+            const shot = await shoot(browser.page, base, pg, settings, deps.loadWaitMs);
+            await save(pg, vp, shot, browser.page.proof?.());
+            await deps.onPage?.({ page: browser.page, view: pg, viewport: vp, still: stills.at(-1)!.id }).catch((e) => (stills.at(-1)!.unread = short(e)));
           } catch (e) {
             if (held && e instanceof LoginAgain) {
               held.push({ pg, vp });
               continue;
             }
-            await save(pg, vp, { error: short(e), ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}), ...(e instanceof ScriptStep ? { script: true } : {}) });
+            await save(pg, vp, { error: short(e), reason: reasonOf(e), ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}), ...(e instanceof ScriptStep ? { script: true } : {}) }, browser.page.proof?.());
           }
         }
       }
@@ -706,26 +852,21 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     // Behind the session: a fresh password on the seed's test user, then the login form. Never stored.
     // PLA-I108-4: one sign-in per account the views name (the session's own test user first); each other account gets
     // a browser of its own, so no cookie of one reaches the next.
-    const signIn = async (as: string | null): Promise<string | null> => {
-      const s = settings.session!;
+    const signIn = async (as: string | null): Promise<Refused | null> => {
+      const from = Date.now();
       const acct = accountOf(settings, as);
-      if (!acct) return say(RUN_WORDS).noAccount(as ?? "");
-      const lastLine = (r: { code: number | null; stdout: string; stderr: string }) => (r.stderr || r.stdout).trim().split("\n").pop()?.slice(0, 200) ?? say(RUN_WORDS).code(r.code);
-      if (acct.seed_command) {
-        const made = await exec(acct.seed_command.replaceAll("{user}", acct.user).replaceAll("{as}", acct.as ?? ""), { cwd: input.checkout, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
-        if (made.code !== 0) return say(RUN_WORDS).noSeed(acct.as ?? "", lastLine(made));
-      }
-      const password = (deps.password ?? (() => randomBytes(18).toString("base64url")))();
-      const cmd = acct.password_command.replaceAll("{user}", acct.user);
-      const r = await exec(cmd, { cwd: input.checkout, stdin: `${password}\n${password}\n`, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
-      if (r.code !== 0) return say(RUN_WORDS).noUser(lastLine(r));
+      if (!acct) return { error: say(RUN_WORDS).noAccount(as ?? ""), reason: "setup_failed" };
+      const ready = await prepareAccount(exec, acct, { ...input, settings }, deps.password);
+      if ("error" in ready) return ready;
       try {
         await browser.page.setViewport(VIEWPORTS.desktop);
         // PLA-I74-7: the project's measured waits, unless a caller (a test) gives its own.
         const waits = deps.loginWaitMs != null && deps.formWaitMs != null ? null : await measuredWaits(db, p.slug);
-        return await logIn(browser.page, base, { ...s, user: acct.user }, password, deps.loginWaitMs ?? waits!.login_ms, deps.formWaitMs ?? waits!.form_ms);
+        const error = await logIn(browser.page, base, { ...settings.session!, user: acct.user }, ready.password, deps.loginWaitMs ?? waits!.login_ms, deps.formWaitMs ?? waits!.form_ms);
+        signed.set(acct.user, Date.now() - from);
+        return error === null ? null : { error, reason: "login_required" };
       } catch (e) {
-        return say(RUN_WORDS).noSignIn(short(e));
+        return { error: say(RUN_WORDS).noSignIn(short(e)), reason: reasonOf(e) };
       }
     };
     if (!signsIn) await shootAll(pages, null);
@@ -740,7 +881,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
             slot = roleSlot(role);
             browser = wrap(await open(slot));
           } catch (e) {
-            for (const vp of viewports) for (const pg of list) await save(pg, vp, { error: say(RUN_WORDS).noChrome(short(e)) });
+            for (const vp of viewports) for (const pg of list) await save(pg, vp, { error: say(RUN_WORDS).noChrome(short(e)), reason: "camera_not_ready" });
             continue;
           }
         }
@@ -759,14 +900,14 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
           );
           if (had) kept.signed.add(name);
         }
-        const fresh = async (): Promise<string | null> => {
-          const error = await signIn(role || null);
-          if (!kept) return error;
-          if (error) {
+        const fresh = async (): Promise<Refused | null> => {
+          const refused = await signIn(role || null);
+          if (!kept) return refused;
+          if (refused) {
             kept.signed.delete(name);
             // A sign-in that worked on this copy before and fails now is the machine's (the app's own throttle, a
             // server that is busy), said so for the builder and for finish (src/captures/access.ts).
-            return kept.ever?.has(name) ? say(RUN_WORDS).signedBefore(error) : error;
+            return kept.ever?.has(name) ? { ...refused, error: say(RUN_WORDS).signedBefore(refused.error) } : refused;
           }
           kept.signed.add(name);
           kept.ever?.add(name);
@@ -835,11 +976,14 @@ export function longerNav(page: BrowserPage, ms: number): BrowserPage {
     setViewport: (v) => page.setViewport(v),
     goto: (url) => page.goto(url, ms),
     evaluate: <T>(e: string) => page.evaluate<T>(e),
-    screenshot: (full) => page.screenshot(full),
+    screenshot: (full, limit, downTo) => page.screenshot(full, Math.max(ms, limit ?? 0), downTo),
+    ...(page.settle ? { settle: (limit?: number) => page.settle!(Math.max(ms, limit ?? 0)) } : {}),
+    ...(page.proof ? { proof: () => page.proof!() } : {}),
     ...(page.cookies ? { cookies: () => page.cookies!() } : {}),
     ...(page.session ? { session: () => page.session!() } : {}),
     ...(page.restore ? { restore: (c: SavedCookie[]) => page.restore!(c) } : {}),
     ...(page.watch ? { watch: () => page.watch!() } : {}),
+    ...(page.signedOut ? { signedOut: <T>(url: string, js: string, limit?: number) => page.signedOut!<T>(url, js, limit) } : {}),
   };
 }
 
