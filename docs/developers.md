@@ -23,8 +23,8 @@ pnpm camera:rehearse  # the camera against test/ensayo in that browser, one line
 ```
 
 `pnpm test` runs up to three parts of the suite at once from this one checkout, each on a database of its own, and
-prints one set of totals at the end. How many follows the cores, the memory and the connections Postgres has free
-(`scripts/test-all.mjs`): one on a hosted runner or an 8 GB machine, and fewer while another checkout's suite runs.
+prints one set of totals at the end. How many follows the cores and the memory (`scripts/test-all.mjs`): one on a hosted
+runner or an 8 GB machine. The second and third wait while Postgres is short of connections, as when another suite runs.
 `PLANIA_TEST_PARTS=1` forces one. Do not clone the checkout to split the suite by hand. While you work, run the files you
 touched (`pnpm test test/<name>.test.ts`) and the whole suite once, before the merge.
 

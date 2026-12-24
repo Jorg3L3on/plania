@@ -3,7 +3,9 @@
 // 13 minutes on a 12-core Mac: past the 10 minutes an agent's command may run, so agents cloned the checkout three to
 // six times to split it by hand, each clone with its own node_modules and databases, and six parts at once ran Postgres
 // out of connections. Here each part has its own database (PLANIA_TEST_SHARD, test/helpers.ts) and a small pool, and
-// how many run follows the cores, the memory and the connections Postgres has free. An 8 GB machine runs one, as before.
+// how many run follows the cores and the memory. The first part always runs; before each batch of files the others wait
+// while Postgres is short of connections, so a suite beside other work slows down and does not fail. An 8 GB machine
+// runs one part, as before.
 //
 // `pnpm test <files or node --test flags>` runs just that, one file at a time. PLANIA_TEST_PARTS=1 forces one part.
 // The last lines are the same totals node --test prints (ℹ tests, ℹ pass, ℹ fail …). Plain JavaScript so it starts
@@ -22,15 +24,20 @@ const PART_POOL = 10;
 export const SPARE_CONNECTIONS = 8;
 /** Files a part takes at a time: few enough that the parts end together. */
 const BATCH = 8;
+/** How long a part waits before it looks again for free connections. */
+const WAIT_MS = 3000;
 const FLAGS = ["--import", "tsx", "--test", "--test-concurrency=1", "--test-force-exit", "--test-timeout=300000"];
 
-/** How many parts fit: one per 4 cores, one per 4 GB above the first 4, and what Postgres has free. */
-export function partsFor({ cores, memGb, freeConnections, asked }) {
+/** How many parts the machine takes: one per 4 cores and one per 4 GB above the first 4. */
+export function partsFor({ cores, memGb, asked }) {
   const want = Number(asked);
-  const byMachine = Number.isInteger(want) && want > 0 ? want : Math.min(Math.floor(cores / 4), Math.floor((memGb - 4) / 4));
-  const byPostgres = freeConnections == null ? 1 : Math.floor((freeConnections - SPARE_CONNECTIONS) / PART_CONNECTIONS);
-  return Math.max(1, Math.min(MAX_PARTS, byMachine, byPostgres));
+  const parts = Number.isInteger(want) && want > 0 ? want : Math.min(Math.floor(cores / 4), Math.floor((memGb - 4) / 4));
+  return Math.max(1, Math.min(MAX_PARTS, parts));
 }
+
+/** Whether a part may take its next files. A later part asks for more, so two that look at once do not both go in on
+ *  the same free connections. Postgres not answering is for the first part's tests to say. */
+export const hasRoom = (part, free) => part === 1 || (free != null && free >= SPARE_CONNECTIONS + PART_CONNECTIONS * (part - 1));
 
 /** The totals node --test prints at the end of each batch, added up. */
 export function addTotals(totals, output) {
@@ -76,7 +83,7 @@ async function main() {
   }
 
   const asked = process.env.PLANIA_TEST_PARTS;
-  const parts = args.length ? 1 : partsFor({ cores: availableParallelism(), memGb: totalmem() / 1024 ** 3, freeConnections: await freeConnections(), asked });
+  const parts = args.length ? 1 : partsFor({ cores: availableParallelism(), memGb: totalmem() / 1024 ** 3, asked });
   if (parts === 1) {
     const files = args.some((a) => !a.startsWith("-")) ? args : [...args, "test/*.test.ts"];
     start(files, { stdio: "inherit" }).on("exit", (code, signal) => process.exit(signal ? 1 : (code ?? 1)));
@@ -92,6 +99,7 @@ async function main() {
   const began = performance.now();
   const totals = {};
   const failures = [];
+  const waited = {};
   console.log(`pnpm test: ${queue.length} files in ${parts} parts (PLANIA_TEST_PARTS=1 for one)`);
   const batch = (part, files) =>
     new Promise((resolve) => {
@@ -112,10 +120,10 @@ async function main() {
   const work = async (part) => {
     let ok = true;
     while (queue.length && !stopped) {
-      // Another project's work may have taken the connections since the start: this part leaves the rest to the others.
-      if (part > 1 && ((await freeConnections()) ?? 0) < PART_CONNECTIONS) {
-        console.log(`pnpm test: part ${part} stops here, Postgres is short of connections; the others go on`);
-        break;
+      if (part > 1 && !hasRoom(part, await freeConnections())) {
+        waited[part] = true;
+        await new Promise((r) => setTimeout(r, WAIT_MS));
+        continue;
       }
       ok = (await batch(part, queue.splice(0, BATCH))) && ok;
     }
@@ -124,6 +132,7 @@ async function main() {
   const ok = (await Promise.all(Array.from({ length: parts }, (_, i) => work(i + 1)))).every(Boolean) && !stopped;
   for (const name of ["tests", "suites", "pass", "fail", "cancelled", "skipped", "todo"]) console.log(`ℹ ${name} ${totals[name] ?? 0}`);
   console.log(`ℹ duration_ms ${Math.round(performance.now() - began)}`);
+  if (Object.keys(waited).length) console.log(`pnpm test: part ${Object.keys(waited).join(" and ")} waited at times, Postgres was short of connections`);
   if (failures.length) console.log(`✖ files with failures: ${[...new Set(failures)].join(", ")}`);
   process.exit(ok ? 0 : 1);
 }
