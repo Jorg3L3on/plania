@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -25,7 +25,7 @@ process.env.PLANIA_CAPTURES_DIR = STORE;
 const { makeDb } = await import("../src/db/client.js");
 const { createTask, claim } = await import("../src/mcp/writes.js");
 const { ToolError } = await import("../src/mcp/queries.js");
-const { look, endLooks, liveLooks, resetLooks, setLookDeps, sweepLooks, warmCopyOf, lookSuffix, LOOK_IDLE_MS, LOOK_INI_IDLE_MS, LOOK_SLOT_WAIT_MS } = await import("../src/captures/look.js");
+const { look, endLooks, liveLooks, resetLooks, setLookDeps, sweepLooks, lookSuffix, LOOK_IDLE_MS, LOOK_INI_IDLE_MS, LOOK_SLOT_WAIT_MS } = await import("../src/captures/look.js");
 const { migrationsMark, slotWithin } = await import("../src/captures/look-warm.js");
 const { ONE_BRANCH_EVENT } = await import("../src/runner/one-branch.js");
 const { supported } = await import("../src/lib/system-support.js");
@@ -282,6 +282,49 @@ describe("PLA-I108-10 #1: the copy is the initiative's, and outlives a step's ru
   });
 });
 
+describe("PLA-I125-1: a look is of the commit it says", () => {
+  const commit = (dir: string, name: string) => {
+    writeFileSync(path.join(dir, name), "x\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", name);
+    return git(dir, "rev-parse", "HEAD");
+  };
+  test("when the branch moves on, the server starts again at the new commit; the database and the photos on disk stay", async () => {
+    const dir = worktree();
+    made.push(dir);
+    const i = await initiative("La rama avanza");
+    const key = await claimed(runA, i.key, dir);
+    const first = await look(db, { project: P, key, views: [{ path: "/" }] }, runA);
+    const same = await look(db, { project: P, key, views: [{ path: "/" }] }, runA);
+    assert.equal(same.started, false, "nothing committed: the same server");
+    const head = commit(dir, "nuevo.txt");
+    const second = await look(db, { project: P, key, views: [{ path: "/otra" }] }, runA);
+    assert.deepEqual([second.started, second.commit], [true, head]);
+    assert.deepEqual([seen.spawns.length, seen.kills.length, seen.copies.length, seen.drops.length], [2, 1, 1, 0], "the server only");
+    for (const s of [...first.stills, ...second.stills]) assert.ok(existsSync(s.file!), `${s.file} is still there to read`);
+  });
+  test("a standalone ticket's own copy does the same, and its photos go when its run ends", async () => {
+    const dir = worktree();
+    made.push(dir);
+    const key = await claimed(runA, null, dir);
+    await look(db, { project: P, key, views: [{ path: "/" }] }, runA);
+    commit(dir, "otro.txt");
+    const second = await look(db, { project: P, key, views: [{ path: "/" }] }, runA);
+    assert.deepEqual([second.started, seen.copies.length, seen.drops.length], [true, 1, 0]);
+    assert.ok(existsSync(second.stills[0]!.file!));
+    await endLooks(db, [runA.actor.session_id]);
+    assert.deepEqual([existsSync(second.stills[0]!.file!), seen.drops.length], [false, 1]);
+  });
+  test("two steps of an initiative that photograph the same view keep each its own file", async () => {
+    const i = await initiative("Dos pasos, una vista");
+    const [a, b] = [await claimed(runA, i.key), await claimed(runA, i.key)];
+    const one = await look(db, { project: P, key: a, views: [{ path: "/" }] }, runA);
+    const two = await look(db, { project: P, key: b, views: [{ path: "/" }] }, runA);
+    assert.notEqual(one.stills[0]!.file, two.stills[0]!.file);
+    assert.ok(existsSync(one.stills[0]!.file!) && existsSync(two.stills[0]!.file!));
+  });
+});
+
 describe("PLA-I108-10 #2: a look at a copy that is up is quick", () => {
   test("the browser and its sign-in are kept: the second look sets no password, fills no login and opens only the views asked", async () => {
     const i = await initiative("Mi cuenta");
@@ -359,11 +402,11 @@ describe("PLA-I108-10 #3: a step's new migration reaches the copy before the pho
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "TND-2: total");
     const r = await look(db, { project: P, key: two, views: [{ path: "/" }] }, runB);
-    assert.equal(r.started, false);
+    assert.equal(r.started, true, "PLA-I125-1: the branch moved on, so the server is the new commit's");
     assert.equal(r.ok, 2);
     assert.deepEqual(seen.log, [`exec migrate-app [postgres://localhost:5432/app${lookSuffix(`ini:${i.key}`)}]`, "photo /@1440", "photo /@390"], "migrated first, on the copy's database, then photographed");
     assert.equal(seen.copies.length, 0, "the database was not made again");
-    assert.equal(seen.spawns.length, 0, "the server was not started again");
+    assert.equal(seen.spawns.length, 1, "only the server was");
     // Nothing new: the next look migrates nothing.
     reset();
     await look(db, { project: P, key: two, views: [{ path: "/" }] }, runB);
@@ -440,16 +483,6 @@ describe("PLA-I108-10 #4: the copy stops with its initiative, or when nobody use
     assert.equal(liveLooks().length, 0);
     assert.equal(seen.kills.length, 1);
     assert.equal(seen.drops.length, 1);
-  });
-
-  test("the close's «después» can use the copy while it is up in that folder, and not otherwise", async () => {
-    const i = await initiative("Cierre con la copia");
-    const key = await claimed(runA, i.key);
-    const r = await look(db, { project: P, key, views: [{ path: "/" }] }, runA);
-    const warm = await warmCopyOf(db, P, i.key, wt);
-    assert.deepEqual(warm, { base_url: r.base_url, env: { DATABASE_URL: `postgres://localhost:5432/app${lookSuffix(`ini:${i.key}`)}` }, env_file: null });
-    assert.equal(await warmCopyOf(db, P, i.key, path.join(TMP, "another-folder")), null);
-    assert.equal(await warmCopyOf(db, P, "TND-I999", wt), null);
   });
 });
 

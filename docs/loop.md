@@ -463,8 +463,9 @@ it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per deliv
   least one is not published yet, the project has close work (a verify entry marked `close`, or a photo set), and no
   close ended (`close.passed`, `close.failed`, `close.error`) after the last time any step moved into In review.
 - **Where**: a working copy of the initiative's integration branch, else of the branch of the step delivered last.
-- **What**: the `close` entries in the heavy lane, then every page of the photo set on a `_cierre` copy of the app's
-  database; one result on the initiative. PLA-I108-9: on an initiative built on one branch the close runs the **whole
+- **What**: the `close` entries in the heavy lane, then every page of the photo set in the commit's own room (PLA-I125-1,
+  `src/captures/rooms.ts`: a fresh checkout and a `_sala_<id>` copy of the app's database, which stay until the branch
+  moves on or the initiative closes); one result on the initiative. PLA-I108-9: on an initiative built on one branch the close runs the **whole
   list and the build** once, on the final commit (its steps ran only the quick part), stores that result for the
   commit (scope `full`) and reuses it when it is already there.
 - **Failing entry**: the step whose commits touched the files the failing lines name (a tie or none: the step delivered
@@ -502,7 +503,7 @@ browser held to this machine.
 | The run edits a screen | `look {key, views}` starts the app from the run's own worktree with a copy database `<db>_mira_<session>`, in a heavy slot, and answers one still per view and size | `src/captures/look.ts` |
 | The run looks again | The running copy is reused; stills of uncommitted edits are marked `dirty` | the same |
 | The run proves a visual item | `add_result` kind `visual` with the stills' links ticks it; any other result leaves it open | `src/mcp/visual-proof.ts` |
-| `look` cannot start | `LOOK_FAILED` names the step, a `look.failed` event is written; the run goes on to `finish` | `src/captures/look.ts` |
+| `look` cannot start | `LOOK_FAILED` names the step, the reason and whose failure it is (`src/captures/reasons.ts`), a `look.failed` event is written; the run goes on to `finish` | `src/captures/look.ts` |
 | `finish` with visual items open | They wait for photos (`checks.waiting_photos_at`); the step reaches In review | `src/mcp/agent-surface.ts` |
 | The photo pass ends | Clean: the waiting items are ticked by its stills. Sent back: they are open again | `src/captures/probador.ts` |
 | The run ends, or 20 idle minutes pass | The copy's process, port footprint and database are removed | `endLooks`, `sweepLooks` |
