@@ -123,6 +123,8 @@ export const CASOS: Caso[] = [
           assert.deepEqual(foto.runs(20, AMARILLO), [[50, 50 + h]], `${size}: the first screen`);
           assert.deepEqual(foto.runs(20, AZUL), [[tall - 60, tall]], `${size}: the bottom bar, once`);
           assert.deepEqual(foto.runs(20, MORADO), [[50 + h + 1500, 50 + h + 1700]], `${size}: the lazy picture`);
+          const { foto: strip } = await take(e, b, "/tira", { full_page: true }, size);
+          assert.deepEqual([strip.runs(20, ROJO), strip.runs(20, AZUL)], [[[0, 24]], [[2988, 3000]]], `${size}: a strip drawn by ::before or ::after, once`);
         }
       }),
   },

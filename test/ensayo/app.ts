@@ -69,6 +69,8 @@ const BARRA = page(
   ${block("#ffffff", 100)}
   <nav style="position:fixed;left:0;right:0;bottom:0;height:60px;background:${AZUL};z-index:3"></nav>`,
 );
+// PLA-398: a strip that is no element: the app's own colour behind the phone's status bar.
+const TIRA = page(block("#ffffff", 3000), `<style>body::before{content:"";position:fixed;top:0;left:0;right:0;height:24px;background:${ROJO};z-index:9}body::after{content:"";position:fixed;bottom:0;left:0;right:0;height:12px;background:${AZUL}}</style>`);
 
 // PLA-I125-6: a window that never scrolls: a bar, a side menu, and a list that moves in a box of its own.
 const ADENTRO = page(`<div style="height:100vh;display:flex;flex-direction:column;overflow:hidden">
@@ -148,6 +150,7 @@ const PAGES: Record<string, string> = {
   "/parte": PARTE,
   "/adentro": ADENTRO,
   "/larga": LARGA,
+  "/tira": TIRA,
   "/poster": POSTER,
   "/poster-pagina": POSTER_PAGINA,
   [LOGIN]: ENTRAR,

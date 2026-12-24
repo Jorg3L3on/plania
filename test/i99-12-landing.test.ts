@@ -154,7 +154,7 @@ test("check 2: under one review per module the owner is asked once every step is
   const qs = (await raw.query(`select id, question, options, human_only, answered_at from questions where task_id = $1`, [await idOf(ini.i)])).rows;
   assert.equal(qs.length, 1);
   assert.equal(qs[0].human_only, true);
-  assert.equal(qs[0].question, "«Carrito nuevo» está completo: sus 3 pasos están aprobados (2 con sus fotos, sin pedirte el visto bueno). Revisa el módulo entero: con «Se ve bien» entra completo a la copia de prueba.");
+  assert.equal(qs[0].question, "«Carrito nuevo» está completo: sus 3 pasos están aprobados (2 sin pedirte el visto bueno). Revisa el módulo entero: cuando lo apruebes entra completo a la copia de prueba.");
   assert.deepEqual(qs[0].options, ["Se ve bien", "Quiero cambios"]);
   assert.deepEqual(gh.merges(), [], "asking merges nothing");
   assert.equal(gh.calls.length, 1, "one read: does the branch clash with the start branch");

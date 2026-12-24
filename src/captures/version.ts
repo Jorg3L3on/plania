@@ -6,7 +6,7 @@
 import { and, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { branches, captureRooms, events, projects, pullRequests, results, tasks, type Task } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
-import { CLOSE_EV } from "../runner/close-ready.js";
+import { CLOSE_EV } from "../runner/close-events.js";
 import { STEP_COMMITS_EVENT, STEP_INTEGRATED_EVENT, stepRangeOf } from "../runner/one-branch.js";
 import { startBranchOf } from "../runner/start-branch.js";
 

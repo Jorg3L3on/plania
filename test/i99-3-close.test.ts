@@ -30,12 +30,12 @@ const REPO = path.join(scratch, "repo");
 const A = { actor: { agent: "test-agent", session_id: "s-i99-3" } };
 const HEAD = "c1c2c3c4c5c6c7c8c9c0d1d2d3d4d5d6d7d8d9d0";
 
-const repo = { branch: "plania/zig-x", headOk: true, log: "" };
+const repo = { branch: "plania/zig-x", head: HEAD, headOk: true, log: "" };
 const gitCalls: string[][] = [];
 const git = async (args: string[]) => {
   gitCalls.push(args);
   if (args[0] === "rev-parse" && args[1] === "--abbrev-ref") return { code: 0, stdout: `${repo.branch}\n`, stderr: "" };
-  if (args[0] === "rev-parse" && args[1] === "HEAD") return repo.headOk ? { code: 0, stdout: `${HEAD}\n`, stderr: "" } : { code: 128, stdout: "", stderr: "fatal: bad HEAD" };
+  if (args[0] === "rev-parse" && args[1] === "HEAD") return repo.headOk ? { code: 0, stdout: `${repo.head}\n`, stderr: "" } : { code: 128, stdout: "", stderr: "fatal: bad HEAD" };
   if (args[0] === "log") return { code: 0, stdout: repo.log, stderr: "" };
   return { code: 0, stdout: "", stderr: "" };
 };
@@ -230,6 +230,33 @@ test("check 3: a machine failure at the close retries quietly, raises no card fo
   await deliver(i.steps[0]!);
   assert.equal((await sweep(201)).started, 1);
   assert.equal((await eventsOf(i.key, "close.passed")).length, 1);
+});
+
+test("PLA-398: a push after the close passed, with no new delivery, is closed again before the owner is asked about it", async () => {
+  const i = await initiative(1);
+  const id = (await raw.query(`select id from tasks where key = $1`, [i.key])).rows[0].id as string;
+  const branch = "plania/empuje-tarde";
+  await raw.query(`update tasks set branch = $2 where key = $1`, [i.key, branch]);
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'initiative.one_branch', '{"agent":"plania","session_id":"t"}', $2 from tasks where key = $1`, [i.key, JSON.stringify({ branch })]);
+  const cleared = async () => close.closeCleared(db, await findProject(db, "zigzag"), id);
+  const seen = async (sha: string) => raw.query(`insert into branches (project_id, name, head_sha, head_at) select project_id, $2, $3, now() from tasks where key = $1 on conflict (project_id, name) do update set head_sha = $3, head_at = now()`, [i.key, branch, sha]);
+  repo.branch = branch;
+  const first = repo.head;
+  try {
+    await deliver(i.steps[0]!);
+    assert.equal((await sweep()).started, 1);
+    await seen(first);
+    assert.deepEqual([await cleared(), (await sweep()).started], [true, 0], "the version it tested");
+    const late = "e".repeat(40);
+    await seen(late);
+    assert.equal(await cleared(), false, "nobody has tested what was pushed");
+    repo.head = late;
+    assert.equal((await sweep()).started, 1);
+    assert.deepEqual([await cleared(), (await sweep()).started], [true, 0], "once for that version");
+    assert.deepEqual((await eventsOf(i.key, "close.passed")).map((e) => e.commit), [first, late]);
+  } finally {
+    repo.head = first;
+  }
 });
 
 test("blameStep: the most files named wins; no file named goes to the step delivered last; only a step In review", () => {

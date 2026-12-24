@@ -41,7 +41,7 @@ import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { ST, OPEN_INITIATIVE } from "../state/status.js";
 import { defineWords, say } from "../words.js";
-import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeQaAgent, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-ready.js";
+import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeQaAgent, closeSince, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-ready.js";
 import { CLOSE_QA_REASON, parseCloseReport, type CloseFinding, type CloseReport } from "./close-qa.js";
 import { canStart } from "./runner.js";
 import { enqueueWake } from "./events.js";
@@ -121,7 +121,7 @@ const closing = new Map<string, Promise<void>>();
 
 export type CloseSweep = { started: number; held: number; qa_queued: number };
 
-/** One pass: starts the close of each initiative whose last step is in and that has none since. Never throws. */
+/** One pass: starts the close of each initiative whose last step is in and that has none since, or whose branch moved on after it. Never throws. */
 export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}): Promise<CloseSweep> {
   const out: CloseSweep = { started: 0, held: 0, qa_queued: 0 };
   const env = deps.env ?? process.env;
@@ -144,7 +144,7 @@ export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}
       const steps = await stepsOf(db, i.id);
       if (!allDelivered(steps)) continue;
       const delivered = await deliveries(db, steps.map((s) => s.id));
-      const last = delivered[0]?.at ?? null;
+      const last = await closeSince(db, i.id, steps, delivered[0]?.at ?? null);
       if ((await closeEventsSince(db, i.id, last, ENDED)).length) continue;
       // PLA-I99-4: the checks and photos passed already: the close waits for, or reads, its one QA run.
       const [checked] = await closeEventsSince(db, i.id, last, [CLOSE_EV.checked]);
