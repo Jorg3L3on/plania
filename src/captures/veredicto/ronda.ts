@@ -13,6 +13,7 @@ import { checks, events, results, tasks, type CaptureRoom, type Project } from "
 import { writeTx, type Ctx } from "../../mcp/tx.js";
 import { ST } from "../../state/status.js";
 import { defineWords, say } from "../../words.js";
+import { CameraFailure } from "../camara/tipos.js";
 import { loadRoomDatos } from "../prueba.js";
 import { runCapture, type CaptureDeps, type CaptureInput, type CaptureSummary, type KeptBrowsers, type ViewPage } from "../run.js";
 import { capturesDir, imageUrl, stillsOfTasks, tieToRoom } from "../store.js";
@@ -112,7 +113,7 @@ export async function testInRoom(db: Db, input: RoundInput, deps: RoundDeps = {}
   try {
     v = await take(db, input, deps);
   } catch (e) {
-    v = { commit: room.commit, room: room.id, items: [], dropped: 0, reviewer: "pending", stills: [], error: line(e) };
+    v = { commit: room.commit, room: room.id, items: [], dropped: 0, reviewer: "pending", stills: [], error: line(e), reason: e instanceof CameraFailure ? e.reason : "setup_failed" };
   }
   await writeTx(db, p, ctx, (_tx, emit) => emit(VERDICT_EV, i, v));
   return v;
@@ -160,7 +161,7 @@ async function take(db: Db, { project: p, initiative: i, room, branch, base_url,
         const v = views.find((x) => x.key === f.page)!;
         const { scroll: _scroll, ...plain } = v;
         const [again] = await shoot([f.script ? (plain as ViewPage) : v], [f.viewport]);
-        if (again) unopened.push({ step: s.key, view: again.page, viewport: again.viewport, owner: again.owner ?? "setup", error: again.error ?? "", still: null });
+        if (again) unopened.push({ step: s.key, view: again.page, viewport: again.viewport, owner: again.owner ?? "setup", ...(again.reason ? { reason: again.reason } : {}), error: again.error ?? "", still: null });
       }
     }
   } finally {
@@ -169,7 +170,7 @@ async function take(db: Db, { project: p, initiative: i, room, branch, base_url,
   unopened = unopened.filter((u) => !readings.some((r) => r.step === u.step && r.view === u.view && r.viewport === u.viewport));
   // A page nobody could open for a reason that is not the code's proves nothing about the code.
   const own = unopened.find((u) => u.owner !== "change");
-  if (own || !(readings.length + unopened.length)) return { ...base, items: [], stills, error: own ? own.error.split("\n")[0]!.slice(0, 200) : say(ROUND_WORDS).noRead };
+  if (own || !(readings.length + unopened.length)) return { ...base, items: [], stills, error: own ? own.error.split("\n")[0]!.slice(0, 200) : say(ROUND_WORDS).noRead, reason: own?.reason ?? "setup_failed" };
   const round: Round = { commit: room.commit, room: room.id, asked, readings, unopened };
   keepRound(p.slug, i.key, round);
   return { ...base, items: judge(asked, readings, [], unopened), stills };

@@ -1,7 +1,7 @@
 // PLA-I125-4: which question is a final review, what its answer leaves on the initiative, and who reads that
 // (src/api/review-answer.ts writes them): the landing and the loop.
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
-import { events } from "../db/schema.js";
+import { and, asc, desc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { events, questions } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
 
 export const REVIEW_EV = {
@@ -20,6 +20,23 @@ export const MODULE_REVIEW = "modulo.revision";
 export async function isFinalReview(db: Q, questionId: string): Promise<boolean> {
   const [e] = await db.select({ id: events.id }).from(events).where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questionId}`)).limit(1);
   return !!e;
+}
+
+// Who a withdrawn review is answered by (SYSTEM_ACTOR, src/mcp/tx.ts, which reaches this file).
+const SYSTEM = "plania";
+/** What the owner answered on an initiative's reviews, newest first. One Plania withdrew was never answered by him.
+ *  approved: he took the first option, or a version is kept as approved. before: only those of reviews asked before it. */
+export async function ownerReviews(db: Q, initiativeId: string, before: Date | null = null): Promise<{ id: string; at: Date; answer: string; approved: boolean }[]> {
+  const rows = await db
+    .select({ id: questions.id, answer: questions.answer, options: questions.options, by: questions.answeredBy, at: questions.answeredAt, asked: questions.askedAt })
+    .from(questions)
+    .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
+    .where(and(eq(questions.taskId, initiativeId), isNotNull(questions.answeredAt), ...(before ? [sql`${questions.askedAt} < ${before.toISOString()}::timestamptz`] : [])))
+    .orderBy(asc(questions.answeredAt));
+  return rows
+    .filter((r) => (r.by as { agent?: string } | null)?.agent !== SYSTEM && r.answer && r.at)
+    .map((r) => ({ id: r.id, at: r.at!, answer: r.answer!, approved: r.answer!.trim() === r.options[0]?.trim() }))
+    .reverse();
 }
 
 /** The version a review was approved at; null for one approved before versions were kept, or with no result. */

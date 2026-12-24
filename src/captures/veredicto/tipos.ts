@@ -1,7 +1,10 @@
 // PLA-I125-3: the words of the verdict. What was asked (one list per initiative, the same every round), what each asked
 // thing turned out to be on the page, and what is wrong with it.
+import type { Escalera } from "../escalera.js";
 import type { FotoCambio } from "../proof.js";
+import type { FailureReason } from "../reasons.js";
 import type { Box, PageRead } from "./pagina.js";
+import type { Vuelta } from "./vuelta.js";
 
 /** One thing the owner asked for. key never changes once stored, so every round tests the same list. */
 export type Asked = {
@@ -59,7 +62,7 @@ export type Item = Pick<Asked, "key" | "step" | "name" | "words" | "checks"> & {
 };
 
 /** A page that could not be opened: whose failure it is comes with it (src/captures/reasons.ts). */
-export type Unopened = { step: string; view: string; viewport: string; owner: string; error: string; still: string | null };
+export type Unopened = { step: string; view: string; viewport: string; owner: string; reason?: FailureReason; error: string; still: string | null };
 /** What one round read, kept beside the photos so a proposal is checked against exactly what was seen. */
 export type Round = { commit: string; room: string; asked: Asked[]; readings: Reading[]; unopened: Unopened[] };
 
@@ -82,6 +85,8 @@ export type Verdict = {
   stills: string[];
   /** Why nothing could be tested; the items are empty then. */
   error: string | null;
+  /** PLA-I125-6: the same, from the closed list: whose turn it is comes with it. */
+  reason?: FailureReason;
 };
 
 /** What the final review's card reads (finalResult, src/captures/proof.ts). */
@@ -103,4 +108,8 @@ export type Result = {
   reviewer: ReviewerState | null;
   dropped: number;
   error: string | null;
+  /** PLA-I125-6: which proof this is, and why there is none better. */
+  proof: Escalera;
+  /** PLA-I125-6: what changed since the owner last answered; null on a first review. */
+  round: Vuelta | null;
 };

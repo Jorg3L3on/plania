@@ -22,6 +22,7 @@ import type { Ctx } from "../mcp/tx.js";
 import { freePort, startApp, type StartApp, type StartedApp } from "../runner/qa.js";
 import { launchCamera } from "./camara/playwright.js";
 import type { LaunchBrowser } from "./camara/tipos.js";
+import { knowSala } from "./escalera.js";
 import { cropRaster, decodePng, encodePng } from "./png.js";
 import { pedidosOf, type Pedido } from "./pedidos-sala.js";
 import { cleanMarcas, type Marca } from "./preguntas.js";
@@ -98,6 +99,8 @@ type Viva = {
 };
 /** The last one of each initiative, on or off: an off one still says why. */
 const salas = new Map<string, Viva>();
+// PLA-I125-6: the review's card reads from here whether live can be offered.
+knowSala((id) => salas.get(id) ?? null);
 const now = () => (deps.now ?? Date.now)();
 const isOn = (v: Viva | undefined): v is Viva => v?.phase === "starting" || v?.phase === "running";
 

@@ -3,6 +3,7 @@
 // each number turns into, and what each button sends. The components (components/corriente/resultado.tsx) draw it and
 // Plania Light sends the same words (src/light/cards.ts). No "@/" imports: a test and the server read this file with node.
 import type { Foto } from "./fotos-cambio.js";
+import { escaleraWords, porque, type Escalera } from "./escalera.js";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import { LOCALE } from "./locale.js";
 import type { Marca } from "./sala-types.js";
@@ -36,6 +37,10 @@ export type Resultado = {
   reviewer: "pending" | "ran" | "no_report" | "none" | null;
   dropped: number;
   error: string | null;
+  /** PLA-I125-6: which proof this is, and why there is none better (lib/escalera.ts says it). */
+  proof?: Escalera;
+  /** PLA-I125-6: what changed since they last answered (src/captures/veredicto/vuelta.ts); null on a first review. */
+  round?: { n: number; at: string; commit: string | null; asked: string[]; changed: string[]; waived: string[] } | null;
 };
 /** What they chose about one thing that is not right. */
 export type Eleccion = "fix" | "bien";
@@ -48,6 +53,17 @@ const enLetra = (n: number, list: string[]) => list[n - 2] ?? String(n);
 export const RESULTADO_WORDS = defineWords({
   es: {
     kicker: "Te toca · solo tú",
+    round: (n: number) => `vuelta ${n}`,
+    again: (asked: number, total: number, wrong: number, waived: number) => {
+      const tried = total === 1 ? "volví a probarla" : `volví a probar las ${total}`;
+      if (wrong) return `${tried[0]!.toUpperCase()}${tried.slice(1)} después de tu respuesta. ${wrong === 1 ? "1 no quedó" : `${wrong} no quedaron`}.`;
+      return `${asked === 0 ? "Hay cambios desde tu respuesta" : asked === 1 ? "Arreglé lo que pediste" : `Arreglé las ${asked}`} y ${tried}. ${waived ? "Lo demás sigue como dijiste." : "Todo quedó."}`;
+    },
+    againText: "Solo te enseño lo que cambió desde tu respuesta. Lo demás ya lo habías visto y sigue igual.",
+    againSame: "Nada de la lista salió distinto. Lo que pediste con tus palabras míralo en las fotos.",
+    againRest: (n: number) => (n === 1 ? "La otra sigue bien, vuelta a comprobar" : `Las otras ${n} siguen bien, vueltas a comprobar`),
+    againWaived: (n: number) => (n === 1 ? "1 se queda como dijiste" : `${n} se quedan como dijiste`),
+    againLand: "Aprobar deja el cambio en la copia de prueba completa. Publicar sigue siendo tuyo.",
     tested: (time: string) => `Plania ya la probó · ${time}`,
     title: (total: number, wrong: number) =>
       wrong === 0
@@ -62,10 +78,9 @@ export const RESULTADO_WORDS = defineWords({
     lead: (wrong: number) => (wrong === 1 ? "No tienes que probar nada. Solo mira esta y dime qué hacemos." : `No tienes que probar nada. Solo mira estas ${enLetra(wrong, DOS_A_NUEVE)} y dime qué hacemos.`),
     leadLive: "Úsala tú y decide. Lo que encontré está aquí por si te sirve.",
     waitingTitle: "Está construida, pero esta versión todavía no la he probado.",
-    waitingText: "Cuando la pruebe verás aquí qué quedó y qué no. Si no quieres esperar, decide con las fotos.",
+    waitingText: "Cuando la pruebe verás aquí qué quedó y qué no. Si no quieres esperar, puedes decidir ya.",
     failedTitle: "Está construida, pero no pude probarla.",
-    failedText: "No es algo que tengas que arreglar tú. Decide con las fotos, o pide cambios.",
-    noPhotos: "Todavía no hay fotos de esta versión.",
+    failedText: "No es algo que tengas que arreglar tú. Puedes decidir ya, o pedir cambios.",
     reviewer: {
       pending: "La segunda revisión sigue en marcha: puede aparecer algo más.",
       no_report: "La segunda revisión no llegó a terminar. Esto es lo que comprobé yo en cada página.",
@@ -124,6 +139,17 @@ export const RESULTADO_WORDS = defineWords({
   },
   en: {
     kicker: "Your turn · only you",
+    round: (n: number) => `round ${n}`,
+    again: (asked: number, total: number, wrong: number, waived: number) => {
+      const tried = total === 1 ? "tested it again" : `tested all ${total} again`;
+      if (wrong) return `I ${tried} after your answer. ${wrong === 1 ? "1 is not right" : `${wrong} are not right`}.`;
+      return `${asked === 0 ? "There are changes since your answer" : asked === 1 ? "I fixed what you asked for" : `I fixed the ${asked}`} and ${asked === 0 ? "I " : ""}${tried}. ${waived ? "The rest stays as you said." : "It all came out right."}`;
+    },
+    againText: "I only show you what changed since your answer. You had already seen the rest and it is the same.",
+    againSame: "Nothing on the list came out different. See what you asked for in your own words in the photos.",
+    againRest: (n: number) => (n === 1 ? "The other one is still right, checked again" : `The other ${n} are still right, checked again`),
+    againWaived: (n: number) => (n === 1 ? "1 stays as you said" : `${n} stay as you said`),
+    againLand: "Approving puts the change in the whole test copy. Publishing is still yours.",
     tested: (time: string) => `Plania already tested it · ${time}`,
     title: (total: number, wrong: number) =>
       wrong === 0
@@ -138,10 +164,9 @@ export const RESULTADO_WORDS = defineWords({
     lead: (wrong: number) => (wrong === 1 ? "You don't have to test anything. Just look at this one and tell me what to do." : `You don't have to test anything. Just look at these ${enLetra(wrong, TWO_TO_NINE)} and tell me what to do.`),
     leadLive: "Use it yourself and decide. What I found is here if it helps.",
     waitingTitle: "It is built, but I have not tested this version yet.",
-    waitingText: "Once I test it you will see here what is right and what is not. If you would rather not wait, decide with the photos.",
+    waitingText: "Once I test it you will see here what is right and what is not. If you would rather not wait, you can decide now.",
     failedTitle: "It is built, but I could not test it.",
-    failedText: "It is nothing you have to fix. Decide with the photos, or ask for changes.",
-    noPhotos: "There are no photos of this version yet.",
+    failedText: "It is nothing you have to fix. You can decide now, or ask for changes.",
     reviewer: {
       pending: "The second review is still running: something else may show up.",
       no_report: "The second review did not finish. This is what I checked on each page.",
@@ -200,7 +225,10 @@ export const RESULTADO_WORDS = defineWords({
 });
 export const resultadoWords = (language: Language = getLanguage()) => words(RESULTADO_WORDS, language);
 
-export const noQuedo = (r: Pick<Resultado, "items">): ResultadoItem[] => r.items.filter((i) => i.state !== "there");
+/** What is not right and waits for them: not what they already said was fine and is still the same. */
+export const noQuedo = (r: Pick<Resultado, "items" | "round">): ResultadoItem[] => r.items.filter((i) => i.state !== "there" && !r.round?.waived.includes(i.key));
+/** PLA-I125-6: on a second round, what is different from what they already saw; null on a first one. */
+export const cambiado = (r: Pick<Resultado, "items" | "round">): ResultadoItem[] | null => (r.round ? r.items.filter((i) => r.round!.changed.includes(i.key)) : null);
 export const quedo = (r: Pick<Resultado, "items">): ResultadoItem[] => r.items.filter((i) => i.state === "there");
 
 type ConFotos = { kind: string; state?: unknown; resultado?: Resultado | null; fotos?: { pasos?: readonly { se_ve: boolean | null }[] } | null };
@@ -219,6 +247,14 @@ export function encabezado(r: Resultado, mode: ReviewMode = "wrong", language: L
   if (r.state === "waiting") return { title: w.waitingTitle, text: w.waitingText };
   if (r.state === "failed") return { title: w.failedTitle, text: w.failedText };
   const wrong = noQuedo(r).length;
+  if (mode === "live" && r.proof?.live) {
+    const e = escaleraWords(language);
+    return { title: r.items.some((i) => i.photos.length) ? e.noLiveTitle : e.noLive, text: `${porque(r.proof.live, language)} ${e.noLiveText}` };
+  }
+  if (r.round) {
+    const { asked, changed, waived } = r.round;
+    return { title: w.again(asked.length, r.items.length, wrong, waived.length), text: changed.length ? w.againText : w.againSame };
+  }
   return { title: w.title(r.items.length, wrong), text: !wrong ? null : mode === "live" ? w.leadLive : w.lead(wrong) };
 }
 
@@ -259,8 +295,8 @@ export function fotoEn(i: ResultadoItem, width: "desktop" | "phone"): Foto | nul
 }
 export const anchosDe = (r: Resultado): ("desktop" | "phone")[] => (["desktop", "phone"] as const).filter((w) => r.items.some((i) => fotoEn(i, w)));
 
-/** Everything not right is to be fixed until they say otherwise. */
-export const eleccionDe = (e: Elegidas, key: string): Eleccion => e[key] ?? "fix";
+/** Everything not right is to be fixed until they say otherwise; what they already said was fine stays that way. */
+export const eleccionDe = (e: Elegidas, key: string, r?: Pick<Resultado, "round">): Eleccion => e[key] ?? (r?.round?.waived.includes(key) ? "bien" : "fix");
 
 export type Respuesta =
   | { action: "elegir"; option: 1; commit?: string }
@@ -278,8 +314,9 @@ export type Botones = {
 export function botones(r: Resultado, e: Elegidas, marcas: readonly Marca[], language: Language = getLanguage()): Botones {
   const w = resultadoWords(language);
   const wrong = noQuedo(r);
-  const fix = wrong.filter((i) => eleccionDe(e, i.key) === "fix").map((i) => i.key);
-  const bien = wrong.filter((i) => eleccionDe(e, i.key) === "bien").map((i) => i.key);
+  const all = r.items.filter((i) => i.state !== "there").map((i) => i.key);
+  const fix = all.filter((k) => eleccionDe(e, k, r) === "fix");
+  const bien = all.filter((k) => eleccionDe(e, k, r) === "bien");
   const held = marcas.length > 0;
   const approve: Respuesta = { action: "elegir", option: 1, ...(r.commit ? { commit: r.commit } : {}) };
   // With no result there is nothing to send back by itself: what they pointed at goes in their own words.
@@ -292,7 +329,7 @@ export function botones(r: Resultado, e: Elegidas, marcas: readonly Marca[], lan
 }
 /** «Quiero otros cambios»: their own words, with what they already said was fine. */
 export const conPalabras = (r: Resultado, e: Elegidas, marcas: readonly Marca[], text: string): Respuesta => {
-  const bien = r.state === "ready" && r.commit ? noQuedo(r).filter((i) => eleccionDe(e, i.key) === "bien").map((i) => i.key) : [];
+  const bien = r.state === "ready" && r.commit ? r.items.filter((i) => i.state !== "there" && eleccionDe(e, i.key, r) === "bien").map((i) => i.key) : [];
   return { action: "responder", text, ...(r.commit ? { commit: r.commit } : {}), ...(bien.length ? { bien } : {}), ...(marcas.length ? { marcas: [...marcas] } : {}) };
 };
 

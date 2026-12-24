@@ -8,12 +8,14 @@ import { toast } from "sonner";
 import type { Decision } from "@/lib/api";
 import { AL_FINAL_WORDS } from "@/lib/al-final";
 import { elegir, useElegidas } from "@/lib/elegidas";
-import { fotosDeIniciativa, type Foto, type Width } from "@/lib/fotos-cambio";
+import type { Foto, Width } from "@/lib/fotos-cambio";
+import { escaleraWords, queVes } from "@/lib/escalera";
 import { words } from "@/lib/i18n";
 import { marcasDe, paraMandar, useMarcas } from "@/lib/marcas-revision";
 import {
   anchosDe,
   botones,
+  cambiado,
   comprobado,
   conPalabras,
   eleccionDe,
@@ -46,7 +48,7 @@ const Marca = ({ state }: { state: ItemState }) => (
 /** What to do about one thing that is not right. The card, the photos and the live app share the choice. */
 export function Elige({ slug, r, item, disabled }: { slug: string; r: Resultado; item: ResultadoItem; disabled?: boolean }) {
   const w = resultadoWords();
-  const now = eleccionDe(useElegidas(slug, r), item.key);
+  const now = eleccionDe(useElegidas(slug, r), item.key, r);
   return (
     <div className="res-elige" role="group" aria-label={w.choose(item.name)}>
       <Opt on={now === "fix"} disabled={disabled} onClick={() => elegir(slug, r, item.key, "fix")} data-elige="fix">
@@ -155,10 +157,18 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
   const busy = acts.decisions.busy?.id === d.id;
   const tested = r.state === "ready";
   const wrong = noQuedo(r);
-  const right = quedo(r);
+  // PLA-I125-6: on a second round, only what is different from what they had already seen; the rest is one line.
+  const again = cambiado(r);
+  const right = again ? quedo(r).filter((i) => !again.includes(i)) : quedo(r);
+  const shown = again ?? wrong;
+  const waived = r.round?.waived.length ?? 0;
+  const noLive = r.proof?.live ?? null;
   const widths = anchosDe(r);
   const at: Width = widths.includes(width) ? width : (widths[0] ?? "desktop");
   const nota = notaRevisor(r);
+  const e = escaleraWords();
+  const conFoto = r.items.find((i) => fotoDe(i)) ?? null;
+  const primera = conFoto && fotoDe(conFoto);
   const live = { to: salaHref(slug, r.key), state: { from: page.pathname + page.search } };
 
   const sizeOf = (f: Foto): Width => (f.viewport === "phone" ? "phone" : "desktop");
@@ -178,8 +188,8 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
   const sinFoto = (i: ResultadoItem) => (i.state === "missing" ? w.notOnPage : w.noPhoto);
 
   const rows = (
-    <ul className="res-filas" data-no-quedo={wrong.length}>
-      {wrong.map((i) => {
+    <ul className="res-filas" data-no-quedo={wrong.length} data-cambiado={again?.length}>
+      {shown.map((i) => {
         const f = fotoDe(i);
         return (
           <li key={i.key} className="res-fila" data-item={i.key} data-state={i.state}>
@@ -202,7 +212,7 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
                   </ul>
                 </details>
               )}
-              <Elige slug={slug} r={r} item={i} disabled={busy} />
+              {i.state !== "there" && <Elige slug={slug} r={r} item={i} disabled={busy} />}
             </div>
           </li>
         );
@@ -212,16 +222,24 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
 
   return (
     <div className="res" data-resultado={r.state} data-vista={view}>
-      {!tested &&
-        (d.fotos && (fotosDeIniciativa(d.fotos)?.fotos.length ?? 0) > 0 ? (
-          <FotosFinal f={d.fotos} slug={slug} />
-        ) : (
-          <p className="res-nota" role="status">
-            {w.noPhotos}
-          </p>
-        ))}
+      {!tested && d.fotos && <FotosFinal f={d.fotos} slug={slug} />}
 
-      {tested && view === "live" && (
+      {/* PLA-I125-6 (board 14): they asked for the live app and it cannot start: the photos are of the same version. */}
+      {tested && view === "live" && noLive && (
+        <div className="res-vivo" data-sin-vivo={noLive.reason}>
+          {primera && <Marco f={primera} name={primera.step?.title ?? primera.label} pins={pinsOf(primera)} onOpen={open} />}
+          <div className="cor-acts">
+            <Btn kind="primary" onClick={() => setView("all")} data-control="usar-fotos">
+              {e.usePhotos}
+            </Btn>
+            <BtnLink kind="secondary" {...live} data-control="probar-en-vivo">
+              {e.tryLive}
+            </BtnLink>
+          </div>
+          <p className="res-nota">{e.noLiveFoot}</p>
+        </div>
+      )}
+      {tested && view === "live" && !noLive && (
         <div className="res-vivo">
           <BtnLink kind="amber" {...live} data-control="probar-en-vivo">
             {w.tryLive}
@@ -237,13 +255,19 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
 
       {tested && view === "wrong" && (
         <>
-          {wrong.length > 0 && rows}
-          {wrong.length > 0 && right.length > 0 && (
+          {shown.length > 0 && rows}
+          {shown.length > 0 && (right.length > 0 || waived > 0) && (
             <details className="res-pliegue res-resto" data-quedo={right.length}>
               <summary>
                 <Marca state="there" />
                 <span>
-                  {w.rest(right.length)} · <u>{w.restPhotos(right.length)}</u>
+                  {[right.length > 0 && (again ? w.againRest(right.length) : w.rest(right.length)), waived > 0 && w.againWaived(waived)].filter(Boolean).join(" · ")}
+                  {right.length > 0 && (
+                    <>
+                      {" · "}
+                      <u>{w.restPhotos(right.length)}</u>
+                    </>
+                  )}
                 </span>
               </summary>
               <ul className="res-mini">
@@ -304,7 +328,13 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
         </p>
       )}
       {tested && <Senaladas slug={slug} initiative={r.key} list={marks} />}
-      <Veredicto d={d} r={r} acts={acts} publicar={publicar} />
+      {r.proof && !(tested && view === "live" && noLive) && (
+        <p className="res-nota" data-escalon={r.proof.rung} data-fotos-de={r.proof.photos}>
+          <b>{e.label}</b> · {queVes(r.proof)}
+        </p>
+      )}
+      {!(tested && view === "live" && noLive) && <Veredicto d={d} r={r} acts={acts} publicar={publicar} />}
+      {tested && r.round && view === "wrong" && <p className="res-nota">{w.againLand}</p>}
 
       {tested && (
         <div className="res-pie">

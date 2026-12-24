@@ -78,7 +78,8 @@ export const FIX_REASON = "The owner reviewed the finished initiative and sent t
 /** commit: the version they looked at. fix, bien: the keys of what is not right that they chose about. */
 export type ReviewInput = { kind: "approve" | "fix" | "other"; text: string; commit?: string; fix?: string[]; bien?: string[]; marcas?: unknown };
 export type ReviewRefusal = { error: "REVIEW_VERSION_CHANGED" | "REVIEW_COMMIT_REQUIRED" | "REVIEW_NOT_TESTED" | "REVIEW_ITEM_UNKNOWN" | "REVIEW_NOTHING_TO_FIX"; hint: string; status: 400 | 409; commit?: string | null };
-type Fix = { step: string; items: { key: string; name: string; sentence: string }[]; text: string };
+/** marks: how many pins of his the step takes. */
+type Fix = { step: string; items: { key: string; name: string; sentence: string }[]; marks: number; text: string };
 
 class Moved extends Error {
   constructor(readonly head: string | null) {
@@ -120,7 +121,7 @@ async function fixesOf(db: Db, p: Project, ini: Task, commit: string, items: Res
     const parts = [w.lead(ownerName(), ini.title), ...(await Promise.all(x.items.map((i, n) => itemText(db, p.slug, i, n + 1))))];
     if (x.marcas.length) parts.push((await marcasText(db, p.slug, ini.key, x.marcas)).text);
     parts.push(w.version(commit));
-    out.push({ step, items: x.items.map((i) => ({ key: i.key, name: i.name, sentence: i.sentence ?? i.words })), text: parts.join("\n") });
+    out.push({ step, items: x.items.map((i) => ({ key: i.key, name: i.name, sentence: i.sentence ?? i.words })), marks: x.marcas.length, text: parts.join("\n") });
   }
   return out;
 }

@@ -3,6 +3,7 @@
 // component (components/corriente/fotos-cambio.tsx) draws what these return; test/i109-fotos-cambio.test.ts feeds
 // them plain objects.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
+import { cuandoProbo } from "./resultado.js";
 
 export type Width = "desktop" | "phone";
 /** The part of the page the change is in, in CSS pixels of the whole-page photo. */
@@ -19,6 +20,9 @@ export type Foto = {
   height: number | null;
   part: Parte | null;
   current: boolean;
+  /** PLA-I125-6: a photo of before the version being looked at, taken while it was being built: when, and whether they
+   *  had already answered since. */
+  work?: { at: string; old: boolean } | null;
   /** The step it shows, when the photos of several steps are drawn together (the final review). */
   step?: { key: string; title: string; frase: string | null } | null;
 };
@@ -31,6 +35,8 @@ export const FOTOS_CAMBIO_WORDS = defineWords({
     desktop: "Escritorio",
     phone: "Teléfono",
     stale: "de antes del último cambio",
+    work: (step: string | null, when: string, old: boolean) => `Foto de trabajo, de cuando se construía${step ? ` «${step}»` : ""} (${when})${old ? ", antes de tu última respuesta" : ""}`,
+    workTitle: "Fotos de trabajo, no de la versión final",
     grande: "Ver grande",
     cerrar: "Cerrar",
     pages: "Pantallas",
@@ -50,6 +56,8 @@ export const FOTOS_CAMBIO_WORDS = defineWords({
     desktop: "Desktop",
     phone: "Phone",
     stale: "from before the last change",
+    work: (step: string | null, when: string, old: boolean) => `Working photo, from while ${step ? `«${step}»` : "it"} was being built (${when})${old ? ", before your last answer" : ""}`,
+    workTitle: "Working photos, not of the final version",
     grande: "See it large",
     cerrar: "Close",
     pages: "Screens",
@@ -163,7 +171,7 @@ export const captionOf = (f: Foto): string | null => f.step?.frase?.trim() || f.
 /** The size word, for the size switch and the alt text. */
 export const sizeWord = (width: Width, language: Language = getLanguage()): string => (width === "phone" ? fotosCambioWords(language).phone : fotosCambioWords(language).desktop);
 export const altOf = (f: Foto, language: Language = getLanguage()): string => fotosCambioWords(language).alt(f.label, sizeWord(widthOf(f.viewport), language));
-export const staleOf = (f: Foto, language: Language = getLanguage()): string | null => (f.current ? null : fotosCambioWords(language).stale);
+export const staleOf = (f: Foto, language: Language = getLanguage()): string | null => (f.work ? fotosCambioWords(language).work(f.step?.title ?? null, cuandoProbo(f.work.at), f.work.old) : f.current ? null : fotosCambioWords(language).stale);
 
 /** PLA-I109-3: a release card's reel item as a photo of the change (desktop, current), so it is framed on its part. */
 export const reelFoto = (x: { key: string; label: string; image_url: string; part?: Parte | null; width?: number | null; height?: number | null }): Foto => ({ id: `${x.key}-${x.label}`, key: x.key, label: x.label, path: "", viewport: "desktop", image_url: x.image_url, width: x.width ?? null, height: x.height ?? null, part: x.part ?? null, current: true });
@@ -171,7 +179,7 @@ export const reelFoto = (x: { key: string; label: string; image_url: string; par
 /** PLA-I125-1: commit and taken_at say which version a photo is of; proof «work» is one of an earlier version. */
 type FotoDePaso = Omit<Foto, "current" | "step"> & { old?: boolean; commit?: string | null; taken_at?: string; proof?: "current" | "work" };
 /** PLA-I109-3: an initiative's steps as the server sends them (module review «fotos»).
- * fotos: only of the version he is asked about. trabajo: earlier ones, where that version has none; nothing draws them yet. */
+ * fotos: only of the version he is asked about. trabajo: earlier ones, where that version has none, drawn apart with their moment. */
 export type PasoCambio = { key: string; title: string; frase: string | null; se_ve: boolean | null; fotos: FotoDePaso[]; trabajo?: FotoDePaso[] };
 export type FotosDelCambio = { key: string; commit?: string | null; pasos: PasoCambio[] };
 
@@ -179,12 +187,13 @@ export type FotosDelCambio = { key: string; commit?: string | null; pasos: PasoC
  * no screen, each said in one line (no photo frame). Null when there is nothing to show at all.
  * PLA-I121-1: once the owner asked for changes, the gallery holds only the photos taken since; the ones he already saw
  * go apart (antes), labeled. When nothing was photographed since, they stay in the gallery with their label. */
-export function fotosDeIniciativa(f: FotosDelCambio | null | undefined): { fotos: Foto[]; antes: Foto[]; sinPantalla: { key: string; title: string }[] } | null {
+export function fotosDeIniciativa(f: FotosDelCambio | null | undefined): { fotos: Foto[]; antes: Foto[]; trabajo: Foto[]; sinPantalla: { key: string; title: string }[] } | null {
   if (!f?.pasos.length) return null;
   const all: Foto[] = f.pasos.flatMap((p) => (p.se_ve === false ? [] : p.fotos.map(({ old, ...x }) => ({ ...x, current: !old, step: { key: p.key, title: p.title, frase: p.frase } }))));
   const nuevas = all.filter((x) => x.current);
   const fotos = nuevas.length ? nuevas : all;
   const antes = nuevas.length ? all.filter((x) => !x.current) : [];
+  const trabajo: Foto[] = f.pasos.flatMap((p) => (p.se_ve === false ? [] : (p.trabajo ?? []).map(({ old, ...x }) => ({ ...x, current: false, work: { at: x.taken_at ?? "", old: !!old }, step: { key: p.key, title: p.title, frase: p.frase } }))));
   const sinPantalla = f.pasos.filter((p) => p.se_ve === false).map((p) => ({ key: p.key, title: p.title }));
-  return fotos.length || sinPantalla.length ? { fotos, antes, sinPantalla } : null;
+  return fotos.length || trabajo.length || sinPantalla.length ? { fotos, antes, trabajo, sinPantalla } : null;
 }

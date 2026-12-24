@@ -47,6 +47,14 @@ export function FotosFinal({ f, slug }: { f: FotosDelCambio; slug: string }) {
           <Senaladas slug={slug} initiative={f.key} list={marks} />
         </>
       )}
+      {/* PLA-I125-6: where the final version has no photo of a screen, the one taken while it was built, with its moment.
+          Nothing is pointed at on it: that version is gone. */}
+      {view.trabajo.length > 0 && (
+        <div data-fotos-trabajo={view.trabajo.length}>
+          <Label>{w.workTitle}</Label>
+          <FotosCambio fotos={view.trabajo} compact />
+        </div>
+      )}
       {/* PLA-I121-1: what he saw before he last asked for changes: closed, never the photo the card opens on. */}
       {view.antes.length > 0 && (
         <details className="cor-fotos-antes" data-fotos-antes={view.antes.length}>

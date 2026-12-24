@@ -10,7 +10,8 @@
 //   stepProof(db, slug, t)            a step's photos: Light's delivery card
 //   finalProof(db, slug, key, since)  an initiative's steps in order, each with its proof of the head commit
 //   finalResult(db, slug, key)        what Plania found when it tested that version: the count, and each asked thing with
-//                                     its state, its sentence and its proof (PLA-I125-3, src/captures/veredicto/)
+//                                     its state, its sentence and its proof (PLA-I125-3, src/captures/veredicto/); which
+//                                     proof that is (escalera.ts) and what changed since he last answered (vuelta.ts)
 //   closePhotos(db, slug, ini)        the close's own photos of the whole app at that commit
 //   stepLooks(db, slug, t, head)      every look of a step, each said current or not: the step's page
 //   reelPhoto(db, slug, t)            the release card's picture of a ticket
@@ -21,9 +22,11 @@ import { captureRooms, projects, tasks, type CaptureStill, type Task } from "../
 import type { Q } from "../mcp/tx.js";
 import { ownCommitOf } from "../runner/one-branch.js";
 import { ST } from "../state/status.js";
+import { escaleraOf, type Escalera } from "./escalera.js";
 import type { Muestra } from "./muestra.js";
 import { imageUrl, stillsById, stillsOfTasks } from "./store.js";
 import { countOf, verdictAt, verdictSeen } from "./veredicto/leer.js";
+import { vueltaOf } from "./veredicto/vuelta.js";
 import type { Result, ResultFinding, ResultItem } from "./veredicto/tipos.js";
 import { initiativeHead, sameCommit, stepHead } from "./version.js";
 
@@ -162,6 +165,9 @@ export async function finalProof(db: Db, slug: string, key: string, since: Date 
   return { key: ini.key, commit, pasos };
 }
 
+/** work as soon as one screen has nothing newer: a card that mixes both never calls them the final version's. */
+const photosIn = (f: FotosDelCambio | null): Escalera["photos"] => (f?.pasos.some((p) => p.trabajo.length) ? "work" : f?.pasos.some((p) => p.fotos.length) ? "final" : "none");
+
 /** PLA-I125-3: the result of testing the version the owner is asked about. Null when the initiative is unknown. A result
  *  of an earlier version is never given: state waiting says this one has not been tested yet. The final review's card
  *  reads it, on the decision it draws (src/api/company-decisions.ts) and at GET /api/projects/:slug/resultado/:key. */
@@ -176,7 +182,11 @@ export async function finalResult(db: Db, slug: string, key: string): Promise<Re
   const commit = await initiativeHead(db, ini.id);
   const seen = await verdictSeen(db, ini.id, commit);
   const v = seen?.verdict;
-  if (!v) return { key: ini.key, state: "waiting", commit, at: null, room: null, count: countOf([]), items: [], reviewer: null, dropped: 0, error: null };
+  const round = await vueltaOf(db, ini.id, commit, v?.items ?? []);
+  // PLA-I125-6: with nothing tested, the steps' own photos are what there is: of this version, of an earlier one, or none.
+  const shown = v && !v.error && v.items.length ? "final" : photosIn(await finalProof(db, slug, key));
+  const proof = await escaleraOf(db, ini.id, commit, v ?? null, shown);
+  if (!v) return { key: ini.key, state: "waiting", commit, at: null, room: null, count: countOf([]), items: [], reviewer: null, dropped: 0, error: null, proof, round };
   const [room] = v.room ? await db.select({ id: captureRooms.id, commit: captureRooms.commit, state: captureRooms.state }).from(captureRooms).where(eq(captureRooms.id, v.room)).limit(1) : [];
   const ids = [...new Set(v.items.flatMap((i) => [i.proof?.still, ...(i.shots ?? []).map((s) => s.still), ...i.findings.map((f) => f.still)]).filter((x): x is string => !!x))];
   const stills = new Map((ids.length ? await stillsById(db, ids) : []).filter((r) => r.status === "ok" && sameCommit(r.commit, commit)).map((r) => [r.id, r]));
@@ -197,6 +207,8 @@ export async function finalResult(db: Db, slug: string, key: string): Promise<Re
     reviewer: v.reviewer,
     dropped: v.dropped,
     error: v.error,
+    proof,
+    round,
   };
 }
 

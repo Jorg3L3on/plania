@@ -12,7 +12,7 @@
 //   It is not asked when every step is already Released or Done, and an open one is withdrawn (closed as answered by
 //   the system) once its initiative closes or every step is published: five such cards on closed, live initiatives
 //   kept Te toca's count at 7 when one thing waited.
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { events, projects, questions, tasks, type Project } from "../db/schema.js";
 import { LANDED, OPEN_INITIATIVE, ST, TERMINAL } from "../state/status.js";
@@ -25,7 +25,7 @@ import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-ready.js";
 import { closeShownOf } from "../runner/close-qa.js";
 import { isOneBranch } from "../runner/one-branch.js";
-import { MODULE_REVIEW } from "../runner/review-marks.js";
+import { MODULE_REVIEW, ownerReviews } from "../runner/review-marks.js";
 import { anyAtEnd } from "../asking/levels.js";
 import { mismatchedOf, ownerLooks } from "../asking/at-end.js";
 import type { Assumed } from "../asking/assumed.js";
@@ -304,14 +304,7 @@ export async function finalFotos(db: Db, questionIds: string[]): Promise<{ close
 async function changesAskedAt(db: Db, taskId: string, questionId: string): Promise<Date | null> {
   const [q] = await db.select({ askedAt: questions.askedAt }).from(questions).where(eq(questions.id, questionId)).limit(1);
   if (!q) return null;
-  const answered = await db
-    .select({ answer: questions.answer, by: questions.answeredBy, at: questions.answeredAt })
-    .from(questions)
-    .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
-    .where(and(eq(questions.taskId, taskId), ne(questions.id, questionId), isNotNull(questions.answeredAt), sql`${questions.askedAt} < ${q.askedAt.toISOString()}::timestamptz`))
-    .orderBy(desc(questions.answeredAt));
-  const ok: string[] = [MODULE_REVIEW_WORDS.es.ok, MODULE_REVIEW_WORDS.en.ok];
-  return answered.find((a) => a.by?.agent !== SYSTEM_ACTOR.agent && !ok.includes(String(a.answer ?? "").trim()))?.at ?? null;
+  return (await ownerReviews(db, taskId, q.askedAt)).find((a) => a.id !== questionId && !a.approved)?.at ?? null;
 }
 
 /**
@@ -321,13 +314,10 @@ async function changesAskedAt(db: Db, taskId: string, questionId: string): Promi
 export async function reviewRounds(db: Db, questionId: string): Promise<{ round: number; said: { n: number; at: Date; answer: string }[] }> {
   const [q] = await db.select({ taskId: questions.taskId, askedAt: questions.askedAt }).from(questions).where(eq(questions.id, questionId)).limit(1);
   if (!q) return { round: 1, said: [] };
-  const rows = await db
-    .select({ answer: questions.answer, by: questions.answeredBy, at: questions.answeredAt })
-    .from(questions)
-    .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
-    .where(and(eq(questions.taskId, q.taskId), ne(questions.id, questionId), isNotNull(questions.answeredAt), sql`${questions.askedAt} < ${q.askedAt.toISOString()}::timestamptz`))
-    .orderBy(questions.answeredAt);
-  const said = rows.filter((r) => r.by?.agent !== SYSTEM_ACTOR.agent && r.answer && r.at).map((r, i) => ({ n: i + 1, at: r.at!, answer: sinMarcas(r.answer!) }));
+  const said = (await ownerReviews(db, q.taskId, q.askedAt))
+    .filter((r) => r.id !== questionId)
+    .reverse()
+    .map((r, i) => ({ n: i + 1, at: r.at, answer: sinMarcas(r.answer) }));
   return { round: said.length + 1, said: said.reverse() };
 }
 

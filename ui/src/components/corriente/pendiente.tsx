@@ -542,7 +542,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
             {p.title}
           </Link>
         )}
-        {(res || !lead) && <Label tone="amber">{res ? resultadoWords().kicker : kindWord(d)}</Label>}
+        {(res || !lead) && <Label tone="amber">{res ? [resultadoWords().kicker, res.round && resultadoWords().round(res.round.n)].filter(Boolean).join(" · ") : kindWord(d)}</Label>}
         {res?.state === "ready" && res.at && <span className="res-chip">{resultadoWords().tested(cuandoProbo(res.at))}</span>}
       </div>
       <div className="cor-pend-main">
