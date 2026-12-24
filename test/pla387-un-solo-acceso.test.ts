@@ -96,6 +96,8 @@ const launch = async (): Promise<Browser> => {
 };
 const fetchOk = (async () => new Response("ok", { status: 200 })) as unknown as typeof fetch;
 const exec: NonNullable<CaptureDeps["exec"]> = async (command, opts) => {
+  // PLA-I125-1: a photo names the commit of the checkout it was taken in.
+  if (command === "git rev-parse HEAD") return { code: 0, stdout: `${"a".repeat(40)}\n`, stderr: "" };
   const set = /^set-password (\S+)$/.exec(command);
   if (set) passwords.set(set[1]!, (opts.stdin ?? "").split("\n")[0]!);
   return { code: 0, stdout: "", stderr: "" };
