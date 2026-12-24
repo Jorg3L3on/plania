@@ -103,6 +103,9 @@ test("the component: the shell's one palette; a failed send keeps the words; no 
   const shell = readFileSync(new URL("../ui/src/components/app-shell.tsx", import.meta.url), "utf8");
   assert.match(shell, /useAtajoPaleta\(paleta, setPaleta, hayPaleta\)/);
   assert.match(shell, /<PedirFlotante onAbrir=\{abrirPaleta\} proyectos=\{proyectos\} borrador=\{borrador\} \/>/);
+  // The shell runs on every page: it reads the slim projects (?for=stream), never the full read with every digest.
+  assert.match(shell, /useQuery\(\{ queryKey: STREAM_QUERY, queryFn: readStream/);
+  assert.doesNotMatch(shell, /api\.projects\b/);
   // It never opens over another dialog: the key reads every dialog but its own.
   assert.match(src, /\[role="dialog"\]:not\(\[data-paleta\]\)/);
   // The send clears the words only once it went; the failure path keeps them and says so.
