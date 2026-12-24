@@ -133,6 +133,19 @@ describe("the one reader", () => {
     assert.deepEqual([unknown.fotos, unknown.trabajo.map((x) => x.commit)], [[], [null, null]]);
   });
 
+  test("a pull request and a delivery seen in the same millisecond: the delivery's commit is the branch's end", async () => {
+    const i = await initiative("zigzag", [{ view: "a", path: "/a" }]);
+    await raw.query(
+      `insert into pull_requests (project_id, repo, number, url, title, task_id, state, ci_state, head_sha, head_branch, base_branch, changed_files, updated_at) select project_id, 'a/z', 1, 'https://github.com/a/z/pull/1', 'pr', id, 'open', 'none', $2, branch, 'sandbox', 1, '2026-12-01T10:00:00.0001Z' from tasks where id = $1`,
+      [i.id, sha("9")],
+    );
+    await ev(i.steps[0]!, one.STEP_COMMITS_EVENT, { from: null, to: sha("1"), branch: "x" });
+    await raw.query("update events set created_at = '2026-12-01T10:00:00.0008Z' where task_key = $1 and type = $2", [i.steps[0], one.STEP_COMMITS_EVENT]);
+    assert.equal(await initiativeHead(db, i.id), sha("1"));
+    await raw.query("update pull_requests set updated_at = '2026-12-01T10:00:01Z' where task_id = $1", [i.id]);
+    assert.equal(await initiativeHead(db, i.id), sha("9"), "seen later: the branch moved on");
+  });
+
   test("two names are one commit by a prefix of seven or more; an unknown one matches nothing", () => {
     assert.equal(sameCommit(sha("a"), sha("a").slice(0, 7)), true);
     assert.equal(sameCommit(sha("a"), sha("b")), false);

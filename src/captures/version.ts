@@ -63,7 +63,9 @@ export async function initiativeHead(db: Q, initiativeId: string): Promise<strin
   if (last) add(last, closed.find((e) => closeCommit(e) === last)!.at);
   const [room] = await db.select({ sha: captureRooms.commit, at: captureRooms.createdAt }).from(captureRooms).where(eq(captureRooms.taskId, i.id)).orderBy(desc(captureRooms.createdAt)).limit(1);
   add(room?.sha, room?.at);
-  return seen.sort((a, b) => b.at.getTime() - a.at.getTime())[0]?.sha ?? null;
+  // A tie (times are read to the millisecond) goes to the one added last: what Plania itself delivered, closed or made a
+  // room of knows the branch better than what the poller read of it.
+  return seen.reduce<(typeof seen)[number] | null>((best, s) => (best && best.at > s.at ? best : s), null)?.sha ?? null;
 }
 
 /** The commit a step delivered: the range finish recorded, else its pull request's head (the open one first), else the
