@@ -203,6 +203,7 @@ export const api = {
   reviewMode: () => request<{ review: ReviewMode }>("GET", "/screen/review"),
   setReviewMode: (review: ReviewMode) => request<{ review: ReviewMode }>("PUT", "/screen/review", { review }),
   salaAbrir: (slug: string, key: string) => request<SalaRead>("POST", salaRoute(slug, key), { action: "abrir" }),
+  salaCerrar: (slug: string, key: string) => request<unknown>("POST", salaRoute(slug, key), { action: "cerrar" }),
   salaUsar: (slug: string, key: string) => request<{ ok: true }>("POST", salaRoute(slug, key), { action: "usar" }),
   salaMarcar: (slug: string, key: string, marca: Marca) => request<{ marca: Marca }>("POST", salaRoute(slug, key), { action: "marcar", marca }),
   // PLA-91: the copy's state while it comes up (the card polls it; it never refreshed before).

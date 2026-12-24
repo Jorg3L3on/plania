@@ -53,6 +53,7 @@ export const SALA_WORDS = defineWords({
     stopped: {
       none: "La app no está encendida.",
       idle: "Se apagó porque nadie la usó en 20 minutos.",
+      limit: "Se apagó porque llevaba 2 horas encendida.",
       closed: "La app está apagada.",
       needed: "Plania está usando esta copia para revisar. Inténtalo en un rato.",
       other: "Se apagó al abrir la de otra entrega. Solo hay una encendida a la vez.",
@@ -135,6 +136,7 @@ export const SALA_WORDS = defineWords({
     stopped: {
       none: "The app is not on.",
       idle: "It went off because nobody used it for 20 minutes.",
+      limit: "It went off because it had been on for 2 hours.",
       closed: "The app is off.",
       needed: "Plania is using this copy to review. Try again in a while.",
       other: "It went off when another delivery's was opened. Only one is on at a time.",
@@ -190,11 +192,15 @@ export type Picked = { route: string; selector: string; text: string; kind: Kind
 export type Heard = { type: "ready" | "route" | "used" | "hidden" | "escape"; route: string } | { type: "part"; route: string; id: string; ok: boolean } | ({ type: "picked" } & Picked);
 
 const KINDS: readonly string[] = Object.keys(SALA_WORDS.es.kinds);
-const text = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const text = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\s\p{C}\p{Zl}\p{Zp}]+/gu, " ").trim().slice(0, max) : "");
 const sizes = <K extends string>(v: unknown, keys: readonly K[]): Record<K, number> | null => {
   const o = (v ?? {}) as Record<string, unknown>;
   return keys.every((k) => typeof o[k] === "number" && Number.isFinite(o[k])) ? (Object.fromEntries(keys.map((k) => [k, Math.round(o[k] as number)])) as Record<K, number>) : null;
 };
+// PLA-394: as the server cuts them (windowOf in src/captures/preguntas.ts): a window a person has, a place on a page there can be.
+const between = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+const far = (n: number) => between(n, -100_000, 100_000);
+const rect = (r: Rect): Rect => ({ x: far(r.x), y: far(r.y), w: between(r.w, 0, 100_000), h: between(r.h, 0, 100_000) });
 const RECT = ["x", "y", "w", "h"] as const;
 const SIZE = ["w", "h"] as const;
 
@@ -220,12 +226,16 @@ export function oir(e: { data: unknown; origin: string; source: unknown }, from:
       const viewport = sizes(m.viewport, SIZE);
       const selector = text(m.selector, 500);
       if (!box || !seen || !page || !viewport || !selector) return null;
-      return { type: "picked", route, selector, text: text(m.text, 200), kind: (KINDS.includes(String(m.kind)) ? m.kind : "part") as Kind, box, seen, page, viewport };
+      return { type: "picked", route, selector, text: text(m.text, 200), kind: (KINDS.includes(String(m.kind)) ? m.kind : "part") as Kind, box: rect(box), seen: rect(seen), page: { w: between(page.w, 0, 100_000), h: between(page.h, 0, 100_000) }, viewport: { w: between(viewport.w, 240, 3840), h: between(viewport.h, 240, 4320) } };
     }
     default:
       return null;
   }
 }
+
+/** PLA-394: whether a message is the owner's doing now. The app's page can send any of them at any time: a thing touched, or
+ *  the wish to stop, counts only while he is pointing. */
+export const leToca = (m: Heard, pointing: boolean): boolean => pointing || (m.type !== "picked" && m.type !== "escape");
 
 /** What to tell the page so it shows a place, once it has spoken at route. followed: its link was already taken. */
 export function pasoHacia(place: Lugar, id: string, route: string | null, followed: boolean): ({ type: string } & Record<string, unknown>) | null {
@@ -278,3 +288,19 @@ export function lugarNota(seen: Rect, scale: number, room: { w: number; h: numbe
   const top = below + note.h + gap <= room.h ? below : seen.y * scale - note.h - gap;
   return { left: inside(seen.x * scale, room.w - note.w), top: inside(top, room.h - note.h) };
 }
+
+// ---- Leaving it. PLA-394: the copy goes off when he leaves the page, once the pictures of what he pointed at are taken
+// (they are taken on that same copy); not when he is back before that.
+const leaving = new Map<string, object>();
+export const salida = {
+  back: (name: string): void => void leaving.delete(name),
+  leave(name: string, saves: Iterable<Promise<unknown>>, close: () => Promise<unknown>): Promise<void> {
+    const mine = {};
+    leaving.set(name, mine);
+    return Promise.allSettled(saves).then(async () => {
+      if (leaving.get(name) !== mine) return;
+      leaving.delete(name);
+      await close().catch(() => undefined); // the server turns it off by itself later
+    });
+  },
+};

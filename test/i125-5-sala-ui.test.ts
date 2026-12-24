@@ -2,7 +2,7 @@
 // refuses to, where it sends it, the pin it makes, and the sizes. No browser.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { direccionDe, encajar, lugarNota, marcaDe, nombreDe, oir, pasoHacia, SALA_WORDS, salaHref, type Picked } from "../ui/src/lib/sala.js";
+import { direccionDe, encajar, leToca, lugarNota, marcaDe, nombreDe, oir, pasoHacia, SALA_WORDS, salaHref, salida, type Picked } from "../ui/src/lib/sala.js";
 import { marcasDe, MAX_MARCAS, paraMandar } from "../ui/src/lib/marcas-revision.js";
 import { cleanMarcas } from "../src/captures/preguntas.js";
 import * as reasons from "../src/captures/reasons.js";
@@ -20,6 +20,36 @@ test("only the frame's own window at its own address is heard, and only messages
   for (const bad of [null, "ready", { type: "ready", route: "/a" }, { plania: 1, type: "ready", route: "//x.example" }, { plania: 1, type: "ready", route: "https://x" }, { plania: 1, type: "borrar", route: "/a" }, { ...picked, box: { x: 1 } }, { ...picked, selector: "" }]) assert.equal(say(bad), null, JSON.stringify(bad));
   const p = say({ ...picked, text: "x".repeat(900), kind: "<b>" }) as Picked;
   assert.deepEqual([p.text.length, p.kind], [200, "part"]);
+});
+
+test("PLA-394: the app's page cannot open the note by itself, nor give sizes no window has", () => {
+  const p = say(picked)!;
+  assert.deepEqual([leToca(p, false), leToca(p, true)], [false, true]);
+  const esc = say({ plania: 1, type: "escape", route: "/a" })!;
+  assert.deepEqual([leToca(esc, false), leToca(esc, true)], [false, true]);
+  assert.equal(leToca(say({ plania: 1, type: "ready", route: "/a" })!, false), true);
+  const huge = say({ ...picked, viewport: { w: 1e9, h: 1 }, box: { x: -1e9, y: 1e9, w: -1, h: 1e9 }, page: { w: 1e12, h: -3 } }) as Picked;
+  assert.deepEqual([huge.viewport, huge.box, huge.page], [{ w: 3840, h: 240 }, { x: -100_000, y: 100_000, w: 0, h: 100_000 }, { w: 100_000, h: 0 }]);
+  assert.equal((say({ ...picked, text: "Pa\u202egar\u0000 ya" }) as Picked).text, "Pa gar ya");
+});
+
+test("PLA-394: leaving turns it off once its pictures are taken, and not when he is back before", async () => {
+  const did: string[] = [];
+  const close = async () => void did.push("close");
+  await salida.leave("a", [], close);
+  assert.deepEqual(did, ["close"]);
+  let taken = () => {};
+  const off = salida.leave("a", [new Promise<void>((r) => (taken = r)), Promise.reject(new Error("no picture"))], close);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(did.length, 1, "it waits for the picture");
+  taken();
+  await off;
+  assert.equal(did.length, 2);
+  const back = salida.leave("a", [], close);
+  salida.back("a");
+  await back;
+  assert.equal(did.length, 2, "he came back: it stays on");
+  await salida.leave("a", [], async () => assert.fail("no server"));
 });
 
 test("the way to an asked thing: its page, its link, its part", () => {

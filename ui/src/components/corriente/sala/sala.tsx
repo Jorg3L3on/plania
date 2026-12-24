@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, type SalaRead } from "@/lib/api";
 import { marcasDe, paraMandar, useMarcas } from "@/lib/marcas-revision";
-import { direccionDe, marcaDe, salaWords, type Picked, type Width } from "@/lib/sala";
+import { direccionDe, marcaDe, salaWords, salida, type Picked, type Width } from "@/lib/sala";
 import { CnIcon } from "../cn-icons";
 import { Btn, Label, Logo, Opt, ReadError } from "../parts";
 import { Marco, type MarcoRef } from "./marco";
@@ -29,7 +29,15 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
   const open = useMutation({ mutationFn: () => api.salaAbrir(slug, initiative), onSuccess: (s) => cache.setQueryData(key, s) });
   // Opening this page is asking for the app; the server also learns from it which page may frame it.
   const start = open.mutate;
-  useEffect(() => start(), [start, slug, initiative]);
+  // Leaving it, by whatever way, turns it off (PLA-394).
+  const saves = useRef(new Set<Promise<unknown>>());
+  useEffect(() => {
+    const name = `${slug}/${initiative}`;
+    const pending = saves.current;
+    salida.back(name);
+    start();
+    return () => void salida.leave(name, pending, () => api.salaCerrar(slug, initiative));
+  }, [start, slug, initiative]);
 
   const s = read.data;
   const marks = useMarcas(slug, initiative);
@@ -71,10 +79,12 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
     const id = marcas.add(marca, true);
     if (!id) return void toast.error(w.full);
     // Its picture comes a few seconds later; the pin is whole without it.
-    void api
+    const save = api
       .salaMarcar(slug, initiative, marca)
       .then(({ marca: m }) => marcas.set(id, { saving: undefined, ...(m.still ? { still: m.still } : {}) }))
-      .catch(() => marcas.set(id, { saving: undefined }));
+      .catch(() => marcas.set(id, { saving: undefined }))
+      .finally(() => saves.current.delete(save));
+    saves.current.add(save);
   };
 
   if (read.isError && !s) return <ReadError what={w.title.toLowerCase()} onRetry={() => void read.refetch()} />;
