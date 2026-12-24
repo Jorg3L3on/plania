@@ -195,7 +195,7 @@ describe("the nightly rehearsal", () => {
   };
 
   test("there is a case for each of the ten failures and the poster colour, each saying what a correct photo is", () => {
-    assert.equal(CASOS.length, 11);
+    assert.equal(CASOS.length, 12);
     assert.equal(new Set(CASOS.map((c) => c.key)).size, CASOS.length);
     for (const c of CASOS) assert.ok(c.correct.length > 20 && c.from, c.key);
   });
