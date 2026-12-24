@@ -8,6 +8,7 @@ import type { Db } from "../db/client.js";
 import { captureRooms, projects, tasks } from "../db/schema.js";
 import { lastRehearsal } from "../jobs/ensayo.js";
 import { ownerOf, type FailureOwner, type FailureReason } from "./reasons.js";
+import { startedFrom } from "./room-data.js";
 import { lastShots, stillsById } from "./store.js";
 import { sameCommit } from "./version.js";
 
@@ -57,7 +58,7 @@ export async function detallesDe(db: Db, slug: string, id: string): Promise<Deta
     given: !!proof?.given,
     state: proof?.state ?? null,
     ...(proof?.account !== undefined ? { account: proof.account } : {}),
-    data: room?.data ?? null,
+    data: startedFrom(room?.data),
     size: { viewport: r.viewport, width: r.width, height: r.height, whole: proof?.whole ?? null, full: proof?.full_height ?? null },
     error: r.error,
     reason: r.reason,

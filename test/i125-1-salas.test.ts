@@ -28,7 +28,8 @@ const { closePhotos, finalProof, stepProof } = await import("../src/captures/pro
 const { initiativeHead, sameCommit } = await import("../src/captures/version.js");
 const { recordStill, StillWithoutCommit } = await import("../src/captures/store.js");
 const reasons = await import("../src/captures/reasons.js");
-const { holdRoom, prepareRoom, roomSuffix, sweepRooms } = await import("../src/captures/rooms.js");
+const { holdRoom, prepareRoom, roomSuffix, stayInRoom, sweepRooms } = await import("../src/captures/rooms.js");
+const { deleteProject } = await import("../src/runner/delete-project.js");
 const { resetPlantillasForTests } = await import("../src/captures/prueba.js");
 
 type Json = Record<string, any>;
@@ -155,6 +156,30 @@ describe("the one reader", () => {
     assert.equal(await initiativeHead(db, i.id), sha("1"));
     await raw.query("update pull_requests set updated_at = '2026-12-01T10:00:01Z' where task_id = $1", [i.id]);
     assert.equal(await initiativeHead(db, i.id), sha("9"), "seen later: the branch moved on");
+  });
+
+  test("PLA-I125-7: what a close read is as old as its start: a branch that moved during the close is not taken back", async () => {
+    const i = await initiative("zigzag", [{ view: "a", path: "/a" }]);
+    const at = (type: string, when: string) => raw.query("update events set created_at = $3 where task_key = $1 and type = $2", [i.key, type, when]);
+    await ev(i.key, "close.started", { branch: "x" });
+    await at("close.started", "2026-12-01T10:00:00Z");
+    await raw.query("insert into branches (project_id, name, head_sha, head_at) select project_id, branch, $2, '2026-12-01T10:05:00Z' from tasks where id = $1", [i.id, sha("2")]);
+    const room = async (commit: string, state: string, when: string) =>
+      raw.query("insert into capture_rooms (project_id, task_id, commit, state, reason, owner, created_at) select project_id, id, $2, $3, $4, $5, $6 from tasks where id = $1", [i.id, commit, state, state === "failed" ? "setup_failed" : null, state === "failed" ? "setup" : null, when]);
+    await room(sha("1"), "ready", "2026-12-01T10:06:00Z");
+    assert.equal(await initiativeHead(db, i.id), sha("2"), "the room is of what the close read at its start");
+    await ev(i.key, "close.checked", { commit: sha("1") });
+    await at("close.checked", "2026-12-01T10:10:00Z");
+    assert.equal(await initiativeHead(db, i.id), sha("2"));
+    // The next close reads the branch again, at the commit it went back to.
+    await ev(i.key, "close.started", { branch: "x" });
+    await raw.query("update events set created_at = '2026-12-01T11:00:00Z' where id = (select max(id) from events where task_key = $1 and type = 'close.started')", [i.key]);
+    await ev(i.key, "close.passed", { commit: sha("1") });
+    await at("close.passed", "2026-12-01T11:10:00Z");
+    assert.equal(await initiativeHead(db, i.id), sha("1"));
+    // A room that could not be made says nothing about the branch.
+    await room(sha("3"), "failed", "2026-12-01T12:00:00Z");
+    assert.equal(await initiativeHead(db, i.id), sha("1"));
   });
 
   test("two names are one commit by a prefix of seven or more; an unknown one matches nothing", () => {
@@ -305,5 +330,99 @@ describe("the rooms", { skip: needs({ posix: true }) }, () => {
     await raw.query("insert into capture_rooms (project_id, task_id, commit) select project_id, id, $2 from tasks where id = $1", [i.id, commits[0]]);
     await sweepRooms(db, deps());
     assert.deepEqual((await rows(i.id)).map((r) => [r.state, r.reason, r.owner]), [["failed", "setup_failed", "setup"]]);
+  });
+
+  const appDb = `postgres://${PG_USER}@localhost:5432/${APP_DB}`;
+  const count = (name: string) => onDb(name, async (c) => Number((await c.query("select count(*)::int as n from pedidos")).rows[0].n));
+
+  test("PLA-I125-7: a room is handed back only at its commit, with the commit's own files", async () => {
+    const i = await initiative("salas", []);
+    const ask = async (clean: boolean) => {
+      const r = await prepareRoom(db, { project: await project(), initiative: i, commit: commits[0]!, clean }, deps());
+      assert.ok(r.ok, JSON.stringify(r));
+      return r;
+    };
+    const a = await ask(true);
+    writeFileSync(path.join(a.room.path, "pagina.txt"), "otra cosa");
+    writeFileSync(path.join(a.room.path, "suelta.txt"), "de nadie");
+    const b = await ask(true);
+    assert.deepEqual([b.room.id, b.reused, readFileSync(path.join(b.room.path, "pagina.txt"), "utf8"), existsSync(path.join(b.room.path, "suelta.txt")), existsSync(path.join(b.room.path, ".env.local"))], [a.room.id, true, "uno", false, true]);
+    git(b.room.path, "checkout", "-q", "--detach", commits[1]!);
+    const c = await ask(true);
+    assert.notEqual(c.room.id, a.room.id, "at another commit it is another version's");
+    assert.equal(git(c.room.path, "rev-parse", "HEAD"), commits[0]);
+    assert.equal(existsSync(a.room.path), false);
+  });
+
+  test("PLA-I125-7: once the live app has used its data, Plania's own test gets a new room; the owner's next visit gets theirs", async () => {
+    const i = await initiative("salas", []);
+    const ask = async (clean?: boolean) => {
+      const r = await prepareRoom(db, { project: await project(), initiative: i, commit: commits[0]!, ...(clean ? { clean } : {}) }, deps());
+      assert.ok(r.ok, JSON.stringify(r));
+      return r;
+    };
+    const tested = await ask(true);
+    assert.equal((await ask(true)).room.id, tested.room.id, "untouched: the same one");
+    const live = await ask();
+    assert.equal(live.room.id, tested.room.id, "the live app opens where the photos were taken");
+    await onDb(live.room.database!, (c) => c.query("insert into pedidos (id) values (9)"));
+    assert.equal((await ask()).room.id, live.room.id);
+    let left = false;
+    const release = stayInRoom(live.room.id, async () => {
+      left = true;
+      release?.();
+    });
+    assert.ok(release);
+    const again = await ask(true);
+    assert.deepEqual([again.room.id === live.room.id, left, await count(again.room.database!)], [false, true, 2]);
+    assert.equal((await databases()).includes(live.room.database!), false);
+    assert.equal(stayInRoom(live.room.id, async () => undefined), null, "nobody starts anything in one that was taken away");
+    await assert.rejects(holdRoom(live.room.id, async () => undefined), /taken away/);
+  });
+
+  test("PLA-I125-7: a room somebody starts using while the sweep looks at its branch is left alone", async () => {
+    const i = await initiative("salas", [{ view: "a", path: "/a" }]);
+    const r = await prepareRoom(db, { project: await project(), initiative: i, commit: commits[0]! }, deps());
+    assert.ok(r.ok);
+    await ev(i.steps[0]!, one.STEP_COMMITS_EVENT, { from: null, to: commits[1], branch: "x" });
+    let used = false;
+    const work = (async () => {
+      for (let k = 0; k < 3; k++) await Promise.resolve();
+      await raw.query("select 1");
+      await holdRoom(r.room.id, async () => {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        used = existsSync(r.room.path);
+      }).catch((e: Error) => (used = /taken away/.test(e.message)));
+    })();
+    await Promise.all([sweepRooms(db, deps()), work]);
+    assert.equal(used, true, "either it kept its folder to the end, or it was told before it started");
+  });
+
+  test("PLA-I125-7: the row names the database before it is made, Plania's own too, so one left half made is removed", async () => {
+    const i = await initiative("salas", []);
+    let seen: string | null = null;
+    const nameOf = async () => (await raw.query("select database from capture_rooms where task_id = $1 order by created_at desc limit 1", [i.id])).rows[0].database as string | null;
+    const other = await prepareRoom(db, { project: await project(), initiative: i, commit: commits[0]! }, { ...deps(), copyDatabase: async () => ((seen = await nameOf()), { ok: false, error: "se cortó", tail: [] }) });
+    assert.ok(!other.ok);
+    assert.equal(seen, `${APP_DB}${roomSuffix(other.room!.id)}`);
+    const self = await prepareRoom(
+      db,
+      { project: await project(), initiative: i, commit: commits[0]! },
+      { ...deps(), serverRoot: REPO, env: { ...process.env, DATABASE_URL: appDb }, selfDb: async (_url, name) => (await admin.query(`create database "${name}"`), { ok: false, error: "a migration failed" }) },
+    );
+    assert.ok(!self.ok);
+    assert.equal(self.reason, "data_failed");
+    assert.deepEqual([(await databases()).some((d) => d.endsWith(roomSuffix(self.room!.id))), await nameOf()], [false, null]);
+  });
+
+  test("PLA-I125-7: deleting a project takes its rooms' folders and databases with it", async () => {
+    await raw.query("insert into projects (slug, title, key_prefix, runs_paused, settings) select 'borrar', 'Borrar', 'BOR', true, settings from projects where slug = 'salas'");
+    const i = await initiative("borrar", []);
+    const p = await findProject(db, "borrar");
+    const r = await prepareRoom(db, { project: p, initiative: i, commit: commits[0]! }, deps());
+    assert.ok(r.ok);
+    await deleteProject(db, p, { stop: async () => 0, worktreeRoot: ROOT });
+    assert.deepEqual([existsSync(r.room.path), (await databases()).includes(r.room.database!)], [false, false]);
+    assert.equal(git(REPO, "worktree", "list").includes(roomSuffix(r.room.id)), false);
   });
 });

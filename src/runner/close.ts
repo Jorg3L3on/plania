@@ -338,7 +338,7 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     // nothing else uses. The room stays up after the photos (the owner's review is of this version) and goes when the
     // branch moves on (sweepRooms). Before, the photos came from the builders' warm copy (PLA-I108-10): its server could
     // still be on an earlier commit, and its data was whatever the steps had left in it.
-    const room = await prepareRoom(db, { project: p, initiative: i, commit: head, lend: [cwd] }, { git, env, ...(deps.exec ? { exec: deps.exec } : {}), ...(deps.worktreeRoot ? { worktreeRoot: deps.worktreeRoot } : {}), ...(deps.copyDatabase ? { copyDatabase: deps.copyDatabase } : {}) });
+    const room = await prepareRoom(db, { project: p, initiative: i, commit: head, lend: [cwd], clean: true }, { git, env, ...(deps.exec ? { exec: deps.exec } : {}), ...(deps.worktreeRoot ? { worktreeRoot: deps.worktreeRoot } : {}), ...(deps.copyDatabase ? { copyDatabase: deps.copyDatabase } : {}) });
     if (!room.ok) return machineFail(db, p, i, tries, w.noApp(room.error), "photos", head);
     const failure = await holdRoom(room.room.id, async (): Promise<string | null> => {
       let started: StartedApp | null = null;
