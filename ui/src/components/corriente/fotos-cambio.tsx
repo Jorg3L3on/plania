@@ -9,7 +9,7 @@ import { Btn, Opt } from "./parts";
 import { altOf, captionOf, fotosAt, fotosCambioWords, paginasOf, puntoEnFoto, scrollTopOf, sizeWord, staleOf, ventanaOf, widthsOf, type Foto, type Width } from "@/lib/fotos-cambio";
 
 /** A pin on a photo: the page (vista), the size, where on the whole photo (fractions), and its number. */
-export type FotoPin = { vista: string; width: Width; x: number; y: number; n: number };
+export type FotoPin = { vista: string; width: Width; x: number; y: number; n: number; step?: string };
 
 // The photo's own size on the element: without it the image has no height until it loads, the margin that frames the
 // part puts its empty box above the frame and out of view, and a lazy image there never starts loading.
@@ -146,7 +146,7 @@ export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: Foto
  * The gallery. fotos: the change's photos (any order the server gives: step order). pins and onPin: Señalar algo, only
  * where a delivery is reviewed. vista: the page to open on (a pin's, a link's).
  */
-export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos: Foto[]; pins?: FotoPin[]; onPin?: (pin: Omit<FotoPin, "n">) => void; vista?: string | null; compact?: boolean }) {
+export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos: Foto[]; pins?: FotoPin[]; onPin?: (pin: Omit<FotoPin, "n">, f: Foto) => void; vista?: string | null; compact?: boolean }) {
   const w = fotosCambioWords();
   const paginas = paginasOf(fotos);
   const [key, setKey] = useState<string | null>(vista ?? null);
@@ -158,7 +158,7 @@ export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos
   const origen = useRef<HTMLButtonElement | null>(null);
   if (!p) return null;
   const list = fotosAt(p, shown);
-  const pinsOf = (f: Foto) => pins.filter((x) => x.vista === f.key && x.width === shown);
+  const pinsOf = (f: Foto) => pins.filter((x) => x.vista === f.key && x.width === shown && (!x.step || x.step === f.step?.key));
   const cerrar = () => {
     setGrande(null);
     const el = origen.current;
@@ -196,7 +196,7 @@ export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos
             <figure key={f.id} className="fc-foto" data-foto={f.id} data-stale={stale ? "1" : undefined}>
               {onPin ? (
                 <div className="fc-marco" data-pinning="1">
-                  <Recorte f={f} pins={pinsOf(f)} onPick={(x, y) => onPin({ vista: f.key, width: shown, ...puntoEnFoto(f, x, y) })} />
+                  <Recorte f={f} pins={pinsOf(f)} onPick={(x, y) => onPin({ vista: f.key, width: shown, ...puntoEnFoto(f, x, y) }, f)} />
                 </div>
               ) : (
                 <button

@@ -11,7 +11,7 @@
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
@@ -26,6 +26,8 @@ import { autoView } from "@/lib/aprobar-sola";
 import { cierreHallazgos, cierreQaLinea, type CierreCard } from "@/lib/cierre";
 import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, pieFijo, type FinalCard } from "@/lib/al-final";
 import { FotosFinal } from "./fotos-final";
+import { marcasDe, paraMandar, useMarcas } from "@/lib/marcas-revision";
+import { salaWords } from "@/lib/sala";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Switch, You } from "./parts";
@@ -261,6 +263,10 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
   const [dismissing, setDismissing] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const w = words(PENDIENTE_WORDS);
+  // PLA-I125-5: what he pointed at goes with an answer that asks for changes. While there is any, approving waits.
+  const marks = useMarcas(d.project, d.fotos?.key ?? null);
+  const marcas = marks.length ? { marcas: paraMandar(marks) } : {};
+  const held = marks.length > 0 && esFinal(d);
   const body = (
     <>
       {options.length > 0 && (
@@ -276,7 +282,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
       {d.kind === "proposal" && d.recommended_reason && <p className="cor-cap">{w.recommends(d.recommended_reason)}</p>}
       <div className="cor-acts">
         {options.length > 0 && d.actions.includes("elegir") && (
-          <Btn kind="primary" disabled={busy || pick === null} onClick={() => pick !== null && acts.decisions.decide(d, { action: "elegir", option: pick }, `elegir-${pick}`)} data-action="elegir">
+          <Btn kind="primary" disabled={busy || pick === null || (held && pick === OK_OPTION)} onClick={() => pick !== null && acts.decisions.decide(d, { action: "elegir", option: pick, ...marcas }, `elegir-${pick}`)} data-action="elegir">
             {busy ? "…" : w.answer}
           </Btn>
         )}
@@ -285,7 +291,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
         {publicar && esFinal(d) && d.actions.includes("elegir") && options.some((o) => o.n === OK_OPTION) && (
           <Btn
             kind="secondary"
-            disabled={busy}
+            disabled={busy || held}
             title={words(AL_FINAL_WORDS).aprobarPublicarHint}
             onClick={() => {
               acts.decisions.decide(d, { action: "elegir", option: OK_OPTION }, "aprobar-publicar");
@@ -335,6 +341,11 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
           </span>
         )}
       </div>
+      {held && pick === OK_OPTION && (
+        <p className="cor-cap" role="status" data-marcas-pendientes={marks.length}>
+          {salaWords().okHeld}
+        </p>
+      )}
       {dismissing && (
         <div className="cor-ajuste-row" role="group" aria-label={w.dismiss} data-control="descartar-confirmar">
           <p className="cor-cap">{w.dismissAsk(d.kind === "proposal")}</p>
@@ -360,7 +371,7 @@ const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: De
           onSubmit={(e) => {
             e.preventDefault();
             if (text.trim().length < 2) return;
-            acts.decisions.decide(d, { action: "responder", text: text.trim() }, "responder");
+            acts.decisions.decide(d, { action: "responder", text: text.trim(), ...marcas }, "responder");
             setOwn(false);
             setText("");
           }}
@@ -493,6 +504,12 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   const [ajuste, setAjuste] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
+  // PLA-I125-5: answered: what he had pointed at went with it.
+  const answered = !!d.state;
+  const review = d.fotos?.key;
+  useEffect(() => {
+    if (answered && review && d.project) marcasDe(d.project, review).clear();
+  }, [answered, review, d.project]);
   const delivery = isDelivery(d);
   // PLA-274: the same read as the card's photo (Shots, same query key), so the evidence line knows whether the
   // card shows photos. Only the big card draws them.
@@ -566,7 +583,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}
               {/* PLA-I109-3: a module review shows every step's photos of the change before its options. */}
-              {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} />}
+              {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} slug={d.project ?? ""} />}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
               {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
               {/* PLA-I108-6: and what was decided for him while it was built. */}

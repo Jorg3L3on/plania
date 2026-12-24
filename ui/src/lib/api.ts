@@ -5,6 +5,7 @@ import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
 import type { MachineLoadView } from "./maquina-lenta";
+import type { Marca, SalaRead } from "./sala-types";
 import type { CodigoBody } from "./nuevo-proyecto";
 import type { CaminoRead } from "./camino-types";
 import type { RefusalCause } from "./key-refusal";
@@ -67,6 +68,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
+
+const salaRoute = (slug: string, key: string) => `/projects/${encodeURIComponent(slug)}/sala/${encodeURIComponent(key)}`;
+
+export type { Marca, SalaRead };
 
 export const api = {
   login: (password: string) => request<void>("POST", "/login", { password }),
@@ -188,6 +193,11 @@ export const api = {
   vivo: (slug: string) => request<{ vivo: VivoRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/vivo`, {}),
   // PLA-274: whether the signed-in copy already answers (null: not yet), read while «Entrando…» waits.
   vivoEstado: (slug: string) => request<{ vivo: VivoRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega/vivo`),
+  // PLA-I125-5: the live app of a final review (src/captures/sala-viva.ts).
+  sala: (slug: string, key: string) => request<SalaRead>("GET", salaRoute(slug, key)),
+  salaAbrir: (slug: string, key: string) => request<SalaRead>("POST", salaRoute(slug, key), { action: "abrir" }),
+  salaUsar: (slug: string, key: string) => request<{ ok: true }>("POST", salaRoute(slug, key), { action: "usar" }),
+  salaMarcar: (slug: string, key: string, marca: Marca) => request<{ marca: Marca }>("POST", salaRoute(slug, key), { action: "marcar", marca }),
   // PLA-91: the copy's state while it comes up (the card polls it; it never refreshed before).
   entregaEstado: (slug: string) => request<{ entrega: EntregaRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega`),
   entregaEncender: (slug: string, key: string) => request<{ entrega: EntregaRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/encender`, { key }),
@@ -1081,8 +1091,7 @@ export type Decision = {
   verify?: { state: "queued" | "running"; since: string; role: string | null } | null;
 };
 export type DecisionAsker = { agent: string; role: string };
-// PLA-I109-3: a pin on a photo of the change (there is no before any more).
-export type Marca = { vista: string; width: "desktop" | "phone"; x: number; y: number; note: string };
+
 export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
