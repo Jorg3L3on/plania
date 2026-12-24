@@ -2,11 +2,14 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { deployHostSight, releasesByBranch, type DeployHost } from "../jobs/deploy-truth.js";
 import { frozen, prodEnvOf, prodMigrationsFromEnv } from "../camino/prod.js";
-import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events, pollState, pullRequests, sequenceReservations, tasks, type ProdMigrations, type Project, type ReleaseSettings } from "../db/schema.js";
+import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events, pullRequests, sequenceReservations, tasks, type ProdMigrations, type Project, type ReleaseSettings } from "../db/schema.js";
 import type { Discovery } from "../camino/types.js";
 import { ToolError } from "./errors.js";
 import { type Q } from "./tx.js";
 import { ST } from "../state/status.js";
+import { compareKey, releaseCompareOf, type CompareChange, type ReleaseCompare } from "./release-compare.js";
+
+export { compareKey, releaseCompareOf, type CompareChange, type ReleaseCompare };
 
 // 2.10 (item 2, phase one): the release is computed, never typed. A project with settings.release
 // {from, into, env} (sandbox → main, deployed to prod) has one step only the owner takes: fast-forward
@@ -15,26 +18,6 @@ import { ST } from "../state/status.js";
 // tickets not yet released, the migrations they reserved that env does not run yet, the human
 // actions that must happen first, the checks still open, and the command. Agents never merge `into`.
 
-// behind_by and status come from GitHub's compare of into...from (PLA-I41-7); caches written before
-// that ticket lack them.
-export type ReleaseCompare = {
-  key: string;
-  from_head: string;
-  into_head: string;
-  ahead: number;
-  behind_by?: number;
-  status?: "ahead" | "behind" | "identical" | "diverged";
-  contains: boolean;
-  commits: string[];
-  shipped_at?: string;
-  // PLA-82 (F-32): migration files the release adds (absent in compares cached before it).
-  migration_files?: string[];
-  // PLA-272: the commits ahead grouped into changes (one per merged PR, or one per commit that came without a PR),
-  // from the same compare response. Absent in compares cached before it; the poller compares again once to fill it.
-  changes?: CompareChange[];
-};
-
-export type CompareChange = { pr: number | null; title: string; commits: string[] };
 type CompareCommit = { sha: string; commit?: { message?: string }; parents?: { sha: string }[] };
 
 const PR_MERGE = /^Merge pull request #(\d+) from \S+/;
@@ -219,7 +202,6 @@ export function intoRuleOf(d: Discovery | null | undefined, branch: string): Int
 /** PLA-I89-3: a direct push to `into` is refused for the owner: it takes pull requests only and they cannot skip it
  * (or Plania cannot tell they can). */
 export const pushBlocked = (rule: IntoRule | null): boolean => !!rule && rule.owner_bypass !== "always" && rule.owner_bypass !== "exempt";
-export const compareKey = (fromHead: string, intoHead: string) => `${fromHead}...${intoHead}`;
 
 // A human action elsewhere in the project that says it comes before the release: tagged
 // before_release, or naming the step in its text ("antes de mergear sandbox → main").
@@ -228,11 +210,6 @@ function beforeRelease(spec: Record<string, unknown>, r: ReleaseSettings): boole
   const text = String(spec.text ?? "").toLowerCase();
   const step = new RegExp(`\\b${r.from.toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s*(?:→|->|a|to|into)\\s*${r.into.toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\b`);
   return step.test(text) && /\b(antes de|before)\b/.test(text);
-}
-
-export async function releaseCompareOf(db: Q, projectId: string): Promise<ReleaseCompare | null> {
-  const [row] = await db.select({ cursor: pollState.cursor }).from(pollState).where(and(eq(pollState.projectId, projectId), eq(pollState.source, "github"))).limit(1);
-  return (row?.cursor.release as ReleaseCompare | undefined) ?? null;
 }
 
 /** The release step of a project, or null when it has no settings.release. */

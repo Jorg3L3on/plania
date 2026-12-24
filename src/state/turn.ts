@@ -95,7 +95,10 @@ export type TurnInput = {
   // PLA-207: how the project releases. publish: by branch through the owner's Publicar (an integration branch merged
   // into the published one); branch: by branch with no publish step (the merge itself lands on the release branch,
   // and the release rule moves it on its next pass); deploy (or unset): a deploy the pollers see.
+  // PLA-393: with an integration branch, publish until the step reaches the published one, host or no host.
   release?: "publish" | "branch" | "deploy";
+  // PLA-393: when it reached the published branch: its deploy is due from then, not from the merge.
+  publishedAt?: Date | null;
 };
 
 const plus = (d: Date | null, minutes: number, now: Date) => new Date((d ?? now).getTime() + minutes * MIN);
@@ -167,7 +170,7 @@ export function turnOf(f: TurnInput, now: Date): TurnOrNobody | null {
       // connect a service the project does not have. Its next move is the owner's Publicar, or the release rule.
       if (f.release === "publish") return { turn: "owner", card: "publish", detail: null };
       if (f.release === "branch") return wait("close");
-      return wait("deploy");
+      return outside("deploy", plus(f.publishedAt && (!f.statusChangedAt || f.publishedAt > f.statusChangedAt) ? f.publishedAt : f.statusChangedAt, OUTSIDE_LIMIT_MIN.deploy, now));
     case ST.released:
       return wait("close");
   }
