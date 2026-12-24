@@ -221,7 +221,7 @@ export type CaptureInput = {
 // so a 200 page is never read as the not-found page; a 404 status still is.
 // PLA-I114-5: not_found_heading: a short first heading that says not-found also fails the photo (the Mapa's photos).
 // PLA-383: must_load: kept for the callers that send it; since PLA-I125-2 no page still loading is photographed.
-export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean; must_load?: boolean };
+export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean; must_load?: boolean; estado?: string };
 // PLA-327: a step of the delivery's own photo script (follow, acciones, scroll) found nothing to act on. That is the
 // muestra's mistake, not the machine's: probador.ts sends it back to the builder even when «antes» failed the same way.
 class ScriptStep extends CameraFailure {
@@ -683,8 +683,12 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   const runId = randomUUID();
   const stills: CaptureOutcome[] = [];
 
+  const signed = new Map<string, number>(); // how long signing in as each account took
   const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string; part?: Part | null; links?: string[] } | { error: string; reason: FailureReason; url?: string; notFound?: boolean; script?: boolean }, proof?: Proof) => {
     const v = sizes[vp]!;
+    const account = pg.session ? (accountOf(settings, pg.as ?? null)?.user ?? null) : null;
+    // PLA-I125-6: what «Detalles» says of it: as whom, in which state, how much of the page, and what each part took.
+    const taken = proof ? { ...proof, account, state: (pg as ViewPage).estado ?? null, whole: Boolean(pg.full_page), timings: { ...(signed.has(account ?? "") ? { sign_in: signed.get(account ?? "")! } : {}), ...proof.timings } } : proof;
     const common = {
       projectId: p.id,
       taskId,
@@ -702,8 +706,8 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     };
     const row =
       "png" in r
-        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null, proof })
-        : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null, reason: r.reason, proof });
+        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null, proof: taken })
+        : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null, reason: r.reason, proof: taken });
     stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true, url: r.url } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}), ...("png" in r && r.links?.length ? { links: r.links } : {}), ...("error" in r ? { reason: r.reason, owner: ownerOf(r.reason) } : {}), ...(proof ? { proof } : {}) });
   };
   const failAll = async (list: CapturePage[], error: string, reason: FailureReason) => {
@@ -808,6 +812,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     // PLA-I108-4: one sign-in per account the views name (the session's own test user first); each other account gets
     // a browser of its own, so no cookie of one reaches the next.
     const signIn = async (as: string | null): Promise<Refused | null> => {
+      const from = Date.now();
       const acct = accountOf(settings, as);
       if (!acct) return { error: say(RUN_WORDS).noAccount(as ?? ""), reason: "setup_failed" };
       const ready = await prepareAccount(exec, acct, { ...input, settings }, deps.password);
@@ -817,6 +822,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
         // PLA-I74-7: the project's measured waits, unless a caller (a test) gives its own.
         const waits = deps.loginWaitMs != null && deps.formWaitMs != null ? null : await measuredWaits(db, p.slug);
         const error = await logIn(browser.page, base, { ...settings.session!, user: acct.user }, ready.password, deps.loginWaitMs ?? waits!.login_ms, deps.formWaitMs ?? waits!.form_ms);
+        signed.set(acct.user, Date.now() - from);
         return error === null ? null : { error, reason: "login_required" };
       } catch (e) {
         return { error: say(RUN_WORDS).noSignIn(short(e)), reason: reasonOf(e) };

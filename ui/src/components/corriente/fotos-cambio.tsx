@@ -5,6 +5,7 @@
 // words in lib/fotos-cambio.ts.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { DetallesFoto } from "./detalles-foto";
 import { Btn, Opt } from "./parts";
 import { altOf, captionOf, cercaDe, fotosAt, fotosCambioWords, paginasOf, puntoEnFoto, scrollTopOf, sizeWord, staleOf, ventanaOf, widthsOf, type Foto, type Width } from "@/lib/fotos-cambio";
 
@@ -179,6 +180,7 @@ export const Grande = ({ f, pins, onClose, nav, caption, onPin, pinWords }: { f:
           </div>
         </div>
         {caption && <p className="fc-grande-caption">{caption}</p>}
+        <DetallesFoto key={f.id} image={f.image_url} />
       </div>
     </div>,
     document.body,

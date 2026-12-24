@@ -15,6 +15,8 @@
 //   GET  /api/projects/:slug/sala/:key             its state, its address and what the owner asked for
 //   GET  /api/projects/:slug/resultado/:key        PLA-I125-4: what Plania found when it tested the version under review
 //   POST /api/projects/:slug/sala/:key             {action}: abrir, usar, cerrar, or marcar with a pin on the live app
+//   GET  /api/projects/:slug/captures/:id/detalles PLA-I125-6: how one photo was taken
+//   GET  /api/projects/:slug/camara                PLA-I125-6: what could not be photographed, why, and the last rehearsal
 // PLA-I74-6: «Revisar proyecto» (src/captures/revision.ts):
 //   GET  /api/projects/:slug/revision              the last check-up, the one running, the measured waits
 //   POST /api/projects/:slug/revision              start one (202), or say one is already running
@@ -26,6 +28,7 @@ import { warmEntrega } from "../captures/entrega.js";
 import { assertKey, probadorRead } from "../captures/probador.js";
 import { startVivo, vivoRead } from "../captures/vivo.js";
 import { preguntar } from "../captures/preguntas.js";
+import { camaraDe, detallesDe } from "../captures/detalles.js";
 import { finalResult } from "../captures/proof.js";
 import { abrirSala, cerrarSala, leerSala, marcarSala, usarSala } from "../captures/sala-viva.js";
 import { imagenBytes, imagenesRead } from "../captures/imagenes.js";
@@ -190,6 +193,17 @@ captureRoutes.post("/:slug/probador/:key/preguntar", async (c) => {
   } catch (e) {
     return fail(c, e);
   }
+});
+
+// PLA-I125-6: how one photo was taken, for whoever programs, and the project's camera in Ajustes (src/captures/detalles.ts).
+captureRoutes.get("/:slug/captures/:id/detalles", async (c) => {
+  const id = c.req.param("id");
+  const read = /^[0-9a-f-]{36}$/.test(id) ? await withDb((db) => detallesDe(db, c.req.param("slug"), id)) : null;
+  return read ? c.json(read) : c.json({ error: "NOT_FOUND" }, 404);
+});
+captureRoutes.get("/:slug/camara", async (c) => {
+  const read = await withDb((db) => camaraDe(db, c.req.param("slug")));
+  return read ? c.json(read) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
 });
 
 captureRoutes.get("/:slug/captures/:file", async (c) => {

@@ -196,6 +196,9 @@ export const api = {
   vivoEstado: (slug: string) => request<{ vivo: VivoRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega/vivo`),
   // PLA-I125-5: the live app of a final review (src/captures/sala-viva.ts).
   sala: (slug: string, key: string) => request<SalaRead>("GET", salaRoute(slug, key)),
+  // PLA-I125-6: how one photo was taken (its own address, less the prefix every request has), and a project's camera.
+  detalles: (url: string) => request<import("./camara").Detalles>("GET", url.replace(/^.*?\/api\//, "/")),
+  camara: (slug: string) => request<import("./camara").CamaraRead>("GET", `/projects/${encodeURIComponent(slug)}/camara`),
   // PLA-I125-4: how the owner reviews, kept with them (src/screen/review-mode.ts).
   reviewMode: () => request<{ review: ReviewMode }>("GET", "/screen/review"),
   setReviewMode: (review: ReviewMode) => request<{ review: ReviewMode }>("PUT", "/screen/review", { review }),

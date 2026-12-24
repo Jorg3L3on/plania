@@ -1,5 +1,6 @@
 // PLA-I46-6: take stills of a project's running test copy and keep them in Plania.
-// Usage: pnpm capture <project> --checkout <path> [--task <KEY>] [--base-url <url>] [--pages a,b] [--viewports desktop,phone]
+// Usage: pnpm capture <project> --still <id> [--out <file.png>]   one photo again, on a clean copy of its version
+//        pnpm capture <project> --checkout <path> [--task <KEY>] [--base-url <url>] [--pages a,b] [--viewports desktop,phone]
 // The app must already be running (settings.capture.port). Nothing is written to the checkout; the test
 // user's password is set fresh by settings.capture.session.password_command and never stored.
 import { hostname } from "node:os";
@@ -18,11 +19,28 @@ const { values, positionals } = parseArgs({
     pages: { type: "string" },
     viewports: { type: "string" },
     session: { type: "string" },
+    still: { type: "string" },
+    out: { type: "string" },
   },
 });
 const project = positionals[0];
+// PLA-I125-6: take one photo again on a clean copy of its version («Detalles» gives this command). Plania's own photo stays.
+if (project && values.still) {
+  const { db, close } = makeDb();
+  const { repetirFoto } = await import("../src/captures/repetir.js");
+  try {
+    const r = await repetirFoto(db, project, values.still, values.out ?? `${project}-${values.still.slice(0, 8)}.png`, { log: (l) => console.log(l) });
+    console.log(`ok    ${r.file}`);
+    if (r.proof) console.log(JSON.stringify(r.proof));
+  } catch (e) {
+    console.error(`error ${e instanceof Error ? e.message : String(e)}`);
+    process.exitCode = 1;
+  }
+  await close();
+  process.exit();
+}
 if (!project || !values.checkout) {
-  console.error("Usage: pnpm capture <project> --checkout <path> [--task <KEY>] [--base-url <url>] [--pages a,b] [--viewports desktop,phone]");
+  console.error("Usage: pnpm capture <project> --still <id> [--out <file.png>]\n       pnpm capture <project> --checkout <path> [--task <KEY>] [--base-url <url>] [--pages a,b] [--viewports desktop,phone]");
   process.exit(2);
 }
 const viewports = values.viewports?.split(",").filter(Boolean) as ViewportName[] | undefined;

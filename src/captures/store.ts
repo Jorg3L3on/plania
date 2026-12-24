@@ -321,6 +321,20 @@ export async function looksOf(db: Q, taskId: string, o: { clean?: boolean } = {}
     .orderBy(desc(captureStills.takenAt), desc(captureStills.id));
 }
 
+/** PLA-I125-6: the last try at each screen and size of a project, whether it came out or not: Plania's own passes, not
+ *  what a builder photographed while still working. took: how long the pass it belongs to lasted. */
+export type LastShot = { page_key: string; page_label: string; path: string; viewport: string; status: "ok" | "error"; reason: CaptureStill["reason"]; taken_at: Date; took: number };
+export async function lastShots(db: Q, projectId: string): Promise<LastShot[]> {
+  const rows = await db.execute<LastShot>(sql`
+    select distinct on (c.page_key, c.path, c.viewport) c.page_key, c.page_label, c.path, c.viewport, c.status, c.reason, c.taken_at,
+      (select (extract(epoch from max(o.taken_at) - min(o.taken_at)) * 1000)::int from capture_stills o where o.run_id = c.run_id) as took
+    from capture_stills c
+    where c.project_id = ${projectId} and (c.room_id is not null or c.side is null) and c.page_key not like 'marca-%'
+      and c.taken_at > now() - make_interval(days => ${ERROR_DAYS})
+    order by c.page_key, c.path, c.viewport, c.taken_at desc, c.id desc`);
+  return rows.rows;
+}
+
 /** Stills by their ids. */
 export async function stillsById(db: Q, ids: string[]): Promise<CaptureStill[]> {
   return ids.length ? db.select().from(captureStills).where(inArray(captureStills.id, ids)) : [];
