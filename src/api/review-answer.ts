@@ -52,6 +52,8 @@ export const REVIEW_ANSWER_WORDS = defineWords({
     version: (c: string) => `Visto en la versión ${c.slice(0, 12)}. Lo demás de este paso se queda como está.`,
     ticket: (name: string) => `Arreglar «${name}»`,
     check: (name: string, sentence: string) => `Ya no pasa en «${name}»: ${sentence}`,
+    unsure: "Plania no pudo comprobar si está; quien revisó lo miró y pide arreglarlo.",
+    checkUnsure: (name: string) => `Se ve «${name}»`,
   },
   en: {
     moved: "There is a newer version than the one you were looking at. See its result before you decide.",
@@ -70,6 +72,8 @@ export const REVIEW_ANSWER_WORDS = defineWords({
     version: (c: string) => `Seen in version ${c.slice(0, 12)}. The rest of this step stays as it is.`,
     ticket: (name: string) => `Fix «${name}»`,
     check: (name: string, sentence: string) => `No longer true of «${name}»: ${sentence}`,
+    unsure: "Plania could not check whether it is there; the reviewer looked and asks for it to be fixed.",
+    checkUnsure: (name: string) => `«${name}» shows`,
   },
 });
 
@@ -79,7 +83,7 @@ export const FIX_REASON = "The owner reviewed the finished initiative and sent t
 export type ReviewInput = { kind: "approve" | "fix" | "other"; text: string; commit?: string; fix?: string[]; bien?: string[]; marcas?: unknown };
 export type ReviewRefusal = { error: "REVIEW_VERSION_CHANGED" | "REVIEW_COMMIT_REQUIRED" | "REVIEW_NOT_TESTED" | "REVIEW_ITEM_UNKNOWN" | "REVIEW_NOTHING_TO_FIX"; hint: string; status: 400 | 409; commit?: string | null };
 /** marks: how many pins of his the step takes. */
-type Fix = { step: string; items: { key: string; name: string; sentence: string }[]; marks: number; text: string };
+type Fix = { step: string; items: { key: string; name: string; sentence: string; unsure?: true }[]; marks: number; text: string };
 
 class Moved extends Error {
   constructor(readonly head: string | null) {
@@ -96,7 +100,7 @@ async function itemText(db: Db, slug: string, i: ResultItem, n: number): Promise
     const at = w.at(f.label, f.path, f.viewport === "phone", f.part ? `${Math.round(f.part.x)},${Math.round(f.part.y)} (${Math.round(f.part.w)}×${Math.round(f.part.h)})` : null);
     return [w.proof(at, path.join(capturesDir(), slug, s.file), f.image_url)];
   };
-  const lines = [w.item(n, i.name, i.sentence ?? i.words), ...(await proofOf(i.photo))];
+  const lines = [w.item(n, i.name, i.sentence ?? (i.state === "unsure" ? w.unsure : i.words)), ...(await proofOf(i.photo))];
   for (const f of i.findings) if (f.sentence !== i.sentence) lines.push(w.also(f.sentence), ...(f.photo?.id === i.photo?.id ? [] : await proofOf(f.photo)));
   return lines.join("\n");
 }
@@ -121,7 +125,7 @@ async function fixesOf(db: Db, p: Project, ini: Task, commit: string, items: Res
     const parts = [w.lead(ownerName(), ini.title), ...(await Promise.all(x.items.map((i, n) => itemText(db, p.slug, i, n + 1))))];
     if (x.marcas.length) parts.push((await marcasText(db, p.slug, ini.key, x.marcas)).text);
     parts.push(w.version(commit));
-    out.push({ step, items: x.items.map((i) => ({ key: i.key, name: i.name, sentence: i.sentence ?? i.words })), marks: x.marcas.length, text: parts.join("\n") });
+    out.push({ step, items: x.items.map((i) => ({ key: i.key, name: i.name, sentence: i.sentence ?? i.words, ...(i.state === "unsure" ? { unsure: true as const } : {}) })), marks: x.marcas.length, text: parts.join("\n") });
   }
   return out;
 }
@@ -138,14 +142,17 @@ export async function answerReview(db: Db, p: Project, q: { id: string; taskId: 
   if (input.commit && !sameCommit(input.commit, r?.commit)) return no("REVIEW_VERSION_CHANGED", w.moved, 409, { commit: r?.commit ?? null });
   const commit = input.commit ? r!.commit! : null;
 
-  const wrong = (r?.items ?? []).filter((i) => i.state !== "there");
+  // PLA-I125-7: what could not be checked is not wrong, so approving waives nothing about it and no words of theirs carry
+  // it as something found; they may still have looked and chosen for it.
+  const open = (r?.items ?? []).filter((i) => i.state !== "there");
+  const wrong = open.filter((i) => i.state !== "unsure");
   const marcas = cleanMarcas(input.marcas);
   const fixKeys = new Set(input.kind === "fix" ? (input.fix ?? []) : []);
   const fineKeys = new Set(input.kind === "approve" ? wrong.map((i) => i.key) : (input.bien ?? []));
-  if ([...fixKeys, ...fineKeys].some((k) => !wrong.some((i) => i.key === k)) || [...fixKeys].some((k) => fineKeys.has(k))) return no("REVIEW_ITEM_UNKNOWN", w.unknown);
+  if ([...fixKeys, ...fineKeys].some((k) => !open.some((i) => i.key === k)) || [...fixKeys].some((k) => fineKeys.has(k))) return no("REVIEW_ITEM_UNKNOWN", w.unknown);
   if (fineKeys.size && !commit) return no("REVIEW_COMMIT_REQUIRED", w.noCommit);
-  const fix = wrong.filter((i) => fixKeys.has(i.key));
-  const fine = wrong.filter((i) => fineKeys.has(i.key));
+  const fix = open.filter((i) => fixKeys.has(i.key));
+  const fine = open.filter((i) => fineKeys.has(i.key));
   if (input.kind === "fix" && !commit) return no("REVIEW_NOT_TESTED", w.notTested);
   if (input.kind === "fix" && !fix.length && !marcas.length) return no("REVIEW_NOTHING_TO_FIX", w.nothing, 400);
 
@@ -201,7 +208,7 @@ export async function deliverFixes(db: Db, p: Project, questionId: string, now =
       if ((LANDED as readonly string[]).includes(t.status)) {
         const made = (await createTask(
           db,
-          { project: p.slug, parent_key: ini.key, title: w.ticket(f.items[0]?.name ?? t.title).slice(0, 200), scope: f.text, checks: f.items.map((i) => w.check(i.name, i.sentence)), work_type: "code", origin: "owner", status: ST.ready, owner_agent: await slugOf(db, t.ownerAgent) },
+          { project: p.slug, parent_key: ini.key, title: w.ticket(f.items[0]?.name ?? t.title).slice(0, 200), scope: f.text, checks: f.items.map((i) => (i.unsure ? w.checkUnsure(i.name) : w.check(i.name, i.sentence))), work_type: "code", origin: "owner", status: ST.ready, owner_agent: await slugOf(db, t.ownerAgent) },
           ctx,
         )) as { key: string };
         key = made.key;

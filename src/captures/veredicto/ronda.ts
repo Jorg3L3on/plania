@@ -30,8 +30,8 @@ const CLOSE_SESSION = "close";
 
 export const ROUND_WORDS = defineWords({
   es: {
-    count: (n: number, there: number, half: number, missing: number) =>
-      `De ${n === 1 ? "lo que pediste (1 cosa)" : `las ${n} cosas que pediste`}: ${[there && `${there} ${there === 1 ? "está" : "están"}`, half && `${half} a medias`, missing && `${missing} ${missing === 1 ? "falta" : "faltan"}`].filter(Boolean).join(", ")}.`,
+    count: (n: number, there: number, half: number, missing: number, unsure: number) =>
+      `De ${n === 1 ? "lo que pediste (1 cosa)" : `las ${n} cosas que pediste`}: ${[there && `${there} ${there === 1 ? "está" : "están"}`, half && `${half} a medias`, missing && `${missing} ${missing === 1 ? "falta" : "faltan"}`, unsure && `${unsure} sin comprobar`].filter(Boolean).join(", ")}.`,
     nothingAsked: "Nada de lo que pediste se ve en una pantalla.",
     noReviewer: "No hubo revisor: solo se comprobó lo que dice la página.",
     failed: (why: string) => `No se pudo probar lo que pediste: ${why}`,
@@ -39,7 +39,7 @@ export const ROUND_WORDS = defineWords({
     tick: (names: string[]) => `Plania lo probó en esta versión: ${names.map((n) => `«${n}»`).join(", ")} ${names.length === 1 ? "está" : "están"} en la página, en computadora y teléfono.`,
   },
   en: {
-    count: (n: number, there: number, half: number, missing: number) => `Of the ${n === 1 ? "1 thing" : `${n} things`} you asked for: ${[there && `${there} there`, half && `${half} half done`, missing && `${missing} missing`].filter(Boolean).join(", ")}.`,
+    count: (n: number, there: number, half: number, missing: number, unsure: number) => `Of the ${n === 1 ? "1 thing" : `${n} things`} you asked for: ${[there && `${there} there`, half && `${half} half done`, missing && `${missing} missing`, unsure && `${unsure} not checked`].filter(Boolean).join(", ")}.`,
     nothingAsked: "Nothing you asked for shows on a screen.",
     noReviewer: "No reviewer ran: only what the page says was checked.",
     failed: (why: string) => `What you asked for could not be tested: ${why}`,
@@ -54,7 +54,7 @@ export function verdictLine(v: Verdict): string {
   if (v.error) return w.failed(v.error);
   if (!v.items.length) return w.nothingAsked;
   const c = countOf(v.items);
-  return w.count(c.total, c.there, c.half, c.missing) + (v.reviewer === "none" ? ` ${w.noReviewer}` : "");
+  return w.count(c.total, c.there, c.half, c.missing, c.unsure) + (v.reviewer === "none" ? ` ${w.noReviewer}` : "");
 }
 
 /** The last round of an initiative, whole: one file each, written over by the next round. */
@@ -171,7 +171,8 @@ async function take(db: Db, { project: p, initiative: i, room, branch, base_url,
   unopened = unopened.filter((u) => !readings.some((r) => r.step === u.step && r.view === u.view && r.viewport === u.viewport));
   // A page nobody could open for a reason that is not the code's proves nothing about the code.
   const own = unopened.find((u) => u.owner !== "change");
-  if (own || !(readings.length + unopened.length)) return { ...base, items: [], stills, error: own ? own.error.split("\n")[0]!.slice(0, 200) : say(ROUND_WORDS).noRead, reason: own?.reason ?? "setup_failed" };
+  // With no page named in the plan there was nothing to open, which is said thing by thing and is nobody's failure.
+  if (own || (steps.length && !(readings.length + unopened.length))) return { ...base, items: [], stills, error: own ? own.error.split("\n")[0]!.slice(0, 200) : say(ROUND_WORDS).noRead, reason: own?.reason ?? "setup_failed" };
   const round: Round = { commit: room.commit, room: room.id, asked, readings, unopened };
   keepRound(p.slug, i.key, round);
   return { ...base, items: judge(asked, readings, [], unopened), stills };

@@ -19,6 +19,7 @@
 .res-marca[data-state="there"] { color: var(--cor-green); }
 .res-marca[data-state="half"] { color: var(--cor-amber); }
 .res-marca[data-state="missing"] { color: var(--cor-red); }
+.res-marca[data-state="unsure"] { color: var(--cor-muted); border-style: dashed; }
 .res-sinfoto { display: grid; place-content: center; width: 100%; aspect-ratio: 2; padding: 12px; border-radius: 12px; border: 1.5px dashed var(--cor-line-strong); background: transparent; color: var(--cor-muted); font: inherit; font-size: 13px; text-align: center; }
 .res-sinfoto[data-falta] { border-color: rgba(255, 154, 154, 0.55); color: #ff9a9a; }
 button.res-sinfoto { cursor: zoom-in; }

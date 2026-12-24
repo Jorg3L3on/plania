@@ -9,7 +9,7 @@ export const VERDICT_EV = "close.verdict";
 
 export const countOf = (items: Pick<Item, "state">[]) => {
   const n = (s: Item["state"]) => items.filter((i) => i.state === s).length;
-  return { total: items.length, there: n("there"), half: n("half"), missing: n("missing") };
+  return { total: items.length, there: n("there"), half: n("half"), missing: n("missing"), unsure: n("unsure") };
 };
 
 /** The last verdict of one version of an initiative. */

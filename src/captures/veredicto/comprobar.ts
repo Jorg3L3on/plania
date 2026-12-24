@@ -1,5 +1,6 @@
 // PLA-I125-3: the verdict, from what was asked and what the pages said (src/captures/veredicto/pagina.ts). Pure.
-//   judge(asked, readings, extra)    each asked thing: there, half done or missing, with what is wrong and its proof
+//   judge(asked, readings, extra)    each asked thing: there, half done, missing or not known, with what is wrong and its
+//                                    proof. «There» needs a place on a page: what was never located is unsure, never right
 //   confirm(proposal, ...)           a reviewer's proposal checked against the same pages: a finding, or nothing
 // A finding needs something of what was asked: the rest of the page is not under test. Whatever is not certain from the
 // page alone (two lists that do the same, a label of one word) is left for the reviewer to propose, and the page confirms.
@@ -169,6 +170,9 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
       const f: Finding = { kind: "unopened", asked: a.key, id: `unopened|${a.key}|`, sentence: upper(w.unopened(a.name)), viewports: sizes, still: null, part: null, by: "page" };
       return { ...base, state: "missing", sentence: f.sentence, findings: [f], proof: null };
     }
+    const read = readings.some((r) => r.step === a.step);
+    // Nobody opened a page of its own step: that the others do not show it says nothing about it.
+    if (!places.length && !read) return { ...base, state: "unsure", sentence: null, findings: [], unsure: { reason: "no_page", owner: "you" }, proof: null };
     if (!places.length && (a.visible || a.selector)) {
       const f: Finding = { kind: "missing", asked: a.key, id: `missing|${a.key}|`, sentence: upper(w.missing(a.name)), viewports: sizes, still: own?.still ?? null, part: null, by: "page" };
       const proof = own?.still ? { still: own.still, part: null } : null;
@@ -186,8 +190,9 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
     const proof = shown ? { still: shown.still!, part: shown.part } : best ? { still: best.r.still!, part: best.at.box } : own?.still ? { still: own.still, part: null } : null;
     return {
       ...base,
-      state: findings.length ? "half" : "there",
+      state: findings.length ? "half" : places.length ? "there" : "unsure",
       sentence: findings[0]?.sentence ?? null,
+      ...(findings.length || places.length ? {} : { unsure: { reason: "not_named", owner: "you" } as const }),
       findings,
       proof,
       shots: shotsOf(a, proof, places, pages, sizes),

@@ -187,7 +187,7 @@ export async function finalResult(db: Db, slug: string, key: string): Promise<Re
   const v = seen?.verdict;
   const round = await vueltaOf(db, ini.id, commit, v?.items ?? []);
   // PLA-I125-6: with nothing tested, the steps' own photos are what there is: of this version, of an earlier one, or none.
-  const shown = v && !v.error && v.items.length ? "final" : photosIn(await finalProof(db, slug, key));
+  const shown = v && !v.error && v.items.length && v.stills.length ? "final" : photosIn(await finalProof(db, slug, key));
   const proof = await escaleraOf(db, ini.id, commit, v ?? null, shown);
   if (!v) return { key: ini.key, state: "waiting", commit, at: null, room: null, count: countOf([]), items: [], reviewer: null, dropped: 0, error: null, proof, round };
   const [room] = v.room ? await db.select({ id: captureRooms.id, commit: captureRooms.commit, state: captureRooms.state }).from(captureRooms).where(eq(captureRooms.id, v.room)).limit(1) : [];
@@ -206,7 +206,7 @@ export async function finalResult(db: Db, slug: string, key: string): Promise<Re
     at: seen.at.toISOString(),
     room: room ? { id: room.id, commit: room.commit, open: room.state === "ready" } : null,
     count: countOf(v.items),
-    items: v.items.map((i) => ({ key: i.key, step: i.step, name: i.name, words: i.words, state: i.state, sentence: i.sentence, photo: photo(i.proof?.still, i.proof?.part ?? null), photos: photosOf(i), findings: i.findings.map((f): ResultFinding => ({ kind: f.kind, sentence: f.sentence, viewports: f.viewports, photo: photo(f.still, f.part) })) })),
+    items: v.items.map((i) => ({ key: i.key, step: i.step, name: i.name, words: i.words, state: i.state, sentence: i.sentence, unsure: i.unsure ?? null, photo: photo(i.proof?.still, i.proof?.part ?? null), photos: photosOf(i), findings: i.findings.map((f): ResultFinding => ({ kind: f.kind, sentence: f.sentence, viewports: f.viewports, photo: photo(f.still, f.part) })) })),
     reviewer: v.reviewer,
     dropped: v.dropped,
     error: v.error,

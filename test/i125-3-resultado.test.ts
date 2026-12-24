@@ -22,7 +22,7 @@ const one = await import("../src/runner/one-branch.js");
 const { runSession } = await import("../src/runner/run-session.js");
 const { supported } = await import("../src/lib/system-support.js");
 const { finalResult } = await import("../src/captures/proof.js");
-const { compare } = await import("../src/captures/veredicto/comprobar.js");
+const { compare, confirm, judge } = await import("../src/captures/veredicto/comprobar.js");
 const { askedOfStep, askedOfSteps, namesIn, onlyShows } = await import("../src/captures/veredicto/pedido.js");
 const { MAX_PROPOSALS, proposeFindings } = await import("../src/captures/veredicto/proponer.js");
 const { settleVerdict, testInRoom, verdictLine } = await import("../src/captures/veredicto/ronda.js");
@@ -128,6 +128,31 @@ describe("what was asked", () => {
   });
 });
 
+// PLA-I125-7: a page as it was read, typed.
+const box = (y = 0) => ({ x: 0, y, w: 600, h: 200 });
+const section = (n: number, name: string, over: Json = {}): Json => ({ n, sel: `#s${n}`, names: [name], top: false, within: [], box: box(n * 300), texts: [], facts: [], cards: 0, covered: null, under: null, ...over });
+const reading = (step: string, sections: Json[], over: Json = {}): Json => ({ step, view: "v", path: "/x", viewport: "desktop", still: "f", ...over, page: { url: "/x", width: 1440, height: 2000, text: sections.flatMap((s) => [...s.names, ...s.texts]).join("\n"), sections, marks: {} } });
+const thing = (over: Json = {}): Json => ({ key: "Z-1", step: "Z-1", name: "Historial de pagos", words: "w", visible: false, selector: null, promises: [], checks: [1], ...over });
+const judged = (asked: Json[], readings: Json[], unopened: Json[] = []) => judge(asked as never, readings as never, [], unopened as never);
+
+describe("what could not be checked (PLA-I125-7)", () => {
+  const page = [section(0, "Tus tarjetas", { texts: ["Aquí no hay pagos"] })];
+  test("a thing located nowhere is not there: it says why and whose turn it is, and the page's photo goes with it", () => {
+    const [i] = judged([thing()], [reading("Z-1", page)]);
+    assert.deepEqual([i!.state, i!.unsure, i!.sentence, i!.findings, i!.proof?.still], ["unsure", { reason: "not_named", owner: "you" }, null, [], "f"]);
+  });
+  test("a step with no page to open says so, whether or not the plan names it on the page", () => {
+    for (const visible of [false, true]) assert.deepEqual(judged([thing({ visible })], [reading("Z-2", page)]).map((i) => [i.state, i.unsure?.reason]), [["unsure", "no_page"]]);
+    assert.deepEqual(judged([thing()], []).map((i) => [i.state, i.unsure?.reason, i.proof]), [["unsure", "no_page", null]]);
+  });
+  test("located is there, named and not on its page is missing, and a promise the page breaks is still found", () => {
+    assert.equal(judged([thing()], [reading("Z-1", [section(0, "Historial de pagos")])])[0]!.state, "there");
+    assert.equal(judged([thing({ visible: true })], [reading("Z-1", page)])[0]!.state, "missing");
+    const [broken] = judged([thing({ promises: ["Total pagado"] })], [reading("Z-1", page)]);
+    assert.deepEqual([broken!.state, broken!.sentence], ["half", "En «Historial de pagos» falta «Total pagado»."]);
+  });
+});
+
 describe("the result of an initiative", { skip, concurrency: 3 }, () => {
   test("a page with everything on it: each asked thing is there with its proof, and nothing is made up", { timeout: 120_000 }, async () => {
     const i = await initiative("/ficha");
@@ -136,7 +161,7 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
     assert.equal(v.error, null);
     await settle(i);
     const r = (await finalResult(db, "zigzag", i.key))!;
-    assert.deepEqual([r.state, r.commit, r.count, r.dropped, r.reviewer], ["ready", sha("a"), { total: 6, there: 6, half: 0, missing: 0 }, 0, "none"]);
+    assert.deepEqual([r.state, r.commit, r.count, r.dropped, r.reviewer], ["ready", sha("a"), { total: 6, there: 6, half: 0, missing: 0, unsure: 0 }, 0, "none"]);
     assert.deepEqual(r.room, { id: i.room.id, commit: sha("a"), open: true });
     assert.deepEqual(r.items.map((x) => [x.name, x.state, x.sentence, x.step]), [
       ["Tu función", "there", null, i.steps[0]],
@@ -187,6 +212,27 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
     await settle(i);
     assert.deepEqual(await checksOf(i.steps[0]!), [{ n: 1, done: false, waiting: true }, { n: 2, done: false, waiting: false }]);
     assert.deepEqual(await eventsOf(i.key, "initiative.asked"), asked, "every round tests the same list");
+  });
+
+  test("PLA-I125-7: what was never located ticks nothing, opens what an earlier round ticked, and counts apart", { timeout: 120_000 }, async () => {
+    const i = await initiative("/ficha", sha("7"), [
+      { title: "Historial de pagos", checks: ["Se ve el historial de pagos"], frase: "Tus pagos, del más nuevo al más viejo.", scroll: "#funcion" },
+      { title: "Avisos de cobro", checks: ["Se ven los avisos de cobro"], frase: "", scroll: "main" },
+      STEPS[3]!,
+    ]);
+    await raw.query(`update tasks set muestra = jsonb_set(muestra, '{vistas}', '[{"key":"a","label":"A","path":"/ficha","scroll":"#funcion"},{"key":"b","label":"B","path":"/ficha","scroll":"h1"}]') where key = $1`, [i.steps[0]]);
+    await raw.query("update tasks set muestra = null where key = $1", [i.steps[1]]);
+    await raw.query(`update checks set done = true, done_by = '{"agent":"plania","session_id":"close"}'::jsonb where task_id = $1`, [await idOf(i.steps[0]!)]);
+    const v = await round(i);
+    await settle(i);
+    assert.equal(v.error, null);
+    const r = (await finalResult(db, "zigzag", i.key))!;
+    assert.deepEqual(r.items.map((x) => [x.name, x.state, x.unsure?.reason ?? null]), [["Historial de pagos", "unsure", "not_named"], ["Avisos de cobro", "unsure", "no_page"], ["Sinopsis", "there", null]]);
+    assert.deepEqual(r.count, { total: 3, there: 1, half: 0, missing: 0, unsure: 2 });
+    assert.deepEqual(await checksOf(i.steps[0]!), [{ n: 1, done: false, waiting: true }]);
+    assert.deepEqual(await checksOf(i.steps[1]!), [{ n: 1, done: false, waiting: false }]);
+    assert.deepEqual((await checksOf(i.steps[2]!)).map((c) => c.done), [true]);
+    assert.match(verdictLine(v), /1 está, 2 sin comprobar/);
   });
 
   test("the reviewer proposes and the page decides: what it does not bear out is dropped, counted and never shown", { timeout: 120_000 }, async () => {
