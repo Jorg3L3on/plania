@@ -90,7 +90,7 @@ button.res-sinfoto:hover { border-color: currentColor; }
 .ad-page.aj .aj-modo small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--aj-muted); }
 
 /* PLA-I125-6: «Detalles» under the large photo, and the project's camera in Ajustes. */
-.det { flex: none; border-top: 1px solid rgba(255, 255, 255, 0.08); color: #c6cfdf; font-size: 13.5px; line-height: 1.5; }
+.det { flex: none; background: #050912; border-top: 1px solid rgba(255, 255, 255, 0.08); color: #c6cfdf; font-size: 13.5px; line-height: 1.5; }
 .det > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 12px 4px; cursor: pointer; color: #a9b4c8; }
 .det > summary b { color: #f4f7fc; font-weight: 500; }
 .det > summary:focus-visible { outline: 2px solid #8fd0ff; outline-offset: -2px; border-radius: 6px; }
@@ -129,3 +129,4 @@ button.res-sinfoto:hover { border-color: currentColor; }
   .res-vivo[data-sin-vivo] .cor-btn { width: 100%; min-height: 44px; }
   .res-vivo[data-sin-vivo] .cor-acts { width: 100%; flex-direction: column; }
 }
+.fc-recorte img[data-broken] { visibility: hidden; }

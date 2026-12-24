@@ -221,6 +221,7 @@ describe("check 4: the camera in Ajustes", () => {
     await raw.query("update capture_rooms set state = 'failed', reason = 'data_failed', owner = 'data' where id = $1", [ini.room]);
     const { body } = await get("cine/camara");
     assert.deepEqual(body.rooms.map((r: Json) => [r.initiative, r.reason, r.owner]), [["La ficha", "data_failed", "data"]]);
+    assert.equal(lib.lineaCamara(body, "es"), "2 pantallas sin foto · 1 copia no arrancó");
     assert.match(flat(draw(body)), /«La ficha»: la copia para probarla no se pudo preparar .*No se pudieron preparar los datos de prueba\./);
   });
 });

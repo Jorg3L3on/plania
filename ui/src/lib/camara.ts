@@ -86,12 +86,11 @@ export const CAMARA_WORDS = defineWords({
     title: "La cámara",
     titleOf: (project: string) => `La cámara de ${project}`,
     text: "Las pantallas que Plania no pudo fotografiar, por qué, y a quién le toca. Un fallo de Plania nunca se le carga a tu app.",
-    line: (bad: number, ok: number) => (bad ? n(bad, "pantalla sin foto", "pantallas sin foto") : ok ? "Todo se ve bien" : "Sin fotos todavía"),
+    line: (bad: number, rooms: number, ok: number) => [bad && n(bad, "pantalla sin foto", "pantallas sin foto"), rooms && n(rooms, "copia no arrancó", "copias no arrancaron")].filter(Boolean).join(" · ") || (ok ? "Todo se ve bien" : "Sin fotos todavía"),
     last: (when: string) => `Última vez: ${when}`,
     never: "Todavía no ha tomado ninguna foto de este proyecto. Lo hace al terminar cada iniciativa.",
     noSettings: "Falta decirle a Plania cómo se enciende la app. Se dice en «Cómo arranca».",
     ok: (k: number) => `${n(k, "foto salió bien", "fotos salieron bien")}`,
-    bad: (k: number) => n(k, "pantalla sin foto", "pantallas sin foto"),
     allOk: "Todas las pantallas salieron.",
     took: (t: string) => `en ${t}`,
     each: "Cada una dice por qué y a quién le toca.",
@@ -144,12 +143,11 @@ export const CAMARA_WORDS = defineWords({
     title: "The camera",
     titleOf: (project: string) => `${project}'s camera`,
     text: "The screens Plania could not photograph, why, and whose turn it is. A failure of Plania's is never blamed on your app.",
-    line: (bad: number, ok: number) => (bad ? n(bad, "screen with no photo", "screens with no photo") : ok ? "Everything looks fine" : "No photos yet"),
+    line: (bad: number, rooms: number, ok: number) => [bad && n(bad, "screen with no photo", "screens with no photo"), rooms && n(rooms, "copy did not start", "copies did not start")].filter(Boolean).join(" · ") || (ok ? "Everything looks fine" : "No photos yet"),
     last: (when: string) => `Last time: ${when}`,
     never: "It has not taken any photo of this project yet. It does when each initiative is finished.",
     noSettings: "Nobody has told Plania how the app starts. It is set in «How it starts».",
     ok: (k: number) => n(k, "photo came out", "photos came out"),
-    bad: (k: number) => n(k, "screen with no photo", "screens with no photo"),
     allOk: "Every screen came out.",
     took: (t: string) => `in ${t}`,
     each: "Each one says why and whose turn it is.",
@@ -231,7 +229,7 @@ export function sinFotoDe(c: CamaraRead, language: Language = getLanguage()): Fi
 // The live app's sentence speaks of its first screen; here it is about the one in the row.
 const pageNotFound: Record<Language, string> = { es: "La app dice que esta pantalla no existe.", en: "The app says this screen does not exist." };
 
-export const lineaCamara = (c: CamaraRead, language: Language = getLanguage()): string => (c.settings ? camaraWords(language).line(c.failed.length + c.rooms.length, c.ok) : escaleraWords(language).reasons.no_settings);
+export const lineaCamara = (c: CamaraRead, language: Language = getLanguage()): string => (c.settings ? camaraWords(language).line(c.failed.length, c.rooms.length, c.ok) : escaleraWords(language).reasons.no_settings);
 /** The last rehearsal, in one sentence. */
 export function ensayoDe(c: CamaraRead, language: Language = getLanguage()): string {
   const w = camaraWords(language);

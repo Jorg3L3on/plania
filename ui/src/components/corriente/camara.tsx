@@ -39,7 +39,7 @@ export function Camara({ slug, title }: { slug: string; title: string }) {
             {rows.length > 0 ? (
               <>
                 <h3 className="cam-h">
-                  {w.bad(rows.length)} <small>{w.each}</small>
+                  {w.line(c.failed.length, c.rooms.length, c.ok)} <small>{w.each}</small>
                 </h3>
                 <ul className="cam-lista">
                   {rows.map((r) => (

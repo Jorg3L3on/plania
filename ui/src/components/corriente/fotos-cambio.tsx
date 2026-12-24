@@ -16,12 +16,14 @@ export type FotoPin = { vista: string; width: Width; x: number; y: number; n: nu
 // part puts its empty box above the frame and out of view, and a lazy image there never starts loading.
 const Img = ({ src, alt, style, width, height }: { src: string; alt: string; style?: CSSProperties; width?: number | null; height?: number | null }) => {
   const [loaded, setLoaded] = useState<string | null>(null);
+  // PLA-I125-6: a picture that cannot be opened says so, instead of loading for ever.
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <>
-      <img src={src} alt={alt} decoding="async" loading="lazy" style={style} {...(width && height ? { width, height } : {})} onLoad={() => setLoaded(src)} data-loaded={loaded === src || undefined} />
+      <img src={src} alt={alt} decoding="async" loading="lazy" style={style} {...(width && height ? { width, height } : {})} onLoad={() => setLoaded(src)} onError={() => setBroken(src)} data-loaded={loaded === src || undefined} data-broken={broken === src || undefined} />
       {loaded !== src && (
         <span className="fc-loading" role="status">
-          {fotosCambioWords().cargando}
+          {fotosCambioWords()[broken === src ? "noAbre" : "cargando"]}
         </span>
       )}
     </>
@@ -99,6 +101,7 @@ export type GrandeNav = { at: string; prev: string; next: string; onPrev: () => 
 /** The large view: the whole page, scrolled to the part, the part outlined. */
 // PLA-I125-4: onPin: pointing at something on the photo while it is large; its button turns it on (labels: off, on).
 export const Grande = ({ f, pins, onClose, nav, caption, onPin, pinWords }: { f: Foto; pins: FotoPin[]; onClose: () => void; nav?: GrandeNav; caption?: string | null; onPin?: (x: number, y: number) => void; pinWords?: [string, string] }) => {
+  const [broken, setBroken] = useState<string | null>(null);
   const [pinning, setPinning] = useState(false);
   const w = fotosCambioWords();
   const box = useRef<HTMLDivElement>(null);
@@ -170,8 +173,8 @@ export const Grande = ({ f, pins, onClose, nav, caption, onPin, pinWords }: { f:
                 : undefined
             }
           >
-            <img ref={img} src={f.image_url} alt={altOf(f)} onLoad={scroll} />
-            {f.part && H > 0 && <i className="fc-parte" aria-hidden style={{ left: `${(f.part.x / W) * 100}%`, top: `${(f.part.y / H) * 100}%`, width: `${(f.part.w / W) * 100}%`, height: `${(f.part.h / H) * 100}%` }} />}
+            {broken === f.image_url ? <p className="fc-grande-caption">{w.noAbre}</p> : <img ref={img} src={f.image_url} alt={altOf(f)} onLoad={scroll} onError={() => setBroken(f.image_url)} />}
+            {broken !== f.image_url && f.part && H > 0 && <i className="fc-parte" aria-hidden style={{ left: `${(f.part.x / W) * 100}%`, top: `${(f.part.y / H) * 100}%`, width: `${(f.part.w / W) * 100}%`, height: `${(f.part.h / H) * 100}%` }} />}
             {pins.map((p) => (
               <i key={p.n} className="cor-pin" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} aria-hidden>
                 {p.n}
