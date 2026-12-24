@@ -956,7 +956,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
 | `MAP_NOT_READ` | 409 | app_map or name_map_parts: the project's app map has not been read from its code yet; it is read on the next merge into the start branch |
 | `MIGRATION_NOT_RESERVED` | 409 | finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again |
-| `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again |
+| `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): for a file this ticket added, reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again; a file that came from the holder's own branch is never renamed. A number a phase holds on the branch being finished is not refused |
 | `NO_RESEARCH_SEAT` | 409 | a question to Research on an idea of a project with no Research seat to answer it |
 | `NOT_CLAIMABLE` | 409 | the ticket cannot be claimed (detail: status, or unsatisfied blocked_by) |
 | `NOT_OWNER` | 409 | another session holds a live lease on this task (detail: owner, lease_until) |
