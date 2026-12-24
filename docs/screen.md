@@ -63,7 +63,8 @@ why and whose turn it is, and the last rehearsal (`GET /api/projects/:slug/camar
 Under the piles, quiet (`te-toca-abajo.tsx`, PLA-I123): the ideas from Plania Light that belong to no project (from
 `GET /api/company`; this read leaves them out) and «Respuestas a tus preguntas», the three newest answers across live
 projects, with secrets covered (`ui/src/lib/redact.ts`). Those ideas count: `waiting` in this read (the cards plus them) is the
-number of the headline, the top bar, the phone's tab and Inicio. `?decision=<id>` opens that card and moves the focus to it.
+number of the headline, the top bar, the phone's tab and Inicio. `?decision=<id>` opens that card and moves the focus to it. It stays in view
+while the cards around it take their final size, until the owner moves the page (`ui/src/lib/use-llegar.ts`).
 
 Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"`).
 

@@ -59,6 +59,11 @@ button.res-sinfoto:hover { border-color: currentColor; }
 /* Te toca: a finished initiative goes over the three piles, whole. */
 .pan-revisiones { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pan-revisiones > div { border-radius: 14px; }
+/* PLA-I125-7: the card an address names stops clear of the bar over the page and, on a phone, of the one under it. */
+[data-revision], [data-aqui], [data-idea], .pan-pile [data-card] { scroll-margin: 12px 0; }
+@media (max-width: 1023px) {
+  [data-revision], [data-aqui], [data-idea], .pan-pile [data-card] { scroll-margin: calc(var(--cor-shell) + 12px) 0 96px; }
+}
 
 @media (max-width: 639px) {
   .cor-pend-top:has(.res-chip) { flex-wrap: wrap; }

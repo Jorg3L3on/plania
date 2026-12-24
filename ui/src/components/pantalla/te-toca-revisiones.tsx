@@ -1,13 +1,14 @@
 // PLA-I125-4: the finished initiatives that wait on the owner, over Te toca's piles: the same large card their own page
 // shows (Pendiente), with what Plania found. Which ones: the screen's own read; their content: the company's.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { useCorrienteActs } from "@/components/corriente/acts";
 import { hereLinks } from "@/components/corriente/aqui";
 import { Pendiente } from "@/components/corriente/pendiente";
 import { api, type ScreenRead } from "@/lib/api";
 import { isReview } from "@/lib/pantalla";
 import { resultadoWords } from "@/lib/resultado";
+import { useLlegar } from "@/lib/use-llegar";
 
 export const TeTocaRevisiones = ({ read, focus = null }: { read: ScreenRead; focus?: string | null }) => {
   const acts = useCorrienteActs();
@@ -20,11 +21,7 @@ export const TeTocaRevisiones = ({ read, focus = null }: { read: ScreenRead; foc
   const list = acts.decisions.withActed(decisions).filter((d) => ids.includes(d.id) || (!!d.state && shown.current.has(d.id)));
   const box = useRef<HTMLElement>(null);
   const asked = !!focus && list.some((d) => d.id === focus);
-  useEffect(() => {
-    const el = asked ? box.current?.querySelector<HTMLElement>(`[data-revision="${CSS.escape(focus!)}"]`) : null;
-    el?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: "start" });
-  }, [asked, focus]);
+  useLlegar(box, asked ? `[data-revision="${CSS.escape(focus!)}"]` : null, "start", (el) => el.focus({ preventScroll: true }));
   if (!list.length)
     return ids.length ? (
       <p className="pan-watch-foot" role="status">
