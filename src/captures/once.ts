@@ -15,8 +15,8 @@ import { ToolError } from "../mcp/errors.js";
 import type { Emit, Q } from "../mcp/tx.js";
 import { oneBranchOf, type OneBranch } from "../runner/one-branch.js";
 import type { Muestra } from "./muestra.js";
+import { stillsOf } from "./of-version.js";
 import { looksOf } from "./store.js";
-import { sameCommit } from "./version.js";
 
 /** The initiative a step builds on one branch with: its builder looks at the initiative's copy. */
 export async function photosOnce(db: Q, t: Pick<Task, "id" | "parentId">): Promise<OneBranch | null> {
@@ -37,7 +37,7 @@ export type ChangePhotosProof = {
  *  came out, of the delivered commit, taken with nothing uncommitted, that found the view's part. A view is matched by
  *  its key, else by its path. */
 export async function changePhotosProof(tx: Q, taskId: string, muestra: Pick<Muestra, "vistas">, commit: string | null | undefined): Promise<ChangePhotosProof> {
-  const good = (await looksOf(tx, taskId, { clean: true })).filter((r) => sameCommit(r.commit, commit));
+  const good = stillsOf(await looksOf(tx, taskId), commit);
   const missing: ChangePhotosProof["missing"] = [];
   const noPart: ChangePhotosProof["noPart"] = [];
   for (const v of muestra.vistas) {

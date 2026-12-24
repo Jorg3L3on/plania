@@ -18,7 +18,7 @@ const { addResult } = await import("../src/mcp/evidence.js");
 const { setCheck } = await import("../src/mcp/checks.js");
 const { ask } = await import("../src/mcp/questions.js");
 const { finish } = await import("../src/mcp/agent-surface.js");
-const { recordStill, imageUrl } = await import("../src/captures/store.js");
+const { recordStill, imageUrl, latestStills } = await import("../src/captures/store.js");
 const { stillIdsOf } = await import("../src/mcp/visual-proof.js");
 const { webCtx } = await import("../src/mcp/tx.js");
 const { runSession } = await import("../src/runner/run-session.js");
@@ -112,6 +112,33 @@ describe("a visual item is ticked by photos", () => {
       assert.ok((r.warnings as Json[]).some((x) => x.code === "VISUAL_NEEDS_PHOTO"), JSON.stringify(attachments));
     }
     assert.equal((await checksOf(key))[0]!.done, false);
+  });
+
+  test("PLA-I125-7: a result that names no commit proves nothing, by add_result or by set_check with it as evidence", async () => {
+    const key = await ticket();
+    const attachments = [link(await still(key, { commit: "ffff1112222" }))];
+    const r = (await addResult(db, { project: P, key, kind: "visual", verdict: "pass", cite: "se ve bien", attachments, check_ns: [1] } as never, builder)) as Json;
+    assert.match((r.warnings as Json[]).find((x) => x.code === "VISUAL_NEEDS_PHOTO")?.fix_hint ?? "", /with commit/);
+    const [{ id }] = (await raw.query("select id from results where task_id = (select id from tasks where key = $1)", [key])).rows;
+    assert.equal(await code(setCheck(db, { project: P, key, n: 1, done: true, evidence_id: id }, builder)), "VISUAL_NEEDS_PHOTO");
+    assert.equal((await checksOf(key))[0]!.done, false);
+  });
+
+  test("PLA-I125-7: one ticket's stills are of what it delivered, and the project's own are never a room's", async () => {
+    const key = await ticket();
+    const old = await still(key, { commit: "aaaa1112222" });
+    const now = await still(key);
+    await raw.query("update capture_stills set side = null, page_key = 'inicio', page_label = 'Inicio' where id = any($1)", [[old, now]]);
+    await raw.query("update capture_stills set taken_at = now() + interval '1 minute' where id = $1", [old]);
+    const shown = async (o: Json) => (await latestStills(db, P, o))!.pages.find((x) => x.key === "inicio")!.phone.still?.id ?? null;
+    assert.equal(await shown({ taskKey: key }), null, "nothing delivered: no version to show");
+    await raw.query("insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1", [key, JSON.stringify({ from: null, to: COMMIT, branch: "b" })]);
+    assert.equal(await shown({ taskKey: key }), now, "the newer photo is of another commit");
+    const [{ id: room }] = (await raw.query("insert into capture_rooms (project_id, task_id, commit) select project_id, id, $2 from tasks where key = $1 returning id", [key, COMMIT])).rows;
+    assert.equal(await shown({}), old);
+    await raw.query("update capture_stills set room_id = $2 where id = $1", [old, room]);
+    assert.equal(await shown({}), now);
+    await raw.query("delete from capture_stills where id = any($1)", [[old, now]]);
   });
 
   test("set_check by hand is refused for the builder's run; the owner and a session that is no run keep their way", async () => {

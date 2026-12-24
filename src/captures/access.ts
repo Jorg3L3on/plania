@@ -9,8 +9,8 @@ import type { Db } from "../db/client.js";
 import type { Project } from "../db/schema.js";
 import type { Muestra } from "./muestra.js";
 import { accountOf, rolesOf } from "./settings.js";
+import { stillsOf } from "./of-version.js";
 import { looksOf } from "./store.js";
-import { sameCommit } from "./version.js";
 
 /** The page crashed: the framework's error page or a 5xx (RUN_WORDS crash and answered, in both languages). */
 /** The account was not let in: sent back to the login, a 401 or 403, or the sign-in itself did not work. */
@@ -43,7 +43,7 @@ export async function viewAccessIssue(db: Db, p: Pick<Project, "settings">, task
     // PLA-346: nor does a later failed look when a good photo of this view exists at the delivered commit, taken with
     // a clean folder (the commit of the failed look itself when the delivery names none).
     const at = commit?.trim() || last.commit;
-    if (at && mine.some((r) => r.status === "ok" && !r.dirty && sameCommit(r.commit, at))) continue;
+    if (stillsOf(mine, at).length) continue;
     // A photo that landed on another page (url kept on an error row) is how an app sends away an account it does not
     // let in; the row's own words say which page.
     if (!accessDenied(last.error) && !last.url) continue;

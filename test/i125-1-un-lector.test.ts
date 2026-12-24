@@ -35,3 +35,35 @@ test("the scan catches a query in Drizzle and in SQL, and lets a comment talk ab
   assert.deepEqual(queriesOf("// capture_stills rows\n/* captureStills\n   capture_stills */\nconst a = 1; // of capture_stills"), []);
   assert.deepEqual(queriesOf('const url = "http://x"; from(captureStills)'), [1], "an address is not a comment");
 });
+
+// PLA-I125-7: handing over the rows left every reader free to pick the newest of any commit. A photo is current, or a proof,
+// only as a StillOf, and only src/captures/of-version.ts makes one: these are the compiler's to hold (tsc fails), and this
+// test holds that nobody casts around it. Who else reads rows of any commit, and why, is a closed list.
+const ANY_VERSION: Record<string, Record<string, string>> = {
+  stillsOfTasks: { "src/captures/proof.ts": "tells current from work", "src/captures/veredicto/ronda.ts": "whether the room was already tested" },
+  looksOf: { "src/captures/once.ts": "through stillsOf", "src/captures/access.ts": "whether the last look was refused", "src/captures/codigo-real.ts": "compares images across commits" },
+  samePageStills: { "src/captures/codigo-real.ts": "compares images across commits" },
+  stillsById: {
+    "src/captures/proof.ts": "through stillsOf",
+    "src/mcp/visual-proof.ts": "through stillsOf",
+    "src/runner/close-qa.ts": "through stillsOf",
+    "src/api/review-answer.ts": "the file of a photo the result already gave",
+    "src/captures/preguntas.ts": "the crop of a pin",
+    "src/captures/detalles.ts": "one photo somebody opened",
+    "src/captures/repetir.ts": "one photo somebody opened",
+  },
+};
+const code = (f: string) => readFileSync(path.join(ROOT, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "");
+
+test("only one file makes a photo of a version, and nobody casts to one", () => {
+  const files = sources("src").filter((f) => f !== "src/captures/of-version.ts");
+  assert.deepEqual(files.filter((f) => /\bas (unknown as )?StillOf\b|\bis StillOf\b|<StillOf>/.test(code(f))), []);
+  assert.match(code("src/captures/proof.ts"), /function fotoOf\(slug: string, r: StillOf, proof: "current"/);
+});
+
+test("whoever reads rows of any commit is on the list, with its reason", () => {
+  for (const [reader, who] of Object.entries(ANY_VERSION)) {
+    const found = sources("src").filter((f) => f !== "src/captures/store.ts" && new RegExp(`\\b${reader}\\(`).test(code(f)));
+    assert.deepEqual(found.sort(), Object.keys(who).sort(), `${reader}: choose through stillsOf (src/captures/of-version.ts), or say here why any commit is right`);
+  }
+});

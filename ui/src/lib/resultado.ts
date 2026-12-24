@@ -57,7 +57,7 @@ export const RESULTADO_WORDS = defineWords({
   es: {
     kicker: "Te toca · solo tú",
     round: (n: number) => `vuelta ${n}`,
-    again: (asked: number, total: number, wrong: number, waived: number, unsure = 0) => {
+    again: (asked: number, total: number, wrong: number, waived: number, unsure: number) => {
       const left = unsure ? ` ${unsure === 1 ? "1 no la pude comprobar" : `${unsure} no las pude comprobar`}.` : "";
       const tried = total === 1 ? "volví a probarla" : `volví a probar las ${total}`;
       if (wrong) return `${tried[0]!.toUpperCase()}${tried.slice(1)} después de tu respuesta. ${wrong === 1 ? "1 no quedó" : `${wrong} no quedaron`}.${left}`;
@@ -69,7 +69,7 @@ export const RESULTADO_WORDS = defineWords({
     againWaived: (n: number) => (n === 1 ? "1 se queda como dijiste" : `${n} se quedan como dijiste`),
     againLand: "Aprobar deja el cambio en la copia de prueba completa. Publicar sigue siendo tuyo.",
     tested: (time: string) => `Plania ya la probó · ${time}`,
-    title: (total: number, wrong: number, unsure = 0) =>
+    title: (total: number, wrong: number, unsure: number) =>
       unsure === total
         ? total === 1
           ? "Está construida, pero no pude comprobar lo que pediste."
@@ -156,7 +156,7 @@ export const RESULTADO_WORDS = defineWords({
   en: {
     kicker: "Your turn · only you",
     round: (n: number) => `round ${n}`,
-    again: (asked: number, total: number, wrong: number, waived: number, unsure = 0) => {
+    again: (asked: number, total: number, wrong: number, waived: number, unsure: number) => {
       const left = unsure ? ` I could not check ${unsure} of them.` : "";
       const tried = total === 1 ? "tested it again" : `tested all ${total} again`;
       if (wrong) return `I ${tried} after your answer. ${wrong === 1 ? "1 is not right" : `${wrong} are not right`}.${left}`;
@@ -168,7 +168,7 @@ export const RESULTADO_WORDS = defineWords({
     againWaived: (n: number) => (n === 1 ? "1 stays as you said" : `${n} stay as you said`),
     againLand: "Approving puts the change in the whole test copy. Publishing is still yours.",
     tested: (time: string) => `Plania already tested it · ${time}`,
-    title: (total: number, wrong: number, unsure = 0) =>
+    title: (total: number, wrong: number, unsure: number) =>
       unsure === total
         ? total === 1
           ? "It is built, but I could not check what you asked for."

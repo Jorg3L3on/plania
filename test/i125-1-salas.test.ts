@@ -133,6 +133,17 @@ describe("the one reader", () => {
     assert.deepEqual([unknown.fotos, unknown.trabajo.map((x) => x.commit)], [[], [null, null]]);
   });
 
+  test("PLA-I125-7: a look from before rooms, of an earlier commit or of none, stays on an open card as a work photo", async () => {
+    const i = await initiative("zigzag", [{ view: "vieja", path: "/vieja" }, { view: "suelta", path: "/suelta" }]);
+    for (const [k, key] of i.steps.entries()) {
+      await ev(key, one.STEP_COMMITS_EVENT, { from: null, to: sha(k ? "d" : "c"), branch: "x" });
+      await seedLooks(db, "zigzag", key, [{ key: k ? "suelta" : "vieja", path: k ? "/suelta" : "/vieja" }], sha("c"));
+    }
+    await raw.query("update capture_stills set commit = null where task_id = $1", [await idOf(i.steps[1]!)]);
+    const f = (await finalProof(db, "zigzag", i.key))!;
+    assert.deepEqual(f.pasos.map((p) => [p.fotos.length, p.trabajo.length]), [[0, 2], [0, 2]]);
+  });
+
   test("a pull request and a delivery seen in the same millisecond: the delivery's commit is the branch's end", async () => {
     const i = await initiative("zigzag", [{ view: "a", path: "/a" }]);
     await raw.query(

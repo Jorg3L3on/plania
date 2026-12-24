@@ -224,9 +224,9 @@ test("the QA run is told the goal, each step's Done when and the photo files; pa
   const p = await findProject(db, "zigzag");
   const still = (
     await raw.query(
-      `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, actor)
-       values ($1, $2, gen_random_uuid(), 'home', 'Inicio', '/', 'desktop', 1440, 'ok', $3, '{"agent":"plania"}') returning id`,
-      [p.id, await idOf(i.key), `${"a".repeat(64)}.png`],
+      `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, commit, actor)
+       values ($1, $2, gen_random_uuid(), 'home', 'Inicio', '/', 'desktop', 1440, 'ok', $3, $4, '{"agent":"plania"}') returning id`,
+      [p.id, await idOf(i.key), `${"a".repeat(64)}.png`, HEAD],
     )
   ).rows[0].id as string;
   await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'close.qa_queued', '{"agent":"plania"}', $4)`, [
