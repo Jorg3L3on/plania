@@ -91,6 +91,10 @@ const readOf = (gh: Json, over: Json = {}): Json => ({
   proposals: [],
   history: [],
 });
+const CI = (await import(new URL("../ui/src/lib/camino-ci.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-ci.js");
+const FL = (await import(new URL("../ui/src/lib/camino-flujos.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-flujos.js");
+const CAM = (await import(new URL("../ui/src/lib/camino.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino.js");
+const PW = (await import(new URL("../ui/src/lib/camino-pruebas-words.ts", import.meta.url).href)).pruebasWords;
 
 describe("PLA-I78-1: checks are offered per PR base, with proof", () => {
   test("discovery groups PR head checks by base and keeps Vercel as seen only on main's own commits", async () => {
@@ -169,10 +173,6 @@ describe("PLA-I78-2: each tick says what rule it touches and what a new one brin
   });
 });
 
-const CI = (await import(new URL("../ui/src/lib/camino-ci.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-ci.js");
-const FL = (await import(new URL("../ui/src/lib/camino-flujos.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-flujos.js");
-const CAM = (await import(new URL("../ui/src/lib/camino.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino.js");
-const PW = (await import(new URL("../ui/src/lib/camino-pruebas-words.ts", import.meta.url).href)).pruebasWords;
 const zig = async (over: Json = {}) => {
   const { api } = fakeGithub(over);
   return (await discoverGithub(api, "acme/zigzag", ["main", "sandbox"], NOW)) as Json;

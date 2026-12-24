@@ -85,6 +85,9 @@ const company = (patch: Json = {}): Json => ({
 });
 // PLA-I46-3: each floor's move comes from the server (src/api/company-move.ts); attach it as companyRead does.
 const withMoves = (c: Json): Json => ({ ...c, projects: c.projects.map((p: Json) => ("next_move" in p ? p : { ...p, next_move: nextMove(p as never, c.decisions as never, { companyPaused: c.company.paused }) })) });
+const companiaLib = await load("lib/compania.ts");
+const sumar = await load("lib/sumar.ts");
+const v2lib = await load("lib/v2.ts");
 
 
 
@@ -181,7 +184,6 @@ const actionsIn = (s: string) => [...s.matchAll(/data-action="([a-z]+)"/g)].map(
 
 
 
-const companiaLib = await load("lib/compania.ts");
 const taller = member("taller", {
   state: "running",
   now: { ticket: "WRK-3", title: "Pantalla del carrito", since: "2026-11-10T17:20:00Z", run_id: "00000000-0000-4000-8000-0000000000r1" },
@@ -219,7 +221,6 @@ const PACKS = [
   { slug: "espanol-claro", name: "Español claro", when: "Al escribir textos.", doc_id: "d4" },
   { slug: "preguntas-antes-de-construir", name: "Preguntas antes de construir", when: "Si algo no está claro.", doc_id: "d5" },
 ];
-const sumar = await load("lib/sumar.ts");
 
 
 
@@ -277,14 +278,3 @@ const release = (patch: Json = {}): Json =>
     ...patch,
   });
 const waitingRelease = project({ light: "needs_owner", light_reason: { text: "2 cambios listos esperan que los publiques.", action: { label: "Publicar", href: "#publicar" } } });
-
-
-
-
-
-
-
-
-
-const v2lib = await load("lib/v2.ts");
-

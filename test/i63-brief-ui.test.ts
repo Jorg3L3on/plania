@@ -16,6 +16,10 @@ const page = await load("components/corriente/brief.tsx");
 const h = React.createElement;
 const html = (el: React.ReactElement, at = "/brief") => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: [at] }, el)));
 const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
+const city = await load("lib/brief-city.ts");
+const deltaUi = await load("components/corriente/brief-delta.tsx");
+const card = await load("components/corriente/brief-card.tsx");
+const i18n = await load("lib/brief-i18n.ts");
 
 test("PLA-I123-3: the brief is /brief and Te toca /te-toca; the old addresses of Proyectos' tabs land there", () => {
   assert.equal(lib.hrefOf({ view: "brief" }), "/brief");
@@ -96,8 +100,6 @@ test("I63-1: the states without a brief", () => {
 });
 
 // ---- I63-2: the delta's model
-const city = await load("lib/brief-city.ts");
-const deltaUi = await load("components/corriente/brief-delta.tsx");
 const item = (app: string, status: string, n: number, title = `Fila ${n}`) => ({ id: `i|${app}|${status}${n}`, app, status, ref: `${app.slice(0, 3).toUpperCase()}-${n}`, title, targets: [{ kind: status === "blocker" ? "step" : status === "needs_you" ? "question" : "ticket", project: app, key: `K-${n}` }] });
 const idea = (app: string, n: number) => ({ id: `d|${app}|${n}`, code: `I${n}`, app, title: `Idea ${n}`, why: "porque", source: "x" });
 const brief = (apps: string[], items: any[], ideas: any[] = []) => ({ version: 2, generatedAt: "2026-11-17T13:00:00Z", timezone: "America/Mexico_City", timezoneLabel: "CDMX", window: { from: "", to: "" }, reply: { prefix: "", destination: "Plania" }, apps: apps.map((a) => ({ id: a, name: a === "cross" ? "" : a[0]!.toUpperCase() + a.slice(1), color: "c0" })), items, ideas, sources: [], mode: "full", language: "es" });
@@ -191,8 +193,6 @@ test("I63-2: amber only on rhombi, the dam and Tú; reduced motion stops particl
 });
 
 // ---- I63-3: the card in hand
-const card = await load("components/corriente/brief-card.tsx");
-const i18n = await load("lib/brief-i18n.ts");
 const cardProps = (over: Record<string, any> = {}) => {
   const data = brief(["filmia"], [item("filmia", "needs_you", 1, "Filtros por género"), item("filmia", "next", 2)], [idea("filmia", 1)]);
   const st = { brief_id: "b", read_only: false, items: {

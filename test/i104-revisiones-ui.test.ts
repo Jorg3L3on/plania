@@ -42,6 +42,8 @@ export const sampleCheck = (over: Record<string, unknown> = {}) => ({
   approved_at: "2026-12-11T10:00:00.000Z",
   ...over,
 });
+const { historyLine, pastLine, suggestedLine } = await import("../ui/src/lib/oficio-lessons.js");
+const revLib = await load("lib/revisiones.ts");
 
 test("I104-1: Revisiones has its address inside Equipo, with a check open or none", () => {
   assert.deepEqual(lib.verOf("revisiones"), { kind: "revisiones", check: null });
@@ -95,7 +97,6 @@ test("I104-1: the CSS is reached from index.css and draws no left accent stripe"
 });
 
 // ---- PLA-I104-2: a lesson's history tells the owner's corrections and QA's send-backs apart
-const { historyLine, pastLine, suggestedLine } = await import("../ui/src/lib/oficio-lessons.js");
 
 test("I104-2 #3: the lesson history shows owner and QA corrections apart, in plain Spanish", () => {
   const qa = { id: "1", task_key: "TND-07", task_title: "Envío gratis", words: "El resumen muestra 99.9.", source: "qa" as const, at: "2026-12-03T10:00:00Z" };
@@ -111,7 +112,6 @@ test("I104-2 #3: the lesson history shows owner and QA corrections apart, in pla
 });
 
 // ---- PLA-I104-3: «Volverla revisión» and the proposal card (frame A2)
-const revLib = await load("lib/revisiones.ts");
 
 test("I104-3 #1: only a flagged lesson with no check offers «Volverla revisión»", () => {
   const offer = revLib.lessonCheckOffer;

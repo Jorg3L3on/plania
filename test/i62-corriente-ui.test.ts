@@ -18,6 +18,15 @@ const piezas = await load("components/corriente/piezas.tsx");
 const h = React.createElement;
 const html = (el: React.ReactElement, at = "/corriente") => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: [at] }, el)));
 const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
+const stream = await load("lib/corriente-stream.ts");
+const strip = await load("components/corriente/strip.tsx");
+const page = await load("pages/corriente.tsx");
+const pend = await load("components/corriente/pendiente.tsx");
+const images = await load("components/corriente/images.tsx");
+const equipo = await load("components/corriente/equipo.tsx");
+const ideaMod = await load("components/corriente/idea.tsx");
+const plomeria = await load("components/corriente/plomeria.tsx");
+const cosasMod = await load("lib/cosas.ts");
 
 test("I62-1: the address round-trips views, projects, tabs and what a tab has open", () => {
   // PLA-I81-1: with no t the door is the Panel (a project's entry).
@@ -99,7 +108,6 @@ test("I62-1: the tokens are scoped under .cor, buttons are 44px with radius 10, 
 });
 
 // ---- PLA-I62-2: the stream
-const stream = await load("lib/corriente-stream.ts");
 const member = (agent: string, role: string, state = "idle", now: { ticket: string | null; title?: string } | null = null) => ({ agent, role, template: role, state, now: now ? { ...now, since: "2026-11-17T20:00:00Z" } : null, last: null, produced: null, waiting: null });
 const etapa = (e: string) => ({ etapa: e, qa: null, holder: null, live: false, since: null, ci: null, reason: null });
 const tk = (key: string, e: string) => ({ key, title: `Paso ${key}`, status: "x", phase: 1, parent_key: "FIL-I1", etapa: etapa(e) });
@@ -179,8 +187,6 @@ test("I62-2: the headline counts the agents and what waits; the three totals com
 });
 
 // ---- PLA-I62-3: the project view
-const strip = await load("components/corriente/strip.tsx");
-const page = await load("pages/corriente.tsx");
 const fakeActs = () => {
   const calls: unknown[][] = [];
   const rec = (name: string) => (...a: unknown[]) => void calls.push([name, ...a]);
@@ -248,7 +254,6 @@ test("I62-3, I64-7, I3-2: Esc steps out one level at a time; one bar: the switch
 // PLA-I64-7: Ahora is retired; its card and nudges live in the list (test/i64-*.test.ts).
 
 // ---- PLA-I62-4: Te toca, every pending kind, Entrega
-const pend = await load("components/corriente/pendiente.tsx");
 const pendLinks = { entrega: (d: { id: string }) => `/e/${d.id}`, publicar: () => "/pub", project: (s: string) => `/p/${s}` };
 const card = (d: Record<string, unknown>, p: unknown = project("filmia")) => {
   const { acts, calls } = fakeActs();
@@ -313,7 +318,6 @@ test("I62-4: every kind draws /ceo's actions with one white button", () => {
 });
 
 // ---- PLA-I62-5: Pedir, Pedidos, Asistente
-const images = await load("components/corriente/images.tsx");
 
 // PLA-I64-7: the Pedidos tab is retired; a pedido is a row of the list (test/i64-cosas.test.ts).
 
@@ -366,7 +370,6 @@ test("PLA-379: the Brief's notices are Asistente's messages, newest first, never
 });
 
 // ---- PLA-I62-6: Tablero, Paso, Equipo
-const equipo = await load("components/corriente/equipo.tsx");
 
 // PLA-I64-7: the board is retired; its levers (Detener, Hacer primero, Cerrar) are the list's (test/i64-todo-ui.test.ts).
 
@@ -380,7 +383,6 @@ test("I62-6: the seats' lines and who a seat reports to", () => {
 });
 
 // ---- PLA-I62-7: Ideas, Idea abierta, Diseño, PRs, Docs
-const ideaMod = await load("components/corriente/idea.tsx");
 
 test("I62-7: an idea opens on the newest delivery not seen; each stop says where it stands", () => {
   const st = (stop: string, state: string, over: Record<string, unknown> = {}) => ({ stop, state, by: "artist", at: "2026-11-17T20:00:00Z", delivered: true, doc: null, seen: true, answer: null, ...over });
@@ -397,7 +399,6 @@ test("I62-7: an idea opens on the newest delivery not seen; each stop says where
 // PLA-I64-7: the Ideas tab is retired; ideas are rows of the list grouped by what they need (test/i64-cosas.test.ts).
 
 // ---- PLA-I62-8: Motores, Máquinas, Plomería, the sheets
-const plomeria = await load("components/corriente/plomeria.tsx");
 
 test("I62-8: the sheets open from the address; Plomería's headline says how the company runs", () => {
   assert.deepEqual(page.hojaOf("?hoja=pausar:filmia"), { kind: "pausar", slug: "filmia" });
@@ -498,7 +499,6 @@ test("PLA-I88-6: a queued question says it waits, with the hold when known; only
 });
 
 // ---- PLA-368: what the orbits put in Te toca with no decision behind it reaches the stream (and Plania Light) too.
-const cosasMod = await load("lib/cosas.ts");
 const pedido = (key: string, stop: string, state: string | null = null) => ({ key, title: `Ficha ${key}`, stop, state, question: null, at: "2026-12-20T10:00:00Z", guardada: false });
 const tocaOf = (p: unknown, ds: unknown[]) => cosasMod.cosasOf({ p, decisions: ds, ficha: null }, "es").grupos.find((g: { grupo: string }) => g.grupo === "toca").cosas;
 

@@ -192,6 +192,7 @@ async function inOrder(w: World, types: string[]) {
 // PLA-I109-4: no photo pass at all: the builder's own photos, taken before finish, are the step's (no
 // initiative.photos, no probador.pass).
 const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "verify.started", "pr.merged", "release.merged", "release.recorded"];
+const SCRIPTS = (await import("./canary/harness.js")).SCRIPTS;
 
 describe("PLA-I74-2: the happy path", () => {
   for (const locker of ["npm", "pnpm"] as const) {
@@ -229,7 +230,6 @@ describe("PLA-I74-2: the happy path", () => {
 // ---- PLA-I74-3: one row per plumbing finding from guided tests 3 and 4. Each walks the same path and asserts the
 // same things as the happy path, plus what its finding broke. A row a lane's fix turns green is { todo: "PLA-I74-<n>" }.
 
-const SCRIPTS = (await import("./canary/harness.js")).SCRIPTS;
 type Run = import("./canary/harness.js").Run;
 const liveRuns = async (w: World) => Number((await w.one(`select count(*)::int n from agent_runs where project_id = $1 and status in ('queued', 'starting', 'running')`, [w.pid]))!.n);
 const runsOn = async (w: World, key: string) => Number((await w.one(`select count(*)::int n from agent_runs where project_id = $1 and task_key = $2`, [w.pid, key]))!.n);

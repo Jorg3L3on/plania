@@ -9,6 +9,9 @@ import { MemoryRouter } from "react-router";
 import { agrupar, arroba, atajo, esMac, filasDe, hayBorrador, mover, PALETA_WORDS, plano, proyectoDeRuta, proyectoInicial } from "../ui/src/lib/paleta.js";
 
 const cerrada = { abierta: false, otroDialogo: false };
+(globalThis as { React?: unknown }).React = React;
+const comp = (await import(new URL("../ui/src/components/paleta/paleta.tsx", import.meta.url).href)) as Record<string, any>;
+const { TooltipProvider } = (await import(new URL("../ui/src/components/ui/tooltip.tsx", import.meta.url).href)) as Record<string, any>;
 
 test("the key: ⌘K on a Mac, Ctrl+K elsewhere, from any field; it toggles, and never opens over another dialog", () => {
   assert.equal(esMac("MacIntel"), true);
@@ -131,9 +134,6 @@ test("the rows come in sections: Pedir untitled, then Proyectos, then Páginas; 
 });
 
 // ---- PLA-I123-1: the floating button, and what the Pedir bar at the foot of Proyectos did, now here
-(globalThis as { React?: unknown }).React = React;
-const comp = (await import(new URL("../ui/src/components/paleta/paleta.tsx", import.meta.url).href)) as Record<string, any>;
-const { TooltipProvider } = (await import(new URL("../ui/src/components/ui/tooltip.tsx", import.meta.url).href)) as Record<string, any>;
 const leer = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
 
 test("the floating button: an icon named Pedir whose name opens beside it, no key drawn; «Lo pedido» beside it for the screen's project", () => {
