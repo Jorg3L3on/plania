@@ -4,6 +4,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import sharp from "sharp";
+import { fichaDePelicula } from "./ficha.js";
 
 export const ROJO = "#d02020";
 export const VERDE = "#20a040";
@@ -115,6 +116,8 @@ const PAGES: Record<string, string> = {
   "/sin-resultados": page(`<h1>No se encontraron películas</h1>${block(VERDE, 200)}`),
   "/roto-aviso": OVERLAY,
   "/roto-blanco": page(`<div id="root"></div><script>throw new Error('no se pudo dibujar')</script>`),
+  "/ficha": fichaDePelicula(false),
+  "/ficha-rota": fichaDePelicula(true),
   "/desvio-js": page(`<p>Un momento</p><script>setTimeout(() => location.replace('/inicio'), 200)</script>`),
   "/desvio-entrar": page(`<p>Un momento</p><script>setTimeout(() => location.replace('${LOGIN}'), 200)</script>`),
 };

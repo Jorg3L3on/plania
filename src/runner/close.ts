@@ -7,6 +7,8 @@
 //      of that exact commit (PLA-I125-1, src/captures/rooms.ts);
 //   3. one result on the initiative (kind verify), and the close's events on it (close.started, close.passed or
 //      close.failed);
+//      and, in that same room, what was asked is tested on its pages: each thing there, half done or missing
+//      (PLA-I125-3, src/captures/veredicto/). It runs with or without a QA agent, and the result says which;
 //   4. only then the owner is asked: the module review waits for a passed close (closeCleared, src/api/module-review.ts).
 // A failing close entry names the step most likely responsible, by the files each step's commits touched against the
 // failing lines, and sends that one step back to the builder with the failing output (In review → Ready). The owner is
@@ -25,6 +27,7 @@ import { agentRuns, agents, projects, tasks, type Actor, type Agent, type Projec
 import { checkoutEnv, runCapture, shellExec, type CaptureSummary } from "../captures/run.js";
 import { holdRoom, prepareRoom, sweepRooms } from "../captures/rooms.js";
 import { tieToRoom } from "../captures/store.js";
+import { settleVerdict, testInRoom, verdictLine, type RoundDeps } from "../captures/veredicto/ronda.js";
 import { measuredWaits } from "../captures/waits.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
@@ -97,6 +100,9 @@ export type CloseDeps = QaDeps & {
   wait?: boolean;
   queueQa?: (input: { qa: Agent; project: Project; key: string; now: Date }) => Promise<{ runId: string } | { held: string }>;
   runResult?: (runId: string) => Promise<{ status: string; text: string | null } | null>;
+  // PLA-I125-3: the round that tests what was asked, in the same room and on the same running app.
+  testRound?: typeof testInRoom;
+  loadDatos?: RoundDeps["loadDatos"];
 };
 type Initiative = { id: string; key: string; title: string; branch: string | null };
 export type CloseCheck = { name: string; command: string; ok: boolean; exit_code: number | null; pass: number | null; fail: number | null; duration_s: number; tail: string; flaky?: boolean };
@@ -324,6 +330,7 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   // 2. The whole photo set: every page, in the commit's own room. Photos never send anything back.
   let shot = null as CaptureSummary | null;
   let photoError: string | null = null;
+  let tested: { stills: string[]; error: string | null } | null = null;
   const cs = p.settings.capture;
   if (photos && cs && !supported("stills")) photoError = NO_DISPONIBLE;
   else if (photos && cs) {
@@ -344,6 +351,8 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
         const taken = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: room.room.path, base_url: base, commit: head, branch: made.branch, task_key: i.key, actor: closeActor(), env: roomEnv }, deps.captureDeps);
         shot = taken;
         await writeTx(db, p, closeCtx(), (tx) => tieToRoom(tx, room.room, taken.run_id));
+        // PLA-I125-3: then what was asked, page by page, against what the app shows.
+        tested = await (deps.testRound ?? testInRoom)(db, { project: p, initiative: i, room: room.room, branch: made.branch, base_url: base, env: roomEnv, ctx: closeCtx() }, { capture: deps.capture, captureDeps: deps.captureDeps, loadDatos: deps.loadDatos });
       } catch (e) {
         photoError = cut(e instanceof Error ? e.message : String(e), 300);
       } finally {
@@ -364,6 +373,7 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     checks: checks.map((c) => ({ name: c.name, command: c.command, duration_s: c.duration_s, ...(c.flaky ? { flaky: true } : {}) })),
     photos: shot ? { run_id: shot.run_id, ok: shot.ok, failed: shot.failed, still_ids: shot.stills.filter((s) => s.status === "ok").map((s) => s.id) } : null,
     photo_error: photoError,
+    ...(tested ? { tested } : {}),
     cite: w.passedCite(checks.length, ok, bad) + (photoError ? ` ${photoError}` : ""),
     warn: bad > 0,
     command: list.map((v) => v.command).join(" && ") || null,
@@ -382,19 +392,22 @@ type Checked = {
   checks: { name: string; command: string; duration_s: number; flaky?: boolean }[];
   photos: { run_id: string | null; ok: number; failed: number; still_ids: string[] } | null;
   photo_error: string | null;
+  tested?: { stills: string[]; error: string | null }; // PLA-I125-3: the round that tested what was asked
   cite: string;
   warn: boolean;
   command: string | null;
 };
-type QaShown = { verdict: "pass" | "fail"; notes: string; findings: CloseFinding[]; run_id: string | null; error?: string };
+type QaShown = { verdict: "pass" | "fail"; notes: string; findings: CloseFinding[]; run_id: string | null; error?: string; dropped?: number };
 
 /** The close passed: one result on the initiative and close.passed, with the photos and QA's findings for the owner. */
 async function passClose(db: Db, p: Project, i: Initiative, done: Checked, qa: QaShown | null): Promise<void> {
   const w = say(CLOSE_WORDS);
-  const cite = done.cite + (qa ? ` ${qa.error ?? w.qaCite(qa.verdict, qa.findings.length)}` : "");
+  // PLA-I125-3: the verdict ends here, with or without a reviewer; without one the result says so.
+  const v = await settleVerdict(db, p, i, done.commit, !qa ? "none" : qa.error ? "no_report" : "ran", closeCtx(), qa?.dropped);
+  const cite = done.cite + (qa ? ` ${qa.error ?? w.qaCite(qa.verdict, qa.findings.length)}` : "") + (v ? ` ${verdictLine(v)}` : "");
   await addResult(
     db,
-    { project: p.slug, key: i.key, kind: "verify", verdict: done.warn || qa?.error ? "warn" : "pass", cite, commit: done.commit, branch: done.branch, command: done.command ?? undefined, counts: { pass: done.checks.length, fail: 0 } } as never,
+    { project: p.slug, key: i.key, kind: "verify", verdict: done.warn || qa?.error || v?.error ? "warn" : "pass", cite, commit: done.commit, branch: done.branch, command: done.command ?? undefined, counts: { pass: done.checks.length, fail: 0 } } as never,
     closeCtx(),
   );
   await emitOn(db, p, i, CLOSE_EV.passed, { ...done, qa });
@@ -433,22 +446,30 @@ async function driveCloseQa(
   }
   const got = await (deps.queueQa ?? ((input) => defaultQueueQa(db, input, deps)))({ qa, project: p, key: i.key, now });
   if ("held" in got) return "held";
-  await emitOn(db, p, i, CLOSE_EV.qaQueued, { run_id: got.runId, agent: qa.slug, commit: done.commit, branch: done.branch, still_ids: done.photos?.still_ids ?? [], checks: done.checks.map((c) => ({ name: c.name, command: c.command })) });
+  await emitOn(db, p, i, CLOSE_EV.qaQueued, { run_id: got.runId, agent: qa.slug, commit: done.commit, branch: done.branch, still_ids: [...(done.photos?.still_ids ?? []), ...(done.tested?.stills ?? [])], checks: done.checks.map((c) => ({ name: c.name, command: c.command })) });
   closeLog(`${i.key} QA run ${got.runId.slice(0, 8)} queued (${qa.slug})`);
   return "queued";
 }
 
+/** «src/agenda/save.ts:14»: a place in the code that anyone can open. */
+const CODE_PLACE = /[\w@/.()[\]-]+\.[a-z]{1,5}:\d+/i;
 async function concludeQa(db: Db, p: Project, i: Initiative, steps: Step[], done: Checked, report: CloseReport, runId: string): Promise<"concluded"> {
   const w = say(CLOSE_WORDS);
-  const shown: QaShown = { verdict: report.verdict, notes: report.notes, findings: report.findings, run_id: runId };
-  if (report.verdict === "fail") {
+  // PLA-I125-3: what the reviewer says about the code stands on its file and line. What it says about a screen stands only
+  // on the page (propose_findings): said here instead, nobody confirmed it, so it is dropped and counted.
+  const findings = report.findings.filter((f) => CODE_PLACE.test(f.where));
+  const dropped = report.findings.length - findings.length;
+  const verdict = report.verdict === "fail" && findings.some((f) => f.blocks) ? "fail" : "pass";
+  const shown: QaShown = { verdict, notes: "", findings, run_id: runId, ...(dropped ? { dropped } : {}) };
+  if (verdict === "fail") {
     const open = new Set(steps.filter((s) => s.status === ST.inReview).map((s) => s.key));
-    const named = report.findings.find((f) => f.blocks && f.step && open.has(f.step))?.step ?? null;
+    const named = findings.find((f) => f.blocks && f.step && open.has(f.step))?.step ?? null;
     if (named) {
-      const mine = report.findings.filter((f) => f.step === named);
+      const mine = findings.filter((f) => f.step === named);
       const sent = await sendBack(db, p, i, named, w.qaReturned(i.title, mine.map((f) => w.finding(f.what, f.where)).join("\n")).slice(0, 4000), done.commit);
       if (sent) {
-        await addResult(db, { project: p.slug, key: i.key, kind: "verify", verdict: "fail", cite: `${done.cite} ${w.qaCite("fail", report.findings.length)}`, commit: done.commit, branch: done.branch } as never, closeCtx());
+        await settleVerdict(db, p, i, done.commit, "ran", closeCtx(), dropped);
+        await addResult(db, { project: p.slug, key: i.key, kind: "verify", verdict: "fail", cite: `${done.cite} ${w.qaCite("fail", findings.length)}`, commit: done.commit, branch: done.branch } as never, closeCtx());
         await emitOn(db, p, i, CLOSE_EV.failed, { commit: done.commit, branch: done.branch, step: named, named, qa: shown });
         closeLog(`${i.key} QA failed; ${named} sent back`);
         return "concluded";

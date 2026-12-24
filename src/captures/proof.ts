@@ -9,18 +9,22 @@
 //
 //   stepProof(db, slug, t)            a step's photos: Light's delivery card
 //   finalProof(db, slug, key, since)  an initiative's steps in order, each with its proof of the head commit
+//   finalResult(db, slug, key)        what Plania found when it tested that version: the count, and each asked thing with
+//                                     its state, its sentence and its proof (PLA-I125-3, src/captures/veredicto/)
 //   closePhotos(db, slug, ini)        the close's own photos of the whole app at that commit
 //   stepLooks(db, slug, t, head)      every look of a step, each said current or not: the step's page
 //   reelPhoto(db, slug, t)            the release card's picture of a ticket
 //   pinnedStill(db, taskId, ...)      the photo the owner put a pin on
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { projects, tasks, type CaptureStill, type Task } from "../db/schema.js";
+import { captureRooms, projects, tasks, type CaptureStill, type Task } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
 import { ownCommitOf } from "../runner/one-branch.js";
 import { ST } from "../state/status.js";
 import type { Muestra } from "./muestra.js";
-import { imageUrl, stillsOfTasks } from "./store.js";
+import { imageUrl, stillsById, stillsOfTasks } from "./store.js";
+import { countOf, verdictAt } from "./veredicto/leer.js";
+import type { Result, ResultFinding } from "./veredicto/tipos.js";
 import { initiativeHead, sameCommit, stepHead } from "./version.js";
 
 export type Part = { x: number; y: number; w: number; h: number };
@@ -153,6 +157,40 @@ export async function finalProof(db: Db, slug: string, key: string, since: Date 
     return { key: s.key, title: s.title, frase: s.muestra?.frase ?? null, se_ve, fotos: got.fotos.map(dated), trabajo: got.trabajo.map(dated) };
   });
   return { key: ini.key, commit, pasos };
+}
+
+/** PLA-I125-3: the result of testing the version the owner is asked about. Null when the initiative is unknown. A result
+ *  of an earlier version is never given: state waiting says this one has not been tested yet. The final review's card
+ *  reads it (PLA-I125-4). @public */
+export async function finalResult(db: Db, slug: string, key: string): Promise<Result | null> {
+  const [ini] = await db
+    .select({ id: tasks.id, key: tasks.key })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(and(eq(projects.slug, slug), eq(tasks.key, key), eq(tasks.kind, "initiative")))
+    .limit(1);
+  if (!ini) return null;
+  const commit = await initiativeHead(db, ini.id);
+  const v = await verdictAt(db, ini.id, commit);
+  if (!v) return { key: ini.key, state: "waiting", commit, room: null, count: countOf([]), items: [], reviewer: null, dropped: 0, error: null };
+  const [room] = v.room ? await db.select({ id: captureRooms.id, commit: captureRooms.commit, state: captureRooms.state }).from(captureRooms).where(eq(captureRooms.id, v.room)).limit(1) : [];
+  const ids = [...new Set(v.items.flatMap((i) => [i.proof?.still, ...i.findings.map((f) => f.still)]).filter((x): x is string => !!x))];
+  const stills = new Map((ids.length ? await stillsById(db, ids) : []).filter((r) => r.status === "ok" && sameCommit(r.commit, commit)).map((r) => [r.id, r]));
+  const photo = (still: string | null | undefined, part: Part | null) => {
+    const r = still ? stills.get(still) : undefined;
+    return r ? { ...fotoOf(slug, r, "current"), part } : null;
+  };
+  return {
+    key: ini.key,
+    state: v.error ? "failed" : "ready",
+    commit,
+    room: room ? { id: room.id, commit: room.commit, open: room.state === "ready" } : null,
+    count: countOf(v.items),
+    items: v.items.map((i) => ({ key: i.key, step: i.step, name: i.name, words: i.words, state: i.state, sentence: i.sentence, photo: photo(i.proof?.still, i.proof?.part ?? null), findings: i.findings.map((f): ResultFinding => ({ kind: f.kind, sentence: f.sentence, viewports: f.viewports, photo: photo(f.still, f.part) })) })),
+    reviewer: v.reviewer,
+    dropped: v.dropped,
+    error: v.error,
+  };
 }
 
 /** The close's photos of the whole app at the version the owner is asked about. They used to be dropped, and the final

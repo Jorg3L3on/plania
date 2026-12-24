@@ -138,6 +138,8 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Novedades | The page with the notes of the last Plania update. |
 | Calidad | The quality scoreboard: how runs ended, what QA returned, how long things took. |
 | Progreso | What was closed, by day, project and year. |
+| Result (resultado) | What Plania found when it tested a finished initiative: each thing the owner asked for, there, half done or missing, with its photo and one sentence. |
+| Proposal of the reviewer | Something wrong on a screen that the QA run suggests at the close. The page confirms it, or it is dropped and counted. |
 | Aceptar | The owner's click that merges a delivery into the test copy. |
 | Pedir cambios | The owner's click that sends a delivery back to Taller with what to change. |
 | Delegada | The badge on an answer the Plania bot recorded for the owner, quoting the owner's message. |

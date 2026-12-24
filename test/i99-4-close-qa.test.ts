@@ -170,7 +170,8 @@ test("check 2: a failing verdict sends the step its blocking finding names back 
   const failed = await eventsOf(i.key, "close.failed");
   assert.equal(failed.length, 1);
   assert.equal(failed[0]!.step, b);
-  assert.equal(failed[0]!.qa.findings.length, 2, "every finding is stored, with step, what and where");
+  // PLA-I125-3: what it says about a photo in its report was confirmed by nobody: dropped and counted.
+  assert.deepEqual([failed[0]!.qa.findings.map((f: Json) => f.step), failed[0]!.qa.dropped], [[b], 1]);
   assert.equal(Number((await raw.query(`select count(*)::int as n from questions q join tasks t on t.id = q.task_id where t.key = any($1)`, [[i.key, ...i.steps]])).rows[0].n), 0);
   // A fail that names no step that can go back reaches the owner as findings.
   await raw.query(`update tasks set status = 'In review' where key = $1`, [b]);

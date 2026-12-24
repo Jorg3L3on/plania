@@ -616,6 +616,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `set_project` | Edit the project's title, body (stack, repo, prod, constraints), rules (project-specific additions to the protocol) or headline. |
 | `set_env` | Record what an environment runs, as data other sessions can check: commit and branch deployed, migrations (the tags applied, e.g. ['0009_x']; migrations_applied is derived), flags (configuration state, never secret values: {google_oauth: false, omdb_key: 'valid'}; null removes one). |
 | `waive_check` | Mark one Done when item as not going to be done, with the reason (it then counts as closed for In review and Done). |
+| `propose_findings` | The QA run of an initiative's close: propose what is wrong on a screen, about the things that were asked (the keys in your brief). |
 | `retire_decision` | Retire a decision that no longer holds and has no replacement (to replace one, add_decision with supersedes). |
 | `handoff` | Hand your claim to another session (its session_id) or to anyone ('open'), with a note: what is done, what is next, the branch head (head_sha). |
 | `set_metric` | Report a measured value (e.g. pickevent_nights 31) for metric_gte blockers; a result's metrics field does the same. |
@@ -752,6 +753,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | Code | Status | When |
 |---|---|---|
 | `ACTOR_REQUIRED` | 400 | actor.agent is missing and no agent token identifies the caller |
+| `ASKED_NOT_FOUND` | 400 | propose_findings: a proposal names something that is not on the initiative's list of what was asked; nothing was recorded (detail: asked, known: the keys and names) |
 | `ASSUMPTION_DECISION_UNKNOWN` | 400 | deliver_stage: an assumption names a decision number the idea stage did not deliver (detail: stage, field, decisions: how many it has); nothing was stored |
 | `BASE_NOT_ALLOWED` | 400 | an initiative's base_branch is a branch its steps cannot start from or its PR cannot target: use the project's start branch (detail: base, allowed) |
 | `BLOCKED_REQUIRES_NOTE` | 400 | status Blocked without a note (create_task cannot block: it takes no note) |
@@ -868,10 +870,11 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `REVIEW_CATCH_NOT_YOURS` | 403 | catch_not_useful: only the owner, or the agent whose step the check caught, may say a catch was not useful |
 | `REVIEW_CHECK_NOT_PO` | 403 | propose_check: only the project's product owner proposes a check, and only for a lesson or check of its own project |
 | `REVIEW_CHECK_OWNER_ONLY` | 403 | only the owner's screen asks for, approves, edits, postpones, turns off, turns on or retires a check («revisión»); agents only propose one (detail: check or lesson) |
+| `REVIEWER_ONLY` | 403 | propose_findings: only the QA run this initiative's close queued may propose (detail: key); nothing was recorded |
 | `SCOPE_FORBIDDEN` | 403 | a write by a token that may only read and answer (a question run's token): no change was made (detail: tool, scope, allowed: the writes this token may call); answer with answer_consulta and end the run |
 | `SEAT_PROPOSAL_NOT_PO` | 403 | propose_seat: only the project's product owner proposes a seat; runs never create, change or retire seats |
 | `THREAD_FORBIDDEN` | 403 | thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member its own project's, a run the thread of the project it runs for (detail: thread, agent) |
-| `WAIVE_VISUAL_FORBIDDEN` | 403 | waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry |
+| `WAIVE_VISUAL_FORBIDDEN` | 403 | waive_check: a check that names what was asked for on a screen is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry |
 | `AGENT_NOT_FOUND` | 404 | unknown roster slug (owner_agent or reports_to) |
 | `CAMINO_KEY_MISSING` | 404 | camino: no key is saved for that service on this project |
 | `CHECK_NOT_FOUND` | 404 | no check with that n on this task |
@@ -988,8 +991,10 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `STEP_BLOCKED` | 409 | an ops or research step closed straight to Done still waits on an unsatisfied blocked_by (detail: blocked_by) |
 | `STEP_NOT_INTEGRATED` | 409 | finish: the step's commits could not be joined onto its initiative's branch (detail: branch, step_branch, reason, files, hint). reason conflict: a sibling step changed the same lines; merge the initiative's branch into your own in your folder, resolve the files named keeping both changes, run the quick checks, commit, then call finish again. Any other reason: call finish again, and say so in the thread if it repeats |
 | `TEAM_FULL` | 409 | no longer raised (PLA-I88-12): a team has no seat cap; kept so older clients still read the code |
+| `TOO_MANY_PROPOSALS` | 409 | propose_findings: more proposals than one round takes; nothing from this call was recorded (detail: max, made) |
+| `VERDICT_NOT_OPEN` | 409 | propose_findings: this initiative has no tested version waiting for its reviewer: none was tested, the test failed, or the round already ended (detail: key); write your report and finish |
 | `VERIFY_FAILED` | 409 | finish, where the project keeps its checks inside finish (settings.qa.verify_on_finish true): one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again. Otherwise the checks run after finish, outside the run, and a failing one sends the step back with its output |
-| `VISUAL_NEEDS_PHOTO` | 409 | set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open |
+| `VISUAL_NEEDS_PHOTO` | 409 | set_check: a builder's run cannot tick by hand an item about what was asked for on a screen, on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills, or leave it open when the hint says the initiative's test closes it. add_result says the same as a warning and leaves the item open |
 | `WORKSPACE_MISSING` | 409 | finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again |
 <!-- errors:end -->
 

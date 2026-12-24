@@ -1200,6 +1200,13 @@ export function copyDatabase(env: Record<string, string> | null): { url: string;
   }
 }
 
+/** PLA-I125-3: a step's rows into a room's own database, statement by statement: what an earlier step already made is
+ *  skipped. Only ever a room's database, by its name. */
+export async function loadRoomDatos(url: string, cwd: string, sql: string, exec: Exec = shellExec): Promise<void> {
+  if (!/_sala_[0-9a-f]{7}$/.test(new URL(url).pathname)) throw new Error("only a room's own database takes a step's rows");
+  await exec(`psql "$PLANIA_COPY_URL" -X -q -v ON_ERROR_STOP=0 -f -`, { cwd, stdin: sql, timeoutMs: 60_000, env: checkoutEnv({ PATH: await pgPathFor(url), PLANIA_COPY_URL: url }) });
+}
+
 /** Loads a muestra's SQL into a live copy's own database, in one transaction. Never the app's own database: a copy
  * without settings.capture.database is refused. Loading the same datos twice is a no-op. */
 export async function cargarDatos(slug: string, lane: Lane, sql: string, opts: { bestEffort?: boolean; earlier?: boolean } = {}): Promise<{ ok: true; skipped?: true; partial?: string } | { ok: false; error: string }> {

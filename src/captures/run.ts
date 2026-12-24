@@ -180,6 +180,8 @@ export type CaptureDeps = {
   // from here is never closed by the capture, and a slot named in signed is already signed in: no password is set and
   // no login form is filled again.
   kept?: KeptBrowsers;
+  /** PLA-I125-3: called with the page still open, right after its good photo is stored: the verdict reads it there. */
+  onPage?: (at: { page: BrowserPage; view: ViewPage; viewport: string; still: string }) => Promise<void>;
 };
 // PLA-346: state is each slot's signed-in cookies, kept by the copy: a browser opened anew for the slot gets them
 // instead of a sign-in. ever names the slots that signed in on this copy at some point.
@@ -771,6 +773,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
           try {
             const shot = await shoot(browser.page, base, pg, settings, deps.loadWaitMs);
             await save(pg, vp, shot, browser.page.proof?.());
+            await deps.onPage?.({ page: browser.page, view: pg, viewport: vp, still: stills.at(-1)!.id }).catch((e) => console.log(`[captures] ${pg.key} (${vp}) could not be read: ${short(e)}`));
           } catch (e) {
             if (held && e instanceof LoginAgain) {
               held.push({ pg, vp });

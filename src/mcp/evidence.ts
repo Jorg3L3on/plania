@@ -7,8 +7,7 @@ import { branches, checks, results, tasks, type Project, type Task } from "../db
 import { setMetricInTx } from "./blockers.js";
 import { ToolError, findProject, requireTask, writeReply } from "./queries.js";
 import { iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
-import { isVisualCheck } from "./visual-check.js";
-import { photoProof, photoRuleApplies, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
+import { BY_VERDICT_HINT, photoProof, photoRuleApplies, screenChecks, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
 
 // Evidence as records. Anyone may add a result (the owner, a QA session, CI); In review needs one
 // that fits the ticket's work_type and was recorded during the current claim.
@@ -231,8 +230,9 @@ const SHA = /^[0-9a-f]{7,40}$/;
 const SCAN_SHA = /^[0-9a-f]{40}$/;
 
 // PLA-I105-3: opts.visualFree: finish found that the delivery changes no screen, so no photo can prove its
-// visual-looking items and they tick like any other.
-export async function addResultInTx(tx: Q, emit: Emit, p: Project, input: AddResultInput, ctx: Ctx, opts: { visualFree?: boolean } = {}) {
+// items and they tick like any other, or that its photos are already there. byVerdict: the items left for the
+// initiative's verdict, whatever the result names (PLA-I125-3).
+export async function addResultInTx(tx: Q, emit: Emit, p: Project, input: AddResultInput, ctx: Ctx, opts: { visualFree?: boolean; byVerdict?: Set<number> } = {}) {
   if (!(RESULT_KINDS as readonly string[]).includes(input.kind)) throw new ToolError("INVALID_RESULT", { field: "kind", allowed: RESULT_KINDS });
   if (!(VERDICTS as readonly string[]).includes(input.verdict)) throw new ToolError("INVALID_RESULT", { field: "verdict", allowed: VERDICTS });
   if (!input.cite.trim()) throw new ToolError("INVALID_RESULT", { field: "cite" });
@@ -296,13 +296,20 @@ export async function addResultInTx(tx: Q, emit: Emit, p: Project, input: AddRes
   // PLA-I105-3: a builder's run ticks a visual item only with photos (src/mcp/visual-proof.ts); else it stays open.
   const asked = [...new Set(input.check_ns ?? [])];
   const needPhoto: number[] = [];
-  if (asked.length && !opts.visualFree && (await photoRuleApplies(tx, p, ctx)) && !(await photoProof(tx, t, { kind: input.kind, attachments: input.attachments, commit })))  {
-    const rows = await tx.select({ n: checks.n, text: checks.text, done: checks.done }).from(checks).where(and(eq(checks.taskId, t.id), inArray(checks.n, asked)));
-    needPhoto.push(...rows.filter((c) => !c.done && isVisualCheck(c.text)).map((c) => c.n));
+  // PLA-I125-3: and one that only asks for a thing to be there is closed by the initiative's verdict, by no builder.
+  const waits: number[] = [];
+  if (asked.length && opts.byVerdict) waits.push(...asked.filter((n) => opts.byVerdict!.has(n)));
+  else if (asked.length && !opts.visualFree && (await photoRuleApplies(tx, p, ctx))) {
+    const { about, byVerdict } = await screenChecks(tx, p, t);
+    const proven = await photoProof(tx, t, { kind: input.kind, attachments: input.attachments, commit });
+    const open = new Set((await tx.select({ n: checks.n }).from(checks).where(and(eq(checks.taskId, t.id), inArray(checks.n, asked), eq(checks.done, false)))).map((c) => c.n));
+    waits.push(...asked.filter((n) => open.has(n) && byVerdict.has(n)));
+    needPhoto.push(...asked.filter((n) => open.has(n) && about.has(n) && !byVerdict.has(n) && !proven));
+    if (waits.length) warnings.push({ code: "VISUAL_NEEDS_PHOTO", field: "check_ns", moved: waits.map(String), fix_hint: BY_VERDICT_HINT });
     if (needPhoto.length) warnings.push({ code: "VISUAL_NEEDS_PHOTO", field: "check_ns", moved: needPhoto.map(String), fix_hint: VISUAL_NEEDS_PHOTO_HINT });
   }
   for (const n of asked) {
-    if (needPhoto.includes(n)) continue;
+    if (needPhoto.includes(n) || waits.includes(n)) continue;
     const [c] = await tx
       .update(checks)
       .set({ done: true, doneAt: sql`now()`, doneBy: ctx.actor, evidenceId: r!.id, waitingPhotosAt: null })

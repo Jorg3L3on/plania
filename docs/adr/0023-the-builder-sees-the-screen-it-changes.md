@@ -63,3 +63,18 @@ was already looked at, not as the first time anyone sees it.
 - What was not built: the HTTP status and console errors of each view are not in the answer; a failed view carries
   its error text and the tail of the app's log.
 - Migration 0102 adds `capture_stills.dirty`, the side `mira`, free viewport names, and `checks.waiting_photos_at`.
+
+## Amended by PLA-I125-3 (2026-12-23)
+
+The word match is gone. `isVisualCheck` ticked FIL-I95's «Una prueba con dos cuentas … nunca aparece la línea de otra
+persona» with the builder's photos, because of its «aparece»; no photo could show that. Now what an item is about is read
+from what was asked for (`askedChecks`, `src/captures/veredicto/pedido.ts`):
+
+- an item that names an asked thing of a screen step is ticked by a result with its stills, or by `finish` naming it;
+- an item that says only that the thing is there is closed by the item about it in the initiative's verdict, taken on the
+  page at the close (`settleVerdict`), and reopened when a later version no longer shows it. The builder cannot tick it, and
+  it does not hold `finish`;
+- every other item is ticked by any passing result, as before.
+
+At the close, the QA agent's claims about a screen are proposals (`propose_findings`): the photographed page confirms them or
+they are dropped and counted.

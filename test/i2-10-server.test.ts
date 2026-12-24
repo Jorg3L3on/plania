@@ -156,7 +156,7 @@ const ALLOWED: Record<string, string> = {
   "src/mcp/stage-docs.ts|cuando": "vague answers in both languages",
   "src/runner/packs.ts|cu[aá]ndo": "the When: line of a skill pack, both languages",
   "src/runner/retro.ts|contraseña": "secret redaction words, both languages",
-  "src/mcp/visual-check.ts|visual(?:es": "PLA-I74-11: which checks are visual, words in both languages; finds no ticket or note",
+  "src/captures/veredicto/pedido.ts|cuando": "PLA-I125-3: a clause of the plan that says when or denies promises nothing on the page, words in both languages; finds no ticket or note",
   "src/mcp/visual-proof.ts|sin (medir": "PLA-I105-3: tells a builder's question that asks to accept a screen unseen, words in both languages; finds no ticket or note",
   "src/sketches/twins.ts|api externa": "PLA-I86-3: tells that an idea names an outside service, words in both languages; finds no ticket or note",
   "src/camino/key-health.ts|venci": "PLA-I92-11: tells an expired key from a service's own refusal text, words in both languages; finds no ticket or note",

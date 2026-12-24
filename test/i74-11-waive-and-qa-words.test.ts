@@ -13,7 +13,7 @@ import { resetTestDb, useTestEnv } from "./helpers.js";
 useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
 const { createTask } = await import("../src/mcp/writes.js");
-const { waiveCheck, isVisualCheck } = await import("../src/mcp/checks.js");
+const { waiveCheck } = await import("../src/mcp/checks.js");
 const { webCtx } = await import("../src/mcp/tx.js");
 const { ERRORS } = await import("../src/mcp/errors.js");
 const { qaSummary } = await import("../src/runner/qa.js");
@@ -31,7 +31,8 @@ const builder = { actor: { agent: "Claude Code", session_id: "s-builder", machin
 const reason = "Lo vi en local";
 
 async function ticket(): Promise<string> {
-  const t = (await createTask(db, { project: "zigzag", title: "Lista", scope: "s", checks: ["La lista se ve bien a 375px", "El endpoint guarda el correo", "La captura de escritorio muestra el botón"], status: "Ready" }, builder)) as { key: string };
+  const t = (await createTask(db, { project: "zigzag", title: "Lista", scope: "s", checks: ["La lista se ve bien a 375px", "El endpoint guarda el correo", "En escritorio la lista muestra el botón"], status: "Ready" }, builder)) as { key: string };
+  await raw.query("update tasks set se_ve = true where key = $1", [t.key]);
   return t.key;
 }
 async function code(p: Promise<unknown>): Promise<string | null> {
@@ -82,9 +83,15 @@ describe("waive rights (check 1)", () => {
     assert.equal(await code(waiveCheck(db, { project: "zigzag", key: key2, n: 1, reason: "Revisado en el recorrido" }, { actor: { agent: "qa-zig", session_id: qa } })), null);
   });
 
-  test("what counts as visual", () => {
-    for (const t of ["Se ve bien en móvil", "La captura a 1440 muestra la tabla", "Layout holds at 375x812", "El diseño sigue la marca", "Visible on desktop", "Pasa axe sin errores de contraste"]) assert.ok(isVisualCheck(t), t);
-    for (const t of ["El endpoint devuelve 404 sin sesión", "La migración corre dos veces sin error", "pnpm test pasa"]) assert.ok(!isVisualCheck(t), t);
+  test("PLA-I125-3: which checks are about the screen comes from what was asked, never from their words", async () => {
+    // The words the old match read are all here, and none names what was asked for («Lista»).
+    const t = (await createTask(db, { project: "zigzag", title: "Lista", scope: "s", checks: ["Una prueba con dos cuentas confirma que nunca aparece la línea de otra persona en pantalla"], status: "Ready" }, builder)) as { key: string };
+    await raw.query("update tasks set se_ve = true where key = $1", [t.key]);
+    assert.equal(await code(waiveCheck(db, { project: "zigzag", key: t.key, n: 1, reason }, builder)), null);
+    // A step that shows nothing on a screen has no such check, whatever it is called.
+    const quiet = await ticket();
+    await raw.query("update tasks set se_ve = false where key = $1", [quiet]);
+    assert.equal(await code(waiveCheck(db, { project: "zigzag", key: quiet, n: 1, reason }, builder)), null);
   });
 });
 

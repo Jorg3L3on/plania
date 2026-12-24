@@ -2,10 +2,10 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { results, checks, questions, tasks, type Actor, type Project, type Task } from "../db/schema.js";
 import { LEGACY_APPROVAL_HINT } from "./delegate.js";
-import { isVisualCheck, mayWaiveVisual } from "./visual-check.js";
-import { photoProof, photoRuleApplies, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
+import { mayWaiveVisual } from "./visual-check.js";
+import { BY_VERDICT_HINT, photoProof, photoRuleApplies, screenChecks, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
 
-export { isVisualCheck, mayWaiveVisual };
+export { mayWaiveVisual };
 import { ToolError, findProject, heldBy, requireTask, writeReply } from "./queries.js";
 import { isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 
@@ -120,8 +120,10 @@ export async function setCheckInTx(
   const [before] = await tx.select().from(checks).where(and(eq(checks.taskId, t.id), eq(checks.n, input.n))).limit(1);
   if (!before) throw new ToolError("CHECK_NOT_FOUND", { n: input.n });
   // PLA-I105-3: a builder's run does not tick a visual item by hand; photos do (src/mcp/visual-proof.ts).
-  if (input.done === true && !before.done && isVisualCheck(before.text)) {
-    if (await photoRuleApplies(tx, p, ctx)) {
+  if (input.done === true && !before.done && (await photoRuleApplies(tx, p, ctx))) {
+    const { about, byVerdict } = await screenChecks(tx, p, t);
+    if (byVerdict.has(before.n)) throw new ToolError("VISUAL_NEEDS_PHOTO", { ns: [before.n], text: before.text, hint: BY_VERDICT_HINT });
+    if (about.has(before.n)) {
       const [ev] = input.evidence_id ? await tx.select().from(results).where(and(eq(results.id, input.evidence_id), eq(results.taskId, t.id))).limit(1) : [];
       if (!ev || ev.verdict !== "pass" || !(await photoProof(tx, t, { kind: ev.kind, attachments: ev.attachments ?? [], commit: ev.commit })))
         throw new ToolError("VISUAL_NEEDS_PHOTO", { ns: [before.n], text: before.text, hint: VISUAL_NEEDS_PHOTO_HINT });
@@ -167,7 +169,7 @@ export async function waiveCheckInTx(tx: Q, emit: Emit, p: Project, input: Waive
   await checkOwner(tx, t, ctx);
   const [before] = await tx.select().from(checks).where(and(eq(checks.taskId, t.id), eq(checks.n, input.n))).limit(1);
   if (!before) throw new ToolError("CHECK_NOT_FOUND", { n: input.n });
-  if (isVisualCheck(before.text) && !(await mayWaiveVisual(tx, ctx)) && !(await ownerSaidSo(tx, t.id, input.reason)))
+  if (!(await mayWaiveVisual(tx, ctx)) && (await screenChecks(tx, p, t)).about.has(before.n) && !(await ownerSaidSo(tx, t.id, input.reason)))
     throw new ToolError("WAIVE_VISUAL_FORBIDDEN", {
       n: before.n,
       text: before.text,

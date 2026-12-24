@@ -140,7 +140,7 @@ test("an unanswered level proposal stays in Te toca however much the team writes
 
 test("the MCP tool takes kind priority; the protocol and the PO's kit say the level is the owner's", async () => {
   const { protocolText, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
-  assert.equal(PROTOCOL_VERSION, "2.41");
+  assert.equal(PROTOCOL_VERSION, "2.42");
   assert.match(protocolText(), /another level for one of its goals: propose/);
   const { readFileSync } = await import("node:fs");
   const kit = readFileSync(new URL("../kit/roles/product-owner.md", import.meta.url), "utf8");

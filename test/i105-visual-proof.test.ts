@@ -45,7 +45,8 @@ async function seatRun(slug: string, template: string): Promise<string> {
   return runSession(id);
 }
 async function ticket(ctx = builder): Promise<string> {
-  const t = (await createTask(db, { project: P, title: "Botón en la lista", scope: "s", checks: ["La lista se ve bien a 375px", "El endpoint guarda el correo"], status: "Ready" }, ctx)) as { key: string };
+  const t = (await createTask(db, { project: P, title: "Botón en la lista", scope: "s", checks: ["El botón en la lista se ve bien a 375px", "El endpoint guarda el correo"], status: "Ready" }, ctx)) as { key: string };
+  await raw.query("update tasks set se_ve = true where key = $1", [t.key]);
   await claim(db, { project: P, key: t.key, action: "claim" } as never, ctx);
   return t.key;
 }
@@ -148,7 +149,7 @@ describe("a screen delivery brings its photos of the change", () => {
     assert.deepEqual((await checksOf(key)).map((c) => [c.done, c.waiting]), [[false, false], [false, false]], "the refused finish wrote nothing");
   });
 
-  test("photos of the delivered commit at both sizes, each with its part, tick the visual item at finish; nothing waits", async () => {
+  test("photos of the delivered commit at both sizes, each with its part, let finish tick the item it names; nothing waits", async () => {
     const key = await ticket();
     await still(key, { viewport: "desktop" });
     await still(key, { viewport: "phone" });
@@ -215,7 +216,7 @@ describe("never a question in place of photos", () => {
   });
 
   test("the protocol says it, with its new version", () => {
-    assert.equal(PROTOCOL_VERSION, "2.41");
+    assert.equal(PROTOCOL_VERSION, "2.42");
     const text = protocolText();
     assert.match(text, /look \{key, views/);
     assert.match(text, /VISUAL_NEEDS_PHOTO/);
