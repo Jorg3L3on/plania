@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { runInNewContext } from "node:vm";
 import type pg from "pg";
 import { bareRequest, resetTestDb, useTestEnv } from "./helpers.js";
 
@@ -113,4 +114,22 @@ test("a page that shows the app says it is here, says it goes, and says it is ba
   page.dispatchEvent(new Event("pagehide"));
   assert.deepEqual([said.length, ticking], [4, false]);
   assert.ok(HERE_MS * 4 < 90_000, "a few may be lost before the server gives up on it (PAGE_MS)");
+});
+
+// Seen in a real Chrome: with the worker in between, 4 of 30 goodbyes of a closing page never reached the server.
+test("the service worker is not asked about the API: a closing page's goodbye goes straight to the server", async () => {
+  const run = async (event: Record<string, unknown>) => {
+    const on: Record<string, (e: unknown) => void> = {};
+    const waits: Promise<unknown>[] = [];
+    const cache = { addAll: async () => undefined };
+    const code = readFileSync(new URL("../ui/sw.js", import.meta.url), "utf8").replace("__PRECACHE__", "[]");
+    runInNewContext(code, { self: { addEventListener: (n: string, f: (e: unknown) => void) => (on[n] = f), skipWaiting: async () => undefined }, caches: { open: async () => cache } });
+    on.install!({ ...event, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
+  let routes: { condition: { urlPattern: string }; source: string }[] = [];
+  await run({ addRoutes: async (r: typeof routes) => void (routes = r) });
+  assert.ok(routes.some((r) => r.condition.urlPattern === "/api/*" && r.source === "network"));
+  await run({ addRoutes: async () => Promise.reject(new TypeError("not here")) }); // refused: it still installs
+  await run({}); // a browser that does not know it
 });
