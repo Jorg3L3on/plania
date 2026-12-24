@@ -138,8 +138,7 @@ describe("Plania's own page", () => {
   });
 
   test("nobody frames it, and its frame cannot reach a port of its own host", () => {
-    assert.match(pagePolicy("localhost:3737"), /frame-ancestors 'none'; frame-src http:\/\/127\.0\.0\.1:\* https:;/);
-    assert.match(pagePolicy("127.0.0.1:3737"), /frame-src http:\/\/localhost:\* https:;/);
+    for (const host of ["localhost:3737", "127.0.0.1:3737", "[::1]:3737", "plania.localhost:3737"]) assert.match(pagePolicy(host), /frame-ancestors 'none'; frame-src http:\/\/en-vivo\.localhost:\* https:;/);
     assert.match(pagePolicy("mac.tailnet.ts.net"), /frame-src https:;/);
     assert.equal(ownPage(new Request(HERE, { headers: { host: "localhost:3737", origin: APP } })), null);
   });

@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, type SalaRead } from "@/lib/api";
 import { marcasDe, paraMandar, useMarcas } from "@/lib/marcas-revision";
-import { direccionDe, marcaDe, salaWords, salida, type Picked, type Width } from "@/lib/sala";
+import { direccionDe, marcaDe, presente, salaWords, salida, type Picked, type Width } from "@/lib/sala";
 import { CnIcon } from "../cn-icons";
 import { Btn, Label, Logo, Opt, ReadError } from "../parts";
 import { Marco, type MarcoRef } from "./marco";
@@ -26,7 +26,8 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
   const cache = useQueryClient();
   const key = ["sala", slug, initiative];
   const read = useQuery({ queryKey: key, queryFn: () => api.sala(slug, initiative), refetchInterval: (q) => POLL_MS[q.state.data?.phase ?? "starting"] });
-  const open = useMutation({ mutationFn: () => api.salaAbrir(slug, initiative), onSuccess: (s) => cache.setQueryData(key, s) });
+  const [pagina] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+  const open = useMutation({ mutationFn: () => api.salaAbrir(slug, initiative, pagina), onSuccess: (s) => cache.setQueryData(key, s) });
   // Opening this page is asking for the app; the server also learns from it which page may frame it.
   const start = open.mutate;
   // Leaving it, by whatever way, turns it off (PLA-394).
@@ -36,8 +37,18 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
     const pending = saves.current;
     salida.back(name);
     start();
-    return () => void salida.leave(name, pending, () => api.salaCerrar(slug, initiative));
-  }, [start, slug, initiative]);
+    return () => void salida.leave(name, pending, () => api.salaCerrar(slug, initiative, pagina));
+  }, [start, slug, initiative, pagina]);
+  // It goes off too when no page shows it any more: this one says it is here, and says so when it goes away (PLA-394).
+  useEffect(
+    () =>
+      presente(window, {
+        here: () => void api.salaSigo(slug, initiative, pagina).catch(() => undefined),
+        gone: () => void api.salaSalir(slug, initiative, pagina).catch(() => undefined),
+        back: () => void cache.invalidateQueries({ queryKey: ["sala", slug, initiative] }),
+      }),
+    [cache, slug, initiative, pagina],
+  );
 
   const s = read.data;
   const marks = useMarcas(slug, initiative);

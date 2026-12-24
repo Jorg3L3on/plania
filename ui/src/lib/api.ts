@@ -57,9 +57,10 @@ export class ApiError extends Error {
 // PLA-I67-2: one seat's routes under the company API.
 const seatPath = (slug: string, agent: string) => `/company/projects/${encodeURIComponent(slug)}/team/${encodeURIComponent(agent)}`;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, keepalive?: boolean): Promise<T> {
   const res = await pedir(`/api${path}`, {
     method,
+    ...(keepalive ? { keepalive } : {}),
     credentials: "same-origin",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -205,8 +206,12 @@ export const api = {
   // PLA-I125-4: how the owner reviews, kept with them (src/screen/review-mode.ts).
   reviewMode: () => request<{ review: ReviewMode }>("GET", "/screen/review"),
   setReviewMode: (review: ReviewMode) => request<{ review: ReviewMode }>("PUT", "/screen/review", { review }),
-  salaAbrir: (slug: string, key: string) => request<SalaRead>("POST", salaRoute(slug, key), { action: "abrir" }),
-  salaCerrar: (slug: string, key: string) => request<unknown>("POST", salaRoute(slug, key), { action: "cerrar" }),
+  // pagina: which of his open pages this is, so that closing one does not turn the app off in another (PLA-394).
+  salaAbrir: (slug: string, key: string, pagina: string) => request<SalaRead>("POST", salaRoute(slug, key), { action: "abrir", pagina }),
+  salaCerrar: (slug: string, key: string, pagina: string) => request<unknown>("POST", salaRoute(slug, key), { action: "cerrar", pagina }),
+  salaSigo: (slug: string, key: string, pagina: string) => request<unknown>("POST", salaRoute(slug, key), { action: "sigo", pagina }),
+  // Sent as the page goes away: it outlives it.
+  salaSalir: (slug: string, key: string, pagina: string) => request<unknown>("POST", salaRoute(slug, key), { action: "salir", pagina }, true),
   salaUsar: (slug: string, key: string) => request<{ ok: true }>("POST", salaRoute(slug, key), { action: "usar" }),
   salaMarcar: (slug: string, key: string, marca: Marca) => request<{ marca: Marca }>("POST", salaRoute(slug, key), { action: "marcar", marca }),
   // PLA-91: the copy's state while it comes up (the card polls it; it never refreshed before).

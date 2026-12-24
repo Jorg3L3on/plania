@@ -10,10 +10,12 @@ import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, test } from "node:test";
 import type pg from "pg";
-import { resetTestDb, useTestEnv } from "./helpers.js";
+import { bareRequest, resetTestDb, useTestEnv } from "./helpers.js";
 
 useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
+const { app } = await import("../src/app.js");
+const { ROOM_HOST } = await import("../src/auth/origin.js");
 const vivo = await import("../src/captures/vivo.js");
 const { framedPolicy, putFirst } = await import("../src/captures/vivo-html.js");
 const sala = await import("../src/captures/sala-viva.js");
@@ -65,7 +67,7 @@ beforeEach(() => void (seen = []));
 
 const get = (url: string, headers: http.OutgoingHttpHeaders = {}) =>
   new Promise<{ status: number; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
-    http.get(url, { headers, agent: false }, (r) => (r.resume(), r.on("end", () => resolve({ status: r.statusCode ?? 0, headers: r.headers })))).on("error", reject);
+    http.get(url, { host: "127.0.0.1", headers: { host: new URL(url).host, ...headers }, agent: false }, (r) => (r.resume(), r.on("end", () => resolve({ status: r.statusCode ?? 0, headers: r.headers })))).on("error", reject);
   });
 const front = (over: Partial<Parameters<typeof vivo.openFront>[1]> = {}) => vivo.openFront("prueba-394", { target: port, cookies: [{ name: "sesion", value: "ana" }], used: () => undefined, framed: { origins: () => ["http://localhost:3737"] }, ...over });
 /** Everything that comes back on one socket. */
@@ -86,25 +88,26 @@ const upgrade = (at: number, path: string, headers: Record<string, string>, then
 const browserSends = (url: string, cookie: { host: string; line: string }): string | undefined => (new URL(url).hostname === cookie.host ? cookie.line : undefined);
 
 describe("the host", () => {
-  test("wherever Plania's page is on this machine, its cookie reaches neither the proxy nor the app", async () => {
-    for (const [plania, expected] of [["http://localhost:3737", "127.0.0.1"], ["http://127.0.0.1:3737", "localhost"], ["https://mac.tailnet.ts.net", "127.0.0.1"], [null, "127.0.0.1"]] as const) {
-      const f = await front({ host: () => vivo.roomHost(plania) });
-      try {
-        const at = new URL(f.local_url);
-        assert.equal(at.hostname, expected);
-        assert.equal(browserSends(f.local_url, { host: new URL(plania ?? "http://localhost:3737").hostname, line: "plania_session=secreta" }), undefined);
-        assert.equal((await get(`${f.local_url}/`)).status, 200);
-        assert.equal(seen.at(-1)!.cookie, "sesion=ana");
-        // On the other name, where the cookie does go, there is no app: the proxy hears it and says no.
-        seen = [];
-        const other = expected === "localhost" ? "127.0.0.1" : "localhost";
+  test("a name Plania never answers on, so whichever of its own he is signed in on, one or both, no cookie goes there", async () => {
+    const f = await front();
+    try {
+      const at = new URL(f.local_url);
+      for (const plania of ["localhost", "127.0.0.1", "[::1]", "mac.tailnet.ts.net"]) assert.equal(browserSends(f.local_url, { host: plania, line: "plania_session=secreta" }), undefined);
+      assert.equal(at.hostname, ROOM_HOST);
+      assert.equal((await get(`${f.local_url}/`)).status, 200);
+      assert.equal(seen.at(-1)!.cookie, "sesion=ana");
+      // On the names where the cookie does go there is no app: the proxy hears it and says no.
+      seen = [];
+      for (const other of ["localhost", "127.0.0.1", "malo.localhost"]) {
         assert.equal((await get(f.local_url, { host: `${other}:${f.port}`, cookie: "plania_session=secreta" })).status, 403);
         assert.equal(await upgrade(f.port, "/", { Host: `${other}:${f.port}`, Cookie: "plania_session=secreta" }), "");
-        assert.equal(seen.length, 0);
-      } finally {
-        await f.close();
       }
+      assert.equal(seen.length, 0);
+    } finally {
+      await f.close();
     }
+    // And Plania is on none of its ports: nobody can be signed in there.
+    for (const [method, path] of [["GET", "/api/language"], ["POST", "/api/login"], ["POST", "/mcp"]] as const) assert.equal((await app.fetch(bareRequest(`http://${ROOM_HOST}:3737${path}`, { method, headers: { host: `${ROOM_HOST}:3737` } }))).status, 403, path);
   });
 });
 
@@ -132,7 +135,7 @@ describe("the proxy", () => {
 
   test("a live socket's answer passes the same way, and one that did not switch ends there", async () => {
     const f = await front();
-    const Host = `127.0.0.1:${f.port}`;
+    const Host = `${ROOM_HOST}:${f.port}`;
     try {
       const yes = await upgrade(f.port, "/hmr", { Host, Origin: f.local_url }, "ping");
       assert.match(yes, /^HTTP\/1\.1 101 /);
@@ -152,11 +155,41 @@ describe("the proxy", () => {
   test("a socket from any other page is refused, one on the same port of another name too", async () => {
     const f = await front();
     try {
-      for (const Origin of ["https://malo.example.com", `https://malo.example.com:${f.port}`, "http://localhost:3737", `http://localhost:${f.port}`, "null", `http://127.0.0.1:${port}`]) assert.equal(await upgrade(f.port, "/hmr", { Host: `127.0.0.1:${f.port}`, Origin }), "", Origin);
+      for (const Origin of ["https://malo.example.com", `https://malo.example.com:${f.port}`, "http://localhost:3737", `http://localhost:${f.port}`, "null", `http://127.0.0.1:${port}`, `http://127.0.0.1:${f.port}`]) assert.equal(await upgrade(f.port, "/hmr", { Host: `${ROOM_HOST}:${f.port}`, Origin }), "", Origin);
       assert.equal(seen.length, 0);
-      // And a form's origin on that port is not made the copy's own.
-      await get(`${f.local_url}/`, { origin: `https://malo.example.com:${f.port}` });
-      assert.equal(seen[0]!.origin, `https://malo.example.com:${f.port}`);
+    } finally {
+      await f.close();
+    }
+  });
+
+  test("nor does a page elsewhere ask it anything as the test account: it may only open it", async () => {
+    const f = await front();
+    const ask = async (method: string, headers: Record<string, string>) => {
+      seen = [];
+      const status = await new Promise<number>((resolve, reject) => http.request({ host: "127.0.0.1", port: f.port, method, path: "/pagar", agent: false, headers: { host: `${ROOM_HOST}:${f.port}`, ...headers } }, (r) => (r.resume(), resolve(r.statusCode!))).on("error", reject).end());
+      return [status, seen.length];
+    };
+    const malo = { origin: "https://malo.example.com" };
+    const nav = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+    try {
+      for (const [method, headers] of [
+        ["POST", { ...malo, "sec-fetch-site": "cross-site", ...nav }],
+        ["POST", malo], // an older browser: it says the origin only
+        ["POST", { origin: "null" }],
+        ["POST", { origin: "http://localhost:3737", "sec-fetch-site": "cross-site" }],
+        ["POST", { origin: `http://localhost:${f.port}` }],
+        ["DELETE", { ...malo, "sec-fetch-site": "same-site" }],
+        ["GET", { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" }],
+        ["GET", { ...malo, "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }],
+      ] as [string, Record<string, string>][]) assert.deepEqual(await ask(method, headers), [403, 0], JSON.stringify([method, headers]));
+      for (const [method, headers] of [
+        ["GET", { "sec-fetch-site": "cross-site", ...nav, "sec-fetch-dest": "iframe" }], // Plania's page shows it
+        ["GET", { "sec-fetch-site": "cross-site", ...nav }],
+        ["POST", { origin: f.local_url, "sec-fetch-site": "same-origin" }],
+        ["POST", { origin: "null", "sec-fetch-site": "same-origin" }], // its own form, on a page that names no referrer
+        ["POST", { origin: f.local_url }],
+        ["GET", {}],
+      ] as [string, Record<string, string>][]) assert.deepEqual(await ask(method, headers), [200, 1], JSON.stringify([method, headers]));
     } finally {
       await f.close();
     }
@@ -250,17 +283,14 @@ describe("the room", () => {
   };
   const ancestors = async (url: string) => /frame-ancestors (.*)$/.exec(String((await get(`${url}/`, { "sec-fetch-dest": "iframe" })).headers["content-security-policy"]))![1];
 
-  test("it opens on the name Plania's page is not on, and follows him to the other", async () => {
+  test("every page of his that opens it may frame it, and nobody else", async () => {
     const i = await initiative();
     await sala.abrirSala(db, "tienda", i.key, "http://localhost:3737");
-    const a = await running(i.key);
-    assert.match(a.local_url, /^http:\/\/127\.0\.0\.1:/);
-    assert.equal(await ancestors(a.local_url), "http://localhost:3737");
-    const b = await sala.abrirSala(db, "tienda", i.key, "http://127.0.0.1:3737");
-    assert.match(b.local_url!, /^http:\/\/localhost:/);
-    assert.equal(await ancestors(b.local_url!), "http://127.0.0.1:3737", "the page on the other name is where the app is now: it may not frame it");
+    const { local_url } = await running(i.key);
+    assert.equal(new URL(local_url).hostname, ROOM_HOST);
+    assert.equal(await ancestors(local_url), "http://localhost:3737");
     await sala.abrirSala(db, "tienda", i.key, "https://mac.tailnet.ts.net");
-    assert.equal(await ancestors(b.local_url!), "http://127.0.0.1:3737 https://mac.tailnet.ts.net");
+    assert.equal(await ancestors(local_url), "http://localhost:3737 https://mac.tailnet.ts.net");
   });
 
   test("without knowing Plania's page there is no room, and the app cannot name itself", async () => {
@@ -269,7 +299,7 @@ describe("the room", () => {
     assert.equal((await sala.leerSala(db, "tienda", i.key)).phase, "stopped");
     await sala.abrirSala(db, "tienda", i.key, "http://localhost:3737");
     const { local_url } = await running(i.key);
-    for (const origin of [local_url, `http://localhost:${new URL(local_url).port}`, `http://localhost:${port}`, `http://127.0.0.1:${port}`]) await assert.rejects(sala.abrirSala(db, "tienda", i.key, origin), /INVALID_FILTER/, origin);
+    for (const origin of [local_url, `http://${ROOM_HOST}:3737`, `http://localhost:${new URL(local_url).port}`, `http://localhost:${port}`, `http://127.0.0.1:${port}`]) await assert.rejects(sala.abrirSala(db, "tienda", i.key, origin), /INVALID_FILTER/, origin);
     assert.equal(await ancestors(local_url), "http://localhost:3737");
   });
 
@@ -280,6 +310,7 @@ describe("the room", () => {
     const busy = async (until: number) => {
       for (; clock < until; clock += 10 * 60_000) {
         await get(`${local_url}/latido`);
+        sala.seguirSala("tienda", i.key);
         assert.deepEqual(await sala.sweepSalas(), [], `on at ${clock / 60_000} minutes`);
       }
     };
@@ -287,8 +318,64 @@ describe("the room", () => {
     await sala.abrirSala(db, "tienda", i.key, "http://localhost:3737");
     await busy(vivo.MAX_ON_MS * 2 - 1);
     await get(`${local_url}/latido`);
+    sala.seguirSala("tienda", i.key);
     assert.deepEqual(await sala.sweepSalas(), [i.key]);
     assert.deepEqual([(await sala.leerSala(db, "tienda", i.key)).stopped, stopped], ["limit", 1]);
+  });
+
+  describe("with no page of Plania's that shows it", () => {
+    const HERE = "http://localhost:3737";
+    const off = async (key: string) => (await sala.leerSala(db, "tienda", key)).stopped;
+
+    test("the tab was killed or the phone locked, so nothing was said: off within two minutes, however much the app asks", async () => {
+      const i = await initiative();
+      await sala.abrirSala(db, "tienda", i.key, HERE, "a");
+      const { local_url } = await running(i.key);
+      for (; clock < 5 * 60_000; clock += 20_000) {
+        sala.seguirSala("tienda", i.key, "a");
+        assert.deepEqual(await sala.sweepSalas(), []);
+      }
+      const last = clock - 20_000;
+      while (!(await off(i.key))) {
+        clock += 10_000; // how often the server looks
+        await get(`${local_url}/latido`).catch(() => undefined);
+        sala.usarSala("tienda", i.key);
+        await sala.sweepSalas();
+        assert.ok(clock - last <= 2 * 60_000, "still on");
+      }
+      assert.deepEqual([await off(i.key), stopped], ["left", 1]);
+    });
+
+    test("the tab was closed: off in seconds; loaded again it stays on", async () => {
+      const i = await initiative();
+      await sala.abrirSala(db, "tienda", i.key, HERE, "a");
+      await running(i.key);
+      sala.salirSala("tienda", i.key, "a");
+      clock += 3_000;
+      assert.deepEqual(await sala.sweepSalas(), []);
+      await sala.abrirSala(db, "tienda", i.key, HERE, "b");
+      clock += 30_000;
+      assert.deepEqual(await sala.sweepSalas(), [], "the same one, for the page that came back");
+      // The goodbye of the page before may arrive after the new one's hello.
+      sala.salirSala("tienda", i.key, "a");
+      clock += 30_000;
+      assert.deepEqual(await sala.sweepSalas(), []);
+      sala.salirSala("tienda", i.key, "b");
+      clock += sala.BACK_MS;
+      assert.deepEqual(await sala.sweepSalas(), [i.key]);
+      assert.deepEqual([await off(i.key), stopped], ["left", 1]);
+    });
+
+    test("two of his pages: closing one leaves it on for the other", async () => {
+      const i = await initiative();
+      await sala.abrirSala(db, "tienda", i.key, HERE, "a");
+      await running(i.key);
+      await sala.abrirSala(db, "tienda", i.key, HERE, "b");
+      await sala.cerrarSala("tienda", i.key, "a");
+      assert.equal((await sala.leerSala(db, "tienda", i.key)).phase, "running");
+      await sala.cerrarSala("tienda", i.key, "b");
+      assert.equal(await off(i.key), "closed");
+    });
   });
 
   test("what the page says stays data inside the builder's note", async () => {

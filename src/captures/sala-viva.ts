@@ -6,10 +6,11 @@
 //                                  origin: Plania's page that asks; without one there is no room (PLA-394)
 //   leerSala(db, slug, key)        starting, running, failed (why, and whose it is) or stopped, and what was asked for
 //   usarSala / cerrarSala          the owner is using it / is done
+//   seguirSala / salirSala         a page of Plania's still shows it / went away (PLA-394: with none left it goes off)
 //   marcarSala(db, slug, key, m)   keeps a crop of the element he pointed at, and says of which version and account
 //
 // It is optional: nothing about a review waits for it. One is on at a time (this is somebody's own machine), it stops
-// when nobody has used it for IDLE_MS or it has been on for MAX_ON_MS, and it gives the room back the moment Plania needs it to take photos.
+// when nobody has used it for IDLE_MS, it has been on for MAX_ON_MS or no page of Plania's shows it (PAGE_MS), and it gives the room back the moment Plania needs it to take photos.
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -35,12 +36,13 @@ import { VIEWPORTS } from "./settings.js";
 import { recordStill } from "./store.js";
 import { initiativeHead, sameCommit } from "./version.js";
 import { measuredWaits } from "./waits.js";
-import { isLoopbackPage, MAX_ON_MS, openFront, roomHost, type Front, type LoopbackHost } from "./vivo.js";
+import { ROOM_HOST } from "../auth/origin.js";
+import { MAX_ON_MS, openFront, type Front } from "./vivo.js";
 
 export type SalaPhase = "starting" | "running" | "failed" | "stopped";
-/** idle: nobody used it. limit: on for MAX_ON_MS. closed: the owner closed it. needed: Plania took the room back, or is working in it now.
+/** left: no page of Plania's shows it any more. idle: nobody used it. limit: on for MAX_ON_MS. closed: the owner closed it. needed: Plania took the room back, or is working in it now.
  *  other: another initiative's was opened. ended: the app went off by itself. */
-export type SalaStop = "idle" | "limit" | "closed" | "needed" | "other" | "ended";
+export type SalaStop = "left" | "idle" | "limit" | "closed" | "needed" | "other" | "ended";
 export type SalaRead = {
   key: string;
   title: string;
@@ -87,8 +89,9 @@ type Viva = {
   reason: FailureReason | null;
   stopped: SalaStop | null;
   origins: Set<string>;
-  /** The loopback name it is opened on: never the one of Plania's page (PLA-394). */
-  host: LoopbackHost;
+  /** Plania's pages that show it, each with when it last said so (PLA-394), and since when there is none. */
+  pages: Map<string, number>;
+  emptyAt: number | null;
   /** When the owner last asked for it. */
   askedAt: number;
   usedAt: number;
@@ -126,34 +129,32 @@ async function find(db: Db, slug: string, key: string): Promise<{ p: Project; i:
  *  room or the app in it answers on is refused here too: what runs in the frame cannot name itself its frame. */
 function pageOrigin(origin: string | undefined): string {
   const ports = [...salas.values()].flatMap((v) => [v.port, v.front?.port]).filter((n) => n);
-  if (!origin || !/^https?:\/\/[^/\s;,'"]+$/.test(origin) || ports.includes(Number(new URL(origin).port || 0))) throw new ToolError("INVALID_FILTER", { field: "origin", hint: "the live app opens from Plania's own page only" });
+  if (!origin || !/^https?:\/\/[^/\s;,'"]+$/.test(origin) || new URL(origin).hostname === ROOM_HOST || ports.includes(Number(new URL(origin).port || 0))) throw new ToolError("INVALID_FILTER", { field: "origin", hint: "the live app opens from Plania's own page only" });
   return origin;
 }
-/** The page that asks may frame it. PLA-394: on this machine the room is opened on the other loopback name, so a page on
- *  that one, from before, may not any more: the last to ask is where the owner is. */
-function framedBy(v: Pick<Viva, "origins" | "host">, page: string): void {
-  if (isLoopbackPage(page)) {
-    v.host = roomHost(page);
-    for (const o of v.origins) if (isLoopbackPage(o) && roomHost(o) !== v.host) v.origins.delete(o);
-  }
-  v.origins.add(page);
+/** A page shows it: it says so when it opens it and every few seconds after. */
+function shownBy(v: Viva, page: string): void {
+  v.pages.set(page, now());
+  v.emptyAt = null;
 }
 
-export async function abrirSala(db: Db, slug: string, key: string, origin?: string): Promise<SalaRead> {
+/** pagina: which of Plania's pages asks (any name of its own), so that one going away does not turn it off for another. */
+export async function abrirSala(db: Db, slug: string, key: string, origin?: string, pagina = ""): Promise<SalaRead> {
   const { p, i } = await find(db, slug, key);
   const page = pageOrigin(origin);
   const head = await initiativeHead(db, i.id);
   const had = salas.get(i.id);
   if (isOn(had) && (!had.commit || !head || sameCommit(had.commit, head))) {
-    framedBy(had, page);
+    had.origins.add(page);
+    shownBy(had, pagina);
     had.askedAt = had.usedAt = now();
     return leerSala(db, slug, key);
   }
   const v: Viva = {
-    id: i.id, slug, key, commit: head, phase: "starting", doing: "room", reason: null, stopped: null, origins: new Set(had?.origins), host: had?.host ?? roomHost(null),
+    id: i.id, slug, key, commit: head, phase: "starting", doing: "room", reason: null, stopped: null, origins: new Set([...(had?.origins ?? []), page]), pages: new Map(had?.pages), emptyAt: null,
     askedAt: now(), usedAt: now(), room: null, release: null, app: null, pid: null, port: null, front: null, signedIn: false, user: p.settings.capture?.session?.user ?? null, ending: null,
   };
-  framedBy(v, page);
+  shownBy(v, pagina);
   const others = [...salas.values()].filter(isOn);
   salas.set(i.id, v);
   hook();
@@ -210,7 +211,6 @@ async function start(db: Db, p: Project, i: Task, v: Viva): Promise<void> {
     target: port,
     cookies,
     used: () => void (v.usedAt = now()),
-    host: () => v.host,
     framed: { origins: () => [...v.origins] },
   });
   if (gone(v)) return front.close();
@@ -286,15 +286,37 @@ export function usarSala(slug: string, key: string): void {
   const v = byKey(slug, key);
   if (v) v.usedAt = now();
 }
-export async function cerrarSala(slug: string, key: string): Promise<void> {
+/** He is done with it on this page: off now, unless another page of his still shows it. */
+export async function cerrarSala(slug: string, key: string, pagina = ""): Promise<void> {
   const v = byKey(slug, key);
-  if (isOn(v)) await end(v, "closed");
+  if (!isOn(v)) return;
+  v.pages.delete(pagina);
+  if (!seen(v)) await end(v, "closed");
+}
+export function seguirSala(slug: string, key: string, pagina = ""): void {
+  const v = byKey(slug, key);
+  if (isOn(v)) shownBy(v, pagina);
+}
+/** The page went away by itself: closed, or loading again. sweepSalas gives it BACK_MS to come back. */
+export function salirSala(slug: string, key: string, pagina = ""): void {
+  const v = byKey(slug, key);
+  if (!isOn(v) || !v.pages.delete(pagina)) return;
+  if (!v.pages.size) v.emptyAt = now();
 }
 
-/** Stops the ones nobody has used for the idle time, and (PLA-394) the ones on for too long since the owner asked: what
- *  counts as use is the app's own traffic, and an app that never stops asking would stay on for ever. A start is neither. */
+/** A page that has said nothing for this long is gone: the tab was killed, the phone locked. Pages say it every 20 s, and
+ *  a browser lets one in the background speak once a minute. */
+export const PAGE_MS = 90_000;
+/** What loading the page again may take. */
+export const BACK_MS = 10_000;
+const seen = (v: Viva): boolean => [...v.pages.values()].some((at) => now() - at < PAGE_MS);
+const left = (v: Viva): boolean => (v.emptyAt !== null ? now() - v.emptyAt >= BACK_MS : !seen(v));
+
+/** Stops the ones no page of Plania's shows, the ones nobody has used for the idle time, and (PLA-394) the ones on for too
+ *  long since the owner asked: what counts as use is the app's own traffic, and an app that never stops asking would stay
+ *  on for ever. One still starting only stops when he left. */
 export async function sweepSalas(idleMs = IDLE_MS): Promise<string[]> {
-  const why = (v: Viva): SalaStop | null => (v.phase !== "running" ? null : now() - v.usedAt >= idleMs ? "idle" : now() - v.askedAt >= MAX_ON_MS ? "limit" : null);
+  const why = (v: Viva): SalaStop | null => (!isOn(v) ? null : left(v) ? "left" : v.phase !== "running" ? null : now() - v.usedAt >= idleMs ? "idle" : now() - v.askedAt >= MAX_ON_MS ? "limit" : null);
   const off = [...salas.values()].flatMap((v) => ((w) => (w ? [{ v, w }] : []))(why(v)));
   await Promise.all(off.map(({ v, w }) => end(v, w)));
   return off.map(({ v }) => v.key);
@@ -311,7 +333,7 @@ export function signalSalas(): void {
 let sweeper: NodeJS.Timeout | null = null;
 function hook(): void {
   if (sweeper || deps.timers === false) return;
-  sweeper = setInterval(() => void sweepSalas().catch(() => undefined), 60_000);
+  sweeper = setInterval(() => void sweepSalas().catch(() => undefined), 10_000);
   sweeper.unref();
   process.once("exit", signalSalas);
 }

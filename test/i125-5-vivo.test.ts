@@ -96,7 +96,7 @@ type Got = { status: number; headers: http.IncomingHttpHeaders; body: Buffer };
 const get = (url: string, headers: http.OutgoingHttpHeaders = {}) =>
   new Promise<Got>((resolve, reject) => {
     http
-      .get(url, { headers, agent: false }, (r) => {
+      .get(url, { host: "127.0.0.1", headers: { host: new URL(url).host, ...headers }, agent: false }, (r) => {
         const parts: Buffer[] = [];
         r.on("data", (d: Buffer) => parts.push(d));
         r.on("end", () => resolve({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(parts) }));
@@ -125,7 +125,7 @@ describe("the proxy", () => {
       assert.equal(seen.at(-1)!.cookie, "sesion=ana; tienda=2", "its own come back to it (PLA-394)");
       const port = Number(new URL(url).port);
       await new Promise<void>((r) => {
-        const c = net.connect(port, "127.0.0.1", () => c.write(`GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nCookie: ${COOKIE}\r\n\r\n`));
+        const c = net.connect(port, "127.0.0.1", () => c.write(`GET /hmr HTTP/1.1\r\nHost: en-vivo.localhost:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nCookie: ${COOKIE}\r\n\r\n`));
         c.once("data", () => (c.destroy(), r()));
       });
       assert.equal(seen.at(-1)!.upgrade, "websocket");
@@ -144,14 +144,14 @@ describe("the proxy", () => {
     vivo.setVivoDeps({ tailscale: null });
   });
 
-  test("it answers this machine and the tailnet's name, and no other name that points here", async () => {
+  test("it answers its own name and the tailnet's name, and no other name that points here", async () => {
     vivo.setVivoDeps({ tailscale: { on: async (port) => `https://mac.tailnet.ts.net:${port}`, off: async () => undefined } });
     await withFront(async (url) => {
       const { port } = new URL(url);
-      for (const host of [`127.0.0.1:${port}`, `mac.tailnet.ts.net:${port}`]) assert.equal((await get(`${url}/x`, { host })).status, 200, host);
+      for (const host of [`en-vivo.localhost:${port}`, `mac.tailnet.ts.net:${port}`]) assert.equal((await get(`${url}/x`, { host })).status, 200, host);
       seen.length = 0;
       // PLA-394: nor the name of Plania's own page, whose cookies a browser would send here.
-      for (const host of [`malo.example.com:${port}`, `localhost:${port}`]) assert.equal((await get(`${url}/x`, { host })).status, 403, host);
+      for (const host of [`malo.example.com:${port}`, `localhost:${port}`, `127.0.0.1:${port}`]) assert.equal((await get(`${url}/x`, { host })).status, 403, host);
       assert.equal(seen.length, 0, "the app never heard of it");
     });
     vivo.setVivoDeps({ tailscale: null });
@@ -307,12 +307,15 @@ describe("the room", () => {
     clock = 19 * 60_000;
     await get(`${local_url}/x`);
     clock = 38 * 60_000;
+    sala.seguirSala("tienda", i.key);
     assert.deepEqual(await sala.sweepSalas(), [], "used 19 minutes ago");
     sala.usarSala("tienda", i.key);
     clock = 57 * 60_000;
+    sala.seguirSala("tienda", i.key);
     assert.deepEqual(await sala.sweepSalas(), [], "he scrolled 19 minutes ago");
     await sala.leerSala(db, "tienda", i.key);
     clock = 59 * 60_000;
+    sala.seguirSala("tienda", i.key); // its page is open, which is not using it
     assert.deepEqual(await sala.sweepSalas(), [i.key]);
     const r = await sala.leerSala(db, "tienda", i.key);
     assert.deepEqual([r.phase, r.stopped, r.local_url, stopped], ["stopped", "idle", null, 1]);
@@ -384,7 +387,7 @@ describe("the room", () => {
     ]);
   });
 
-  test("the route: only the owner's session, and the four things it does", async () => {
+  test("the route: only the owner's session, and what it does", async () => {
     const i = await initiative();
     const at = `/api/projects/tienda/sala/${i.key}`;
     assert.equal((await app.request(at)).status, 401);
@@ -393,7 +396,7 @@ describe("the room", () => {
     assert.equal(((await (await call()).json()) as Json).phase, "stopped");
     assert.equal((await call({ action: "abrir" })).status, 200);
     await until(i.key, "running");
-    assert.equal((await call({ action: "usar" })).status, 200);
+    for (const action of ["usar", "sigo", "salir"]) assert.equal((await call({ action, pagina: "otra" })).status, 200);
     assert.equal((await call({ action: "otra" })).status, 400);
     assert.equal((await call({ action: "cerrar" })).status, 200);
     assert.equal((await sala.leerSala(db, "tienda", i.key)).stopped, "closed");

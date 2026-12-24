@@ -31,7 +31,7 @@ import { startVivo, vivoRead } from "../captures/vivo.js";
 import { preguntar } from "../captures/preguntas.js";
 import { camaraDe, detallesDe } from "../captures/detalles.js";
 import { finalResult } from "../captures/proof.js";
-import { abrirSala, cerrarSala, leerSala, marcarSala, usarSala } from "../captures/sala-viva.js";
+import { abrirSala, cerrarSala, salirSala, seguirSala, leerSala, marcarSala, usarSala } from "../captures/sala-viva.js";
 import { imagenBytes, imagenesRead } from "../captures/imagenes.js";
 import { latestStills, stillFile } from "../captures/store.js";
 import { revisionRead, startRevision } from "../captures/revision.js";
@@ -138,15 +138,19 @@ captureRoutes.get("/:slug/sala/:key", async (c) => {
   }
 });
 captureRoutes.post("/:slug/sala/:key", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { action?: unknown; marca?: unknown };
+  const body = (await c.req.json().catch(() => ({}))) as { action?: unknown; marca?: unknown; pagina?: unknown };
   try {
     const slug = c.req.param("slug");
     const key = assertKey(c.req.param("key"));
     if (body.action === "marcar") return c.json({ marca: await withDb((db) => marcarSala(db, slug, key, body.marca)) });
+    // Which of his pages asks: a name it gave itself (PLA-394).
+    const pagina = typeof body.pagina === "string" ? body.pagina.slice(0, 64) : "";
     // The page that asks is the page that may frame the app: Plania's own, or the request did not get here (PLA-394).
-    if (body.action === "abrir") return c.json(await withDb((db) => abrirSala(db, slug, key, ownPage(c.req.raw) ?? undefined)));
+    if (body.action === "abrir") return c.json(await withDb((db) => abrirSala(db, slug, key, ownPage(c.req.raw) ?? undefined, pagina)));
     if (body.action === "usar") usarSala(slug, key);
-    else if (body.action === "cerrar") await cerrarSala(slug, key);
+    else if (body.action === "sigo") seguirSala(slug, key, pagina);
+    else if (body.action === "salir") salirSala(slug, key, pagina);
+    else if (body.action === "cerrar") await cerrarSala(slug, key, pagina);
     else return c.json({ error: "INVALID_FILTER", field: "action" }, 400);
     return c.json({ ok: true });
   } catch (e) {

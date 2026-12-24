@@ -52,7 +52,7 @@ beforeEach(async () => {
 
 const get = (url: string, headers: Record<string, string> = {}) =>
   new Promise<{ status: number; body: string; location?: string }>((resolve, reject) => {
-    http.get(url, { headers }, (r) => {
+    http.get(url, { host: "127.0.0.1", headers: { host: new URL(url).host, ...headers } }, (r) => {
       let body = "";
       r.on("data", (d) => (body += d));
       r.on("end", () => resolve({ status: r.statusCode ?? 0, body, location: r.headers.location }));
@@ -85,7 +85,7 @@ describe("En vivo", () => {
     assert.equal(r.signed_in, true);
     assert.equal(r.tailnet, false);
     assert.match(r.hint!, /Tailscale/);
-    assert.match(r.url!, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.match(r.url!, /^http:\/\/en-vivo\.localhost:\d+$/);
     const page = await get(`${r.local_url}/panel/sucursales`, { cookie: "otra=1" });
     assert.equal(page.status, 200);
     assert.equal(page.body, "ok /panel/sucursales");
@@ -129,7 +129,7 @@ describe("En vivo", () => {
       const tab = connect(Number(new URL(r.local_url!).port), "127.0.0.1");
       const switched = new Promise<void>((resolve) => tab.once("data", () => resolve()));
       tab.on("error", () => undefined);
-      tab.write("GET /_next/webpack-hmr HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+      tab.write("GET /_next/webpack-hmr HTTP/1.1\r\nHost: en-vivo.localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
       await switched;
       const devClosed = new Promise<boolean>((resolve) => {
         devSide!.once("end", () => resolve(true));

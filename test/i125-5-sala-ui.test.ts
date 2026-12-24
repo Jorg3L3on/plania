@@ -101,7 +101,7 @@ test("the app's window at its own size: a desktop fills the height there is, a p
 
 test("its address: this machine's when Plania's page is here, the tailnet's from anywhere else", () => {
   const s = { local_url: "http://localhost:5001", tailnet_url: null };
-  assert.equal(direccionDe(s, { hostname: "localhost" }), s.local_url);
+  for (const hostname of ["localhost", "127.0.0.1", "[::1]", "plania.localhost"]) assert.equal(direccionDe(s, { hostname }), s.local_url);
   assert.equal(direccionDe(s, { hostname: "mac.tailnet.ts.net" }), null);
   assert.equal(salaHref("tienda", "TND-I1", "TND-I1-2"), "/ceo/sala/tienda/TND-I1?pedido=TND-I1-2");
 });

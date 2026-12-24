@@ -11,6 +11,11 @@
 import type { MiddlewareHandler } from "hono";
 import { isSecureRequest, keepSession, SECURE_SESSION_COOKIE, sessionIn } from "./session.js";
 
+/** The name of this machine the product apps' copies are opened on (src/captures/vivo.ts). A cookie goes to every port of
+ *  its host's name, so Plania never answers on this one: nobody can be signed in there, whichever of its own names
+ *  (localhost, 127.0.0.1, both) he uses. Browsers take every *.localhost to this machine. */
+export const ROOM_HOST = "en-vivo.localhost";
+
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** The routes whose body is a file: a picture of a request, a logo, a seat's reference. */
 const TAKES_A_FILE = /^\/api\/company\/projects\/[^/]+\/(tasks\/[^/]+\/images|logo\/upload|team\/[^/]+\/references\/file)$/;
@@ -46,6 +51,7 @@ const hasBody = (h: Headers): boolean => {
 const DOORS = new Set(["/api/login", "/api/first-start", "/api/logout"]);
 
 export const ownPageOnly: MiddlewareHandler = async (c, next) => {
+  if (hostsOf(c.req.raw).some((h) => h.replace(/:\d+$/, "") === ROOM_HOST)) return c.json({ error: "FOREIGN_ORIGIN" }, 403);
   const session = sessionIn(c.req.header("Cookie"));
   const h = c.req.raw.headers;
   if (!session) {
@@ -84,6 +90,6 @@ export const dataOnly: MiddlewareHandler = async (c, next) => {
  *  may not take its frame to a port where the owner's cookie would go along. */
 export function pagePolicy(host: string | undefined): string {
   const name = (host ?? "").toLowerCase().replace(/:\d+$/, "");
-  const live = name === "localhost" ? "http://127.0.0.1:* " : name === "127.0.0.1" ? "http://localhost:* " : "";
+  const live = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/.test(name) ? `http://${ROOM_HOST}:* ` : "";
   return `frame-ancestors 'none'; frame-src ${live}https:; object-src 'none'; base-uri 'self'`;
 }
