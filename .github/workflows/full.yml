@@ -1,8 +1,8 @@
 name: Full suite
 
-# PLA-210: every test file (pnpm test, canary included) on Linux, about 15 minutes. Not on pull requests: those run
-# the short check in ci.yml, and the owner runs the full suite on the Mac before a merge. It runs by hand (Actions →
-# Full suite → Run workflow) and from release.yml before a release is published.
+# PLA-210: every test file (pnpm test, canary included) on Linux, in nine parts side by side, about 5 minutes. Not on
+# pull requests: those run the short check in ci.yml, and the owner runs the full suite on the Mac before a merge. It
+# runs by hand (Actions → Full suite → Run workflow) and from release.yml before a release is published.
 on:
   workflow_dispatch:
   workflow_call:
@@ -16,9 +16,17 @@ permissions:
 
 jobs:
   full:
-    name: Full suite (ubuntu-latest)
+    name: Full suite (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      # Every part runs to its end, so one run names every failing test.
+      fail-fast: false
+      matrix:
+        # The canary is the longest file and gets a runner to itself; node splits the rest in eight (--test-shard), so a
+        # new test file always lands in one of them. Each part has its own Postgres. The account runs about 20 jobs at
+        # once: more parts would only wait for each other.
+        part: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8", canary]
 
     env:
       PLANIA_TEST_PGUSER: postgres
@@ -37,11 +45,18 @@ jobs:
         run: pnpm build
 
       - name: Test
+        env:
+          PART: ${{ matrix.part }}
         run: |
+          if [ "$PART" = canary ]; then
+            set -- test/canary*.test.ts
+          else
+            set -- "--test-shard=$PART" $(ls test/*.test.ts | grep -v '^test/canary')
+          fi
           node --import tsx --test --test-concurrency=1 --test-force-exit --test-timeout=300000 \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=tap --test-reporter-destination=test-results.tap \
-            test/*.test.ts
+            "$@"
 
       # Every skipped test with its reason (test/platform.ts says why a test cannot run on this system).
       - name: Skipped tests
