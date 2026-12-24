@@ -94,6 +94,8 @@ to `src/captures/not-found.ts`.
 - **The rehearsal** is the only place that needs a real browser. `pnpm camera:rehearse --only <case>` runs one,
   `--photos <folder>` keeps what it took so you can look at it. It opens no database. Every other test passes a pretend
   browser (`test/pla-i125-2-camara.test.ts`); the few that drive a real one skip when there is none.
+- **What the page says** (`src/captures/veredicto/pagina.ts`, PLA-I125-3) follows the same rule: a defect the result missed,
+  or one it made up, first becomes a part of `/ficha-rota` or `/ficha` (`test/ensayo/ficha.ts`).
 - **Every night** after 01:00 the server runs it (`src/jobs/ensayo.ts`) and keeps the result in `machine_state`
   (`camera_rehearsal`). The Brief reads it: a case that failed, or a rehearsal that could not run, is an item. A release
   package carries no `test/` folder, so there the job does nothing.

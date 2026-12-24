@@ -21,7 +21,7 @@ export const VERDICT_WORDS = defineWords({
     disagree: (label: string, a: string, inA: string, b: string, inB: string) => `«${label}» no coincide: ${a} en ${inA} y ${b} en ${inB}.`,
     leftover: (other: string, name: string, below: boolean) => `${other} sigue ${below ? "debajo" : "arriba"} de «${name}»: son dos listas para lo mismo.`,
     covered: (name: string, by: "top" | "bottom", when: "open" | "end") => `${by === "bottom" ? "la barra de abajo" : "la barra de arriba"} tapa ${when === "open" ? `«${name}» al abrir la página` : `el final de «${name}», aunque bajes hasta el fondo`}.`,
-    overlap: (name: string, text: string, other: string | null) => `${other ?? "otra parte"} se encima en «${name}» y tapa «${text}».`,
+    overlap: (name: string, text: string, other: string | null) => `${other ?? "otra parte"} se encima en «${name}» y tapa ${flat(text) === flat(name) ? "su título" : `«${text}»`}.`,
   },
   en: {
     top: "the top of the page",
@@ -35,7 +35,7 @@ export const VERDICT_WORDS = defineWords({
     disagree: (label: string, a: string, inA: string, b: string, inB: string) => `«${label}» does not agree: ${a} in ${inA} and ${b} in ${inB}.`,
     leftover: (other: string, name: string, below: boolean) => `${other} is still ${below ? "below" : "above"} «${name}»: two lists for the same thing.`,
     covered: (name: string, by: "top" | "bottom", when: "open" | "end") => `the bar at the ${by === "bottom" ? "foot" : "top"} covers ${when === "open" ? `«${name}» as the page opens` : `the end of «${name}», even scrolled all the way`}.`,
-    overlap: (name: string, text: string, other: string | null) => `${other ?? "another part"} is on top of «${name}» and covers «${text}».`,
+    overlap: (name: string, text: string, other: string | null) => `${other ?? "another part"} is on top of «${name}» and covers ${flat(text) === flat(name) ? "its title" : `«${text}»`}.`,
   },
 });
 

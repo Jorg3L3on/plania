@@ -163,7 +163,7 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
         ["Si te gustó", "there", []],
         ["Dónde verla", "half", [["overlap", 2, "Otra parte se encima en «Dónde verla» y tapa «En la plataforma de siempre, hasta enero.»."]]],
         // What lets the pointer through hides too, when its layers add up (the backdrop of FIL-I95 on a computer).
-        ["Sinopsis", "half", [["overlap", 2, "Otra parte se encima en «Sinopsis» y tapa «Sinopsis»."]]],
+        ["Sinopsis", "half", [["overlap", 2, "Otra parte se encima en «Sinopsis» y tapa su título."]]],
       ],
     );
     assert.ok(v.items.every((x) => x.proof), "even a missing thing has the photo of the page it is missing from");

@@ -468,6 +468,13 @@ it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per deliv
   moves on or the initiative closes); one result on the initiative. PLA-I108-9: on an initiative built on one branch the close runs the **whole
   list and the build** once, on the final commit (its steps ran only the quick part), stores that result for the
   commit (scope `full`) and reuses it when it is already there.
+- **The result** (PLA-I125-3, `src/captures/veredicto/`): in the same room, with the app still up, each step's own pages are
+  opened at desktop and phone and read. `pedido.ts` keeps one list per initiative of what was asked (event
+  `initiative.asked`), from the plan's steps and promises; `comprobar.ts` says of each thing there, half done or missing.
+  The QA run then proposes (`propose_findings`) and the page decides: what no check confirms is dropped and counted.
+  Without a QA agent the result says nobody reviewed it. A Done when item that only asks for a thing to be there is
+  closed by the item about it (`settleVerdict`), and opened again when a later version does not show it. The verdict never
+  stops a close: `finalResult` (`src/captures/proof.ts`) is what the final review reads.
 - **Failing entry**: the step whose commits touched the files the failing lines name (a tie or none: the step delivered
   last) goes back to Ready with the output, and nobody is asked. Its next delivery makes the close due again.
 - **Machine failure**: `close.retry` (hidden from the history), tried again 2, 10 and 30 minutes later
@@ -504,8 +511,8 @@ browser held to this machine.
 | The run looks again | The running copy is reused; stills of uncommitted edits are marked `dirty` | the same |
 | The run proves a visual item | `add_result` kind `visual` with the stills' links ticks it; any other result leaves it open | `src/mcp/visual-proof.ts` |
 | `look` cannot start | `LOOK_FAILED` names the step, the reason and whose failure it is (`src/captures/reasons.ts`), a `look.failed` event is written; the run goes on to `finish` | `src/captures/look.ts` |
-| `finish` with visual items open | They wait for photos (`checks.waiting_photos_at`); the step reaches In review | `src/mcp/agent-surface.ts` |
-| The photo pass ends | Clean: the waiting items are ticked by its stills. Sent back: they are open again | `src/captures/probador.ts` |
+| `finish` with visual items open | Those that only ask for a thing to be there wait for the initiative's test (`checks.waiting_photos_at`); any other is the run's to prove | `src/mcp/agent-surface.ts` |
+| The close ends | The waiting items are ticked by the verdict's item about them, or stay open | `src/captures/veredicto/ronda.ts` |
 | The run ends, or 20 idle minutes pass | The copy's process, port footprint and database are removed | `endLooks`, `sweepLooks` |
 | The server starts | Copies left by a server that died are removed | `reapLooks`, `scripts/dev.ts` |
 

@@ -10,6 +10,8 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
   reads and writes the stills without the new columns.
 - The final review's photos are taken in a room: `<worktrees>/<project>/_sala_<id>` and a database `<db>_sala_<id>`, both
   registered as footprints. They go by themselves when the branch moves on or the initiative closes.
+- Protocol 2.42: a new tool, `propose_findings`, for the QA run of a close. Nothing to migrate: what was asked and each
+  verdict are events, and an initiative closed before this has no result until it closes again.
 
 ## Machine trouble in sight (PLA-I100)
 
