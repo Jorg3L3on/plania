@@ -15,7 +15,8 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
 - Apply migration `0114_owner_review.sql`: `owner_profile.review`, what a finished initiative opens with («Cómo revisas»
   in Ajustes). Empty reads as «Solo lo que no quedó». Additive, and safe to run twice.
 - An answer to a final review now names the version it was given for. A page left open since before this version
-  does not send it and is refused: reload it. An answer about a version that has moved on is refused too. An approval given
+  does not send it; it goes to the sign-in by itself, and what was written there and not sent is lost. After signing in,
+  answer again. An answer about a version that has moved on is refused too. An approval given
   before this with no version is asked once more before it lands (PLA-I125-7).
 - Protocol 2.43: `add_result` with kind `visual` closes a check about a screen only when it names its `commit`, and only
   with photos of that commit. A check the initiative's test could not settle is the owner's, on the final review: it is
@@ -38,10 +39,11 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
 1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-i125-$(date +%Y%m%d-%H%M).dump`.
 2. **Update the code**, then `pnpm install --frozen-lockfile` (new package: `playwright-core`) and `pnpm build`.
 3. **Migrate**: `pnpm db:migrate` applies `0113_capture_rooms` and `0114_owner_review` and nothing else.
-4. **Restart**: `pnpm server:restart`. Reload any Plania page that was open.
+4. **Restart**: `pnpm server:restart`. Reload any Plania page that was open, and sign in.
 
 **Going back.** Return to the earlier code, `pnpm install`, `pnpm build` and restart. The database can stay as it is: the
-earlier version ignores the new table and columns. Rooms left behind are the `_sala_*` folders and databases.
+earlier version ignores the new table and columns. Every device signs in again after going back, and
+once more after going forward: the two versions do not read each other's sessions. Rooms left behind are the `_sala_*` folders and databases.
 
 ## Machine trouble in sight (PLA-I100)
 

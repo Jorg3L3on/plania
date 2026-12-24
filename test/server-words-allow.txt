@@ -10,7 +10,6 @@ src/lib/scan/patterns.ts | detector data: the diff scanner's personal-data findi
 src/maquinas/llaves.ts | "ejemplo" and "código" are Llave.from enum values the screen matches on (data)
 src/captures/camara/entera.ts | detector false positive: JavaScript run inside the browser (the scroll through the page), no sentence there
 src/captures/sala-viva.ts | detector false positive: JavaScript run inside the browser (finds the element a pin is on), no sentence there
-src/captures/vivo-overlay.ts | detector false positive: JavaScript run inside the browser (the live app's outline and pointing), no sentence there
 src/captures/run.ts | the flagged literals are JavaScript run inside the browser (the login fill, the fill/select action, clickScript), not sentences
 src/maquinas/reader.ts | detector false positive at runIn: the template ${r.stdout}\n${r.stderr} and the code after it read as text; no sentence there
 src/api/places.ts | the Spanish place names are lookup keys (callers pass them in Spanish and old scopes store them); placeEn says them in English

@@ -157,7 +157,9 @@ is different from the copy above:
   taken out of every request and out of every answer, live sockets included, and so are `Clear-Site-Data`,
   `Strict-Transport-Security` and the headers that say who the owner is.
 - Only Plania's page may frame it: `X-Frame-Options` and `frame-ancestors` are replaced in answers to that frame, and
-  nowhere else. A live socket from any other page is refused. The app cannot open tabs from the frame.
+  nowhere else. A live socket from any other page is refused. The app cannot open tabs from the frame: pressing such a
+  link says so. A link of its own to another site, or to a file, leaves the frame on something Plania cannot speak to, and
+  the room offers the way back (PLA-397). The app cannot write to the clipboard from there either.
 - In the frame the browser takes it for another site and keeps none of its cookies, so the proxy keeps them for it. A
   cookie the app writes or reads from a script works only in a tab of its own.
 - HTML pages in the frame carry one script of Plania's (`src/captures/vivo-overlay.ts`) that scrolls to a part and says
@@ -180,6 +182,8 @@ What this does not cover:
   the owner's cookie. With it the app's server can see Plania's pictures by their addresses (screenshots, logos,
   references), and nothing else, until that session ends.
 - A page of the app on a name Plania is on (the tailnet's one name, or a tab of its own at `localhost`) can sign the owner
-  out, by clearing that name's cookies or pushing his out with many of its own. He signs in again; nothing is given away.
+  out, by clearing that name's cookies or pushing his out with many of its own. He signs in again; nothing is given away. With more than 16 KB of cookies on
+  that name the browser gets a 431 instead of Plania until they are cleared: on an iPhone, Ajustes → Safari → Avanzado →
+  Datos de sitios web, or remove the home-screen icon and add it again.
 - A program on this machine can send wrong passwords to the sign-in, and ten in a minute close it for that minute. A page in
   a browser cannot.
