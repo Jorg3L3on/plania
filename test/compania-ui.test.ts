@@ -152,6 +152,7 @@ test("nav (PLA-I123-1): the logo is the home page; the capsule and the phone's t
   const header = html(h(React.Fragment, null, h(nav.Logo!, {}), h(nav.ScreenHeaderNav!, { waiting: 3, brief: 6 })));
   assert.deepEqual([...header.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/", "/", "/te-toca", "/brief"]);
   for (const gone of ["/inbox", "/progreso", "/machine", "/pedir"]) assert.equal(header.includes(`href="${gone}"`), false, gone);
+  assert.match(html(h(nav.Logo!, {})), /aria-label="Proyectos"/, "the logo is named after the page it opens");
   assert.match(header, /data-badge="te-toca"/);
   assert.match(header, /data-badge="brief"/);
   // Each place is an icon with its accessible name; the word that opens beside it is only for the eye (PLA-I124-1).
