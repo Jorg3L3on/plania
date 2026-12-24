@@ -87,15 +87,15 @@ async function deliver(ini: { i: string; url: string; branch: string }, key: str
 const accept = async (key: string, by: "screen" | "auto") => ev(key, one.STEP_ACCEPTED_EVENT, { commit: (await one.stepRangeOf(db, await idOf(key)))?.to ?? null, by });
 
 /** A fake gh for the merge: records every call; `mergeable` is what GitHub says about the pull request. */
-function mergeGh(o: { mergeable?: string; mergeSha?: string } = {}) {
+function mergeGh(o: { mergeable?: string; mergeSha?: string; head?: string } = {}) {
   const calls: string[][] = [];
-  const state = { mergeable: o.mergeable ?? "MERGEABLE", merged: false };
+  const state = { mergeable: o.mergeable ?? "MERGEABLE", merged: false, head: o.head ?? sha("9") };
   const mergeSha = o.mergeSha ?? sha("f");
   releaseGh.run = async (args: string[]) => {
     calls.push(args);
     const json = args[args.indexOf("--json") + 1] ?? "";
     const url = `https://github.com/${args[args.indexOf("--repo") + 1]}/pull/${args[2]}`;
-    if (args[1] === "view" && json.startsWith("baseRefName")) return { ok: true, stdout: JSON.stringify({ baseRefName: "sandbox", state: state.merged ? "MERGED" : "OPEN", headRefOid: sha("9"), url }), stderr: "" };
+    if (args[1] === "view" && json.startsWith("baseRefName")) return { ok: true, stdout: JSON.stringify({ baseRefName: "sandbox", state: state.merged ? "MERGED" : "OPEN", headRefOid: state.head, url }), stderr: "" };
     if (args[1] === "view" && json.startsWith("mergeable")) return { ok: true, stdout: JSON.stringify({ mergeable: state.mergeable, state: "OPEN" }), stderr: "" };
     if (args[1] === "view" && json.startsWith("mergeCommit")) return { ok: true, stdout: JSON.stringify({ mergeCommit: { oid: mergeSha }, url }), stderr: "" };
     if (args[1] === "merge") {
@@ -106,6 +106,11 @@ function mergeGh(o: { mergeable?: string; mergeSha?: string } = {}) {
   };
   return { calls, state, merges: () => calls.filter((c) => c[1] === "merge") };
 }
+/** The owner's «Se ve bien» on the screen, about the version its card shows. */
+const approve = async (id: string, commit: string) => {
+  const r = (await actOnDecision(db, `q-${id}`, { action: "elegir", option: 1, commit } as never)) as Json;
+  assert.equal(r.ok, true, JSON.stringify(r));
+};
 const outcomeOf = (out: { key: string; outcome: string; detail?: string }[], key: string) => out.find((o) => o.key === key);
 
 test("the decision: who lands an initiative on one branch, and what it waits for", () => {
@@ -133,7 +138,7 @@ test("the decision: who lands an initiative on one branch, and what it waits for
 
 test("check 2: under one review per module the owner is asked once every step is accepted, and his «Se ve bien» lands the one pull request", async () => {
   const ini = await initiative("tienda", "Carrito nuevo", 3, 90);
-  const gh = mergeGh();
+  const gh = mergeGh({ head: sha("3") });
   for (const [k, key] of ini.steps.entries()) await deliver(ini, key, sha(String(k + 1)));
   await accept(ini.steps[0]!, "auto");
   await accept(ini.steps[1]!, "auto");
@@ -161,9 +166,7 @@ test("check 2: under one review per module the owner is asked once every step is
   assert.deepEqual(gh.merges(), []);
   assert.deepEqual(await Promise.all(ini.steps.map(statusOf)), ["In review", "In review", "In review"]);
 
-  await answer(db, { project: "tienda", question_id: qs[0].id, answer: MODULE_REVIEW_WORDS.es.ok }, { ...webCtx, tool: "screen.answer" });
-  const landed = outcomeOf(await sweepLandings(db), ini.i);
-  assert.deepEqual([landed?.outcome, landed?.detail], ["landed", sha("f")]);
+  await approve(qs[0].id, sha("3"));
   assert.equal(gh.merges().length, 1, "one merge for the whole initiative");
   assert.deepEqual(gh.merges()[0]!.slice(0, 5), ["pr", "merge", "90", "--repo", "acme/tienda"]);
   assert.ok(gh.merges()[0]!.includes("--match-head-commit"));
@@ -210,9 +213,34 @@ test("PLA-I125-4: an approval lands the version it was given for, and no other",
   assert.equal(await statusOf(ini.steps[0]!), "Merged");
 });
 
+test("PLA-I125-7: a push after the close: approving names the version there is now, or is refused; an answer that named none approves none", async () => {
+  const ini = await initiative("tienda", "Empujada", 1, 98);
+  await deliver(ini, ini.steps[0]!, sha("1"));
+  await accept(ini.steps[0]!, "auto");
+  await ev(ini.i, "close.verdict", { commit: sha("1"), room: null, items: [], dropped: 0, reviewer: "none", stills: [], error: null });
+  const gh = mergeGh({ head: sha("8") });
+  assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.outcome, "asked");
+  const open = async () => (await raw.query(`select id from questions where task_id = $1 and answered_at is null`, [await idOf(ini.i)])).rows.map((r) => r.id as string);
+  const [q] = await open();
+  // Somebody pushes with no delivery: the version there is now has no result.
+  await raw.query(`insert into branches (project_id, name, head_sha, head_at) select project_id, $2, $3, now() + interval '1 second' from tasks where key = $1`, [ini.i, ini.branch, sha("7")]);
+  const say = async (over: Json) => (await actOnDecision(db, `q-${q}`, { action: "elegir", option: 1, ...over } as never)) as Json;
+  assert.equal((await say({})).error, "REVIEW_COMMIT_REQUIRED");
+  assert.equal((await say({ commit: sha("1") })).error, "REVIEW_VERSION_CHANGED");
+  assert.deepEqual(gh.merges(), []);
+  await approve(q!, sha("7"));
+  assert.deepEqual(gh.merges(), [], "GitHub already holds a third one: nothing lands");
+  // An answer stored before versions were kept: he is asked once more, about the version there is.
+  await raw.query(`delete from events where type = 'review.approved' and payload->>'question_id' = $1`, [q]);
+  assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.outcome, "asked");
+  assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.detail, "review_open");
+  assert.equal((await open()).length, 1);
+  assert.deepEqual(gh.merges(), []);
+});
+
 test("check 2: «Quiero cambios» lands nothing; the step that comes back brings a new review, and the old one is withdrawn", async () => {
   const ini = await initiative("tienda", "Buscador", 2, 91);
-  const gh = mergeGh();
+  const gh = mergeGh({ head: sha("a") });
   for (const [k, key] of ini.steps.entries()) {
     await deliver(ini, key, sha(String(k + 3)));
     await accept(key, "auto");
@@ -239,8 +267,7 @@ test("check 2: «Quiero cambios» lands nothing; the step that comes back brings
   const open = (await raw.query(`select id from questions where task_id = $1 and answered_at is null`, [iniId])).rows;
   assert.equal(open.length, 1);
   assert.notEqual(open[0].id, q1.id);
-  await answer(db, { project: "tienda", question_id: open[0].id, answer: MODULE_REVIEW_WORDS.es.ok }, { ...webCtx, tool: "screen.answer" });
-  assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.outcome, "landed");
+  await approve(open[0].id, sha("a"));
   assert.equal(gh.merges().length, 1);
 });
 

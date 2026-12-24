@@ -1,7 +1,7 @@
 // PLA-I125-4: what the owner answers on an initiative's final review, now that Plania tells them what it found
 // (finalResult, src/captures/proof.ts). An answer is about one exact version, the one its result is of:
-//   approve   the answer that lands the initiative. It names the version they looked at, and is refused when the branch
-//             has moved on. Everything not right that they approve anyway is their waiver, written as one.
+//   approve   the answer that lands the initiative. It names the version they looked at, tested or not, and is refused
+//             when the branch has moved on. Everything not right that they approve anyway is their waiver, written as one.
 //   fix       «Arreglarlo»: each thing goes to whoever built it, with its sentence and its proof, in their own ticket.
 //             It does not pass through the product owner: there is nothing left to decide.
 //   waive     «Así está bien»: that thing stays as it is, in that version.
@@ -30,7 +30,7 @@ import { webCtx, writeTx } from "../mcp/tx.js";
 import { createTask, setTask } from "../mcp/writes.js";
 import { ownerName } from "../owner.js";
 import { queueWake, serviceAgent } from "../runner/events.js";
-import { newestDeliveredStep } from "../runner/one-branch.js";
+import { isOneBranch, newestDeliveredStep } from "../runner/one-branch.js";
 import { REVIEW_EV } from "../runner/review-marks.js";
 import { LANDED, ST } from "../state/status.js";
 import { defineWords, say } from "../words.js";
@@ -39,6 +39,7 @@ export const REVIEW_ANSWER_WORDS = defineWords({
   es: {
     moved: "Hay una versión más nueva que la que estabas viendo. Mira su resultado antes de decidir.",
     noCommit: "Vuelve a abrir la revisión: esta respuesta no dice qué versión miraste.",
+    noVersion: "Todavía no sé en qué versión quedó esto, así que no puedo dejarla aprobada. Puedes pedir cambios con tus palabras.",
     notTested: "Todavía no hay un resultado de esta versión del que elegir.",
     unknown: "Eso ya no está entre lo que no quedó. Vuelve a abrir la revisión.",
     nothing: "Elige qué se arregla, o señala algo.",
@@ -60,6 +61,7 @@ export const REVIEW_ANSWER_WORDS = defineWords({
   en: {
     moved: "There is a newer version than the one you were looking at. See its result before you decide.",
     noCommit: "Open the review again: this answer does not say which version you looked at.",
+    noVersion: "I don't know yet which version this ended at, so I cannot record it as approved. You can ask for changes in your own words.",
     notTested: "There is no result of this version to choose from yet.",
     unknown: "That is no longer among what is not right. Open the review again.",
     nothing: "Choose what to fix, or point at something.",
@@ -142,9 +144,10 @@ export async function answerReview(db: Db, p: Project, q: { id: string; taskId: 
   const no = (error: ReviewRefusal["error"], hint: string, status: 400 | 409 = 409, extra: Partial<ReviewRefusal> = {}): ReviewRefusal => ({ error, hint, status, ...extra });
   const [ini] = await db.select().from(tasks).where(eq(tasks.id, q.taskId)).limit(1);
   const r = await finalResult(db, p.slug, ini!.key);
-  // Only a version somebody tested can be told apart from the next one: a review with no result is answered as before.
-  const tested = !!r && r.state !== "waiting";
-  if (tested && !input.commit && input.kind !== "other") return no("REVIEW_COMMIT_REQUIRED", w.noCommit);
+  // PLA-I125-7: tested or not, what is approved is one version: a push after the close left the review with no result, and
+  // an approval that named none landed whatever the branch had become. What already went into the test copy step by step
+  // has no branch of its own, and nothing lands on that answer.
+  if (!input.commit && input.kind !== "other" && (r?.commit || (await isOneBranch(db, ini!.id)))) return no("REVIEW_COMMIT_REQUIRED", r?.commit ? w.noCommit : w.noVersion);
   if (input.commit && !sameCommit(input.commit, r?.commit)) return no("REVIEW_VERSION_CHANGED", w.moved, 409, { commit: r?.commit ?? null });
   const commit = input.commit ? r!.commit! : null;
 

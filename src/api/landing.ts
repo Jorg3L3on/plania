@@ -124,7 +124,7 @@ export function landingDecision(f: LandingFacts): LandingDecision {
 type Ini = Pick<Task, "id" | "key" | "title" | "prUrl" | "status">;
 
 /** The module review asked after the newest delivery of these steps, and how it was answered. */
-async function reviewOf(db: Db, ini: Ini, steps: LandStep[]): Promise<{ state: LandingFacts["review"]; questionId: string | null; stale: string[]; only?: string | null; moved?: string }> {
+async function reviewOf(db: Db, ini: Ini, steps: LandStep[]): Promise<{ state: LandingFacts["review"]; questionId: string | null; stale: string[]; only?: string; moved?: string }> {
   const last = Math.max(0, ...steps.map((s) => s.deliveredAt?.getTime() ?? 0));
   const asked = await db.select({ at: events.createdAt, payload: events.payload }).from(events).where(and(eq(events.taskId, ini.id), eq(events.type, MODULE_REVIEW))).orderBy(desc(events.id));
   const ids = asked.map((a) => (a.payload as { question_id?: unknown }).question_id).filter((x): x is string => typeof x === "string");
@@ -142,9 +142,10 @@ async function reviewOf(db: Db, ini: Ini, steps: LandStep[]): Promise<{ state: L
   if (!OK_ANSWERS.includes(String(current.answer ?? "").trim())) return { state: "other", questionId: current.id, stale };
   // PLA-I125-4: an approval is of one version. The branch moved on after it (a push with no delivery): what they said yes
   // to is not what would land, so they are asked about the version there is now.
+  // One that names no version (an answer from before they were kept) approves none: they are asked again, once.
   const only = await approvedCommit(db, current.id);
-  const head = only ? await initiativeHead(db, ini.id) : null;
-  if (only && head && !sameCommit(only, head)) return { state: "none", questionId: null, stale, moved: head };
+  const head = await initiativeHead(db, ini.id);
+  if (!only || (head && !sameCommit(only, head))) return { state: "none", questionId: null, stale, moved: head ?? "unknown" };
   return { state: "ok", questionId: current.id, stale, only };
 }
 
