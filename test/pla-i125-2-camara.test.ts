@@ -134,14 +134,14 @@ describe("what is stored", () => {
       close: async () => undefined,
     } as unknown as Browser;
     const r = await runCapture(handle.db, { project: "zigzag", checkout: "/x", commit: "abc1234", branch: "main", base_url: BASE, viewports: ["desktop"], views: [{ key: "inicio", label: "Inicio", path: "/inicio", ...view }], actor: ctx.actor } as never, { launch: async () => browser, fetch: (async () => new Response("ok")) as never });
-    const { rows } = await raw.query("select status, error from capture_stills order by taken_at");
+    const { rows } = await raw.query("select status, error, reason, proof from capture_stills order by taken_at");
     return { still: r.stills[0]!, rows, proof };
   };
 
   test("a good photo is stored with where it ended, what was answered and what broke on the way", async () => {
     const { still, rows, proof } = await take({ errors: ["Warning: key"] });
     assert.deepEqual([still.status, still.reason, rows.length, rows[0].status], ["ok", undefined, 1, "ok"]);
-    assert.deepEqual(still.proof, proof);
+    assert.deepEqual([still.proof, rows[0].proof, rows[0].reason], [proof, proof, null]);
   });
 
   const refusals: [string, Screen, string, string, RegExp, object?][] = [
@@ -160,7 +160,7 @@ describe("what is stored", () => {
       assert.deepEqual([still.status, still.reason, still.owner], ["error", reason, owner], still.error ?? "");
       assert.match(still.error ?? "", says);
       assert.doesNotMatch(still.error ?? "", /token/);
-      assert.deepEqual(rows.map((r) => r.status), ["error"]);
+      assert.deepEqual(rows.map((r) => [r.status, r.reason, r.proof?.http_status]), [["error", reason, screen.status ?? 200]]);
       assert.equal(still.proof?.http_status, screen.status ?? 200);
     });
 });

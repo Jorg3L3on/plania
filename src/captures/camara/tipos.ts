@@ -1,7 +1,7 @@
 // PLA-I125-2: the camera behind one interface. The pipeline (src/captures/run.ts), a builder's look and the Mapa ask
 // for a Browser and drive its one page; what is behind it (Playwright, src/captures/camara/playwright.ts) is nobody
 // else's business. Tests pass a fake one.
-import type { FailureReason } from "./motivo.js";
+import type { FailureReason } from "../reasons.js";
 
 export type Viewport = { width: number; height: number; mobile: boolean; scale: number };
 export type Nav = { status: number | null; url: string };

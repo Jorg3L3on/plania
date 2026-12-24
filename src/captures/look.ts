@@ -30,7 +30,7 @@ import { events, footprints, projects, tasks, type Workspace } from "../db/schem
 import { OPEN_INITIATIVE } from "../state/status.js";
 import { photosOnce } from "./once.js";
 import { migrationsMark, slotWithin } from "./look-warm.js";
-import type { Browser, SavedCookie } from "./chrome.js";
+import type { Browser, SavedCookie } from "./camara/tipos.js";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
 import { processCommand } from "../lib/proc-command.js";
 import { supported } from "../lib/system-support.js";

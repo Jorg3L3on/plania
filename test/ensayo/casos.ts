@@ -3,7 +3,7 @@
 // src/captures/run.ts) with a real browser: only the app is made up.
 // The rule (docs/developers.md): no photo fix lands without its case here.
 import assert from "node:assert/strict";
-import { ownerOf, type FailureReason } from "../../src/captures/camara/motivo.js";
+import { ownerOf, type FailureReason } from "../../src/captures/reasons.js";
 import { CameraFailure, type Browser, type LaunchBrowser } from "../../src/captures/camara/tipos.js";
 import { logIn, prepareAccount, shoot, type Exec, type ViewPage } from "../../src/captures/run.js";
 import { VIEWPORTS, type CaptureSettings, type ViewportName } from "../../src/captures/settings.js";

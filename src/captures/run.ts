@@ -12,7 +12,7 @@ import { projects, tasks, type Actor } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { until } from "./camara/esperar.js";
 import { FIXED_JS, MAX_TALL } from "./camara/entera.js";
-import { ownerOf, type FailureReason } from "./camara/motivo.js";
+import { ownerOf, type FailureReason } from "./reasons.js";
 import { launchCamera } from "./camara/playwright.js";
 import { CameraFailure, READY_TIMEOUT_MS, type BrowserPage, type LaunchBrowser, type Nav, type Proof, type SavedCookie, type Waiting } from "./camara/tipos.js";
 import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
@@ -682,8 +682,8 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     };
     const row =
       "png" in r
-        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null })
-        : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null });
+        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null, proof })
+        : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null, reason: r.reason, proof });
     stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true, url: r.url } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}), ...("png" in r && r.links?.length ? { links: r.links } : {}), ...("error" in r ? { reason: r.reason, owner: ownerOf(r.reason) } : {}), ...(proof ? { proof } : {}) });
   };
   const failAll = async (list: CapturePage[], error: string, reason: FailureReason) => {
