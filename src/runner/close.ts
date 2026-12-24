@@ -437,7 +437,7 @@ async function driveCloseQa(
     const run = await (deps.runResult ?? ((id: string) => defaultRunResult(db, id, deps)))(last.run_id);
     if (run && ["queued", "starting", "running"].includes(run.status)) return "waiting";
     const report: CloseReport | null = run?.status === "ok" ? parseCloseReport(run.text, steps.map((s) => s.key)) : null;
-    if (report) return concludeQa(db, p, i, steps, done, report, last.run_id);
+    if (report) return concludeQa(db, p, i, steps, done, report, last.run_id, deps);
     // Skipped or stopped by a hold, or ended without a report: once more, then the owner reviews without it.
     if (queued.length >= QA_RUNS_MAX) {
       await passClose(db, p, i, done, { verdict: "pass", notes: "", findings: [], run_id: last.run_id, error: w.qaNoReport });
@@ -451,13 +451,32 @@ async function driveCloseQa(
   return "queued";
 }
 
-/** «src/agenda/save.ts:14»: a place in the code that anyone can open. */
-const CODE_PLACE = /[\w@/.()[\]-]+\.[a-z]{1,5}:\d+/i;
-async function concludeQa(db: Db, p: Project, i: Initiative, steps: Step[], done: Checked, report: CloseReport, runId: string): Promise<"concluded"> {
+/** «src/agenda/save.ts:14», alone or several with commas; null when it says anything else. */
+function placesOf(where: string): { file: string; line: number }[] | null {
+  const all = where.split(/[,;]\s*/).filter(Boolean).map((x) => /^`?(?:\.\/)?([^\s:`]+):(\d+)(?:[-:]\d+)?`?$/.exec(x.trim()));
+  return all.length && all.every((m) => !!m) ? all.map((m) => ({ file: m![1]!, line: Number(m![2]) })) : null;
+}
+/** PLA-I125-7: a finding stands when every place it names is a line that exists in a file this change touches. One that
+ *  only looks like a place («pantalla /agenda (page.tsx:1)») sent a step back with nothing behind it. */
+async function inTheChange(git: GitFn, repo: string, start: string, commit: string, findings: CloseFinding[]): Promise<CloseFinding[]> {
+  const read = findings.map((f) => ({ f, at: placesOf(f.where) }));
+  if (!read.some((x) => x.at)) return [];
+  const diff = await git(["diff", "--name-only", "--diff-filter=d", "-z", `origin/${start}...${commit}`], repo);
+  const touched = new Set(diff.code === 0 ? diff.stdout.split(/[\0\n]/).filter(Boolean) : []);
+  const lines = new Map<string, number>();
+  for (const file of new Set(read.flatMap((x) => (x.at ?? []).map((a) => a.file)))) {
+    if (!touched.has(file)) continue;
+    // «<commit>:<file>:<lines>»; an empty file has none.
+    const n = await git(["grep", "-I", "-c", "", commit, "--", `:(literal)${file}`], repo);
+    lines.set(file, n.code === 0 ? Number(/:(\d+)\s*$/.exec(n.stdout)?.[1] ?? 0) : 0);
+  }
+  return read.filter((x) => x.at?.every((a) => a.line >= 1 && a.line <= (lines.get(a.file) ?? 0))).map((x) => x.f);
+}
+async function concludeQa(db: Db, p: Project, i: Initiative, steps: Step[], done: Checked, report: CloseReport, runId: string, deps: CloseDeps): Promise<"concluded"> {
   const w = say(CLOSE_WORDS);
   // PLA-I125-3: what the reviewer says about the code stands on its file and line. What it says about a screen stands only
   // on the page (propose_findings): said here instead, nobody confirmed it, so it is dropped and counted.
-  const findings = report.findings.filter((f) => CODE_PLACE.test(f.where));
+  const findings = await inTheChange(deps.git ?? defaultGit, repoPathOf(p.slug, p.settings, deps.env ?? process.env), startBranchOf(p.settings), done.commit, report.findings);
   const dropped = report.findings.length - findings.length;
   const verdict = report.verdict === "fail" && findings.some((f) => f.blocks) ? "fail" : "pass";
   const shown: QaShown = { verdict, notes: "", findings, run_id: runId, ...(dropped ? { dropped } : {}) };

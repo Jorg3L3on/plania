@@ -73,8 +73,9 @@ export type Unopened = { step: string; view: string; viewport: string; owner: st
 /** What one round read, kept beside the photos so a proposal is checked against exactly what was seen. */
 export type Round = { commit: string; room: string; asked: Asked[]; readings: Reading[]; unopened: Unopened[] };
 
-/** What a reviewer may propose: the kinds a page can confirm. The page decides (proponer.ts). */
-export const PROPOSAL_KINDS = ["missing", "disagree", "repeated", "leftover", "covered", "overlap"] as const;
+/** What a reviewer may propose: the kinds a page can confirm. The page decides (proponer.ts). Not missing: the page has
+ *  already said by itself what it does not show, so a proposal of it could never add anything (PLA-I125-7). */
+export const PROPOSAL_KINDS = ["disagree", "repeated", "leftover", "covered", "overlap"] as const;
 export type Proposal = { asked: string; kind: (typeof PROPOSAL_KINDS)[number]; other?: string; text?: string; label?: string; viewport?: string };
 
 /** pending: its run has not ended. ran: it reported. no_report: it ended without one. none: the project has no reviewer. */
