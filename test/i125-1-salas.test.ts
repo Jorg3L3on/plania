@@ -182,6 +182,20 @@ describe("the one reader", () => {
     assert.equal(await initiativeHead(db, i.id), sha("1"));
   });
 
+  test("PLA-I125-7: a close says when it read the branch, which is not when it started", async () => {
+    const i = await initiative("zigzag", [{ view: "a", path: "/a" }]);
+    const put = async (key: string, type: string, payload: Json, when: string) => {
+      await ev(key, type, payload);
+      await raw.query("update events set created_at = $3 where id = (select max(id) from events where task_key = $1 and type = $2)", [key, type, when]);
+    };
+    // A step delivered between the close's start and its fetch, and one more push the fetch read.
+    await put(i.steps[0]!, one.STEP_COMMITS_EVENT, { from: null, to: sha("1"), branch: "x" }, "2026-12-01T10:00:05Z");
+    await put(i.key, "close.started", { branch: "x", commit: sha("2"), read_at: "2026-12-01T10:00:09Z" }, "2026-12-01T10:00:10Z");
+    assert.equal(await initiativeHead(db, i.id), sha("2"));
+    await raw.query("insert into capture_rooms (project_id, task_id, commit, state, created_at) select project_id, id, $2, 'ready', '2026-12-01T10:01:00Z' from tasks where id = $1", [i.id, sha("2")]);
+    assert.equal(await initiativeHead(db, i.id), sha("2"), "so the sweep does not take away the room just made");
+  });
+
   test("two names are one commit by a prefix of seven or more; an unknown one matches nothing", () => {
     assert.equal(sameCommit(sha("a"), sha("a").slice(0, 7)), true);
     assert.equal(sameCommit(sha("a"), sha("b")), false);
@@ -352,6 +366,29 @@ describe("the rooms", { skip: needs({ posix: true }) }, () => {
     assert.notEqual(c.room.id, a.room.id, "at another commit it is another version's");
     assert.equal(git(c.room.path, "rev-parse", "HEAD"), commits[0]);
     assert.equal(existsSync(a.room.path), false);
+  });
+
+  test("PLA-I125-7: what the setup made stays in a room handed back; what the app added goes; a room that lost it is made again", async () => {
+    const i = await initiative("salas", []);
+    const before = await project();
+    const migrate = { ...before.settings.capture!.database!, migrate_command: `${before.settings.capture!.database!.migrate_command} && mkdir -p generado && echo cliente > generado/cliente.js` };
+    const p = { ...before, settings: { ...before.settings, capture: { ...before.settings.capture!, database: migrate } } };
+    const ask = async () => {
+      const r = await prepareRoom(db, { project: p, initiative: i, commit: commits[0]!, clean: true }, deps());
+      assert.ok(r.ok, JSON.stringify(r));
+      return r.room;
+    };
+    const a = await ask();
+    const at = (f: string) => path.join(a.path, f);
+    assert.equal(existsSync(at("generado/cliente.js")), true);
+    writeFileSync(at("generado/de-la-app.txt"), "x");
+    writeFileSync(at("suelta con espacio.txt"), "x");
+    assert.equal((await ask()).id, a.id);
+    assert.deepEqual(["generado/cliente.js", "generado/de-la-app.txt", "suelta con espacio.txt"].map((f) => existsSync(at(f))), [true, false, false]);
+    rmSync(at("generado/cliente.js"));
+    const b = await ask();
+    assert.notEqual(b.id, a.id);
+    assert.equal(existsSync(path.join(b.path, "generado/cliente.js")), true);
   });
 
   test("PLA-I125-7: once the live app has used its data, Plania's own test gets a new room; the owner's next visit gets theirs", async () => {

@@ -17,7 +17,7 @@
 // It fails with a reason from the closed list and whose failure that is (src/captures/reasons.ts), and it expires when the
 // branch moves on or the initiative closes: its folder and its database go, its row and its photos stay.
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 import { and, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
@@ -235,6 +235,8 @@ async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [
       data = fingerprint(made.from ?? "", s.database.migrate_command, s.database.seed_command ?? "");
     }
     lap("database");
+    const file = await madeFile(git, wt);
+    if (file) writeFileSync(file, JSON.stringify((await untracked(git, wt)) ?? []));
     timings.total = now() - t0;
     room = await save(db, p, id, { state: "ready", database, data: own || !database ? data : usedData(data), timings, readyAt: new Date(now()) });
     console.log(`[rooms] ${initiative.key} ready at ${commit.slice(0, 7)} in ${Math.round(timings.total / 100) / 10}s`);
@@ -270,8 +272,20 @@ async function fail(db: Db, p: Project, r: CaptureRoom, e: RoomError, deps: Room
   return (await clean(db, p, row, deps)) ?? row;
 }
 
+const untracked = async (git: GitFn, wt: string): Promise<string[] | null> => {
+  const out = await git(["ls-files", "--others", "--exclude-standard", "--exclude=node_modules", "-z"], wt).catch(() => null);
+  return out?.code === 0 ? out.stdout.split("\0").filter((f) => f && !path.basename(f).startsWith(".env")) : null;
+};
+/** Where a room keeps what its setup added beside the commit's files (a generated client): in git's own folder, so it is
+ *  never one of the files it lists. */
+const madeFile = async (git: GitFn, wt: string): Promise<string | null> => {
+  const out = await git(["rev-parse", "--absolute-git-dir"], wt).catch(() => null);
+  return out?.code === 0 && out.stdout.trim() ? path.join(out.stdout.trim(), "plania-room.json") : null;
+};
+
 /** Whether a room is still the version it was made for: its commit, and the files that commit has. What the app wrote over
- *  is put back while nothing runs there; whole also takes away what it added (never what git ignores). */
+ *  is put back while nothing runs there; whole also takes away what it added since the room was ready (never what git
+ *  ignores), and says no to a room that lost something its setup had made: only making it again brings that back. */
 async function stillThat(git: GitFn, r: CaptureRoom, whole: boolean): Promise<boolean> {
   if (!r.path || !existsSync(r.path)) return false;
   const run = async (...args: string[]) => {
@@ -281,7 +295,14 @@ async function stillThat(git: GitFn, r: CaptureRoom, whole: boolean): Promise<bo
   if ((await run("rev-parse", "HEAD"))?.toLowerCase() !== r.commit) return false;
   if (held.has(r.id)) return true;
   if ((await run("reset", "--hard", r.commit)) === null) return false;
-  if (whole && (await run("clean", "-fd", "-e", ".env*", "-e", "node_modules")) === null) return false;
+  if (whole) {
+    const file = await madeFile(git, r.path);
+    const now = await untracked(git, r.path);
+    if (!file || !existsSync(file) || !now) return false;
+    const made = JSON.parse(readFileSync(file, "utf8")) as string[];
+    if (made.some((f) => !existsSync(path.join(r.path!, f)))) return false;
+    for (const f of now) if (!made.includes(f)) rmSync(path.join(r.path, f), { recursive: true, force: true });
+  }
   return (await run("status", "--porcelain", "--untracked-files=no")) === "";
 }
 

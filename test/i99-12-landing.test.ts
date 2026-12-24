@@ -236,6 +236,25 @@ test("PLA-I125-7: a push after the close: approving names the version there is n
   assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.detail, "review_open");
   assert.equal((await open()).length, 1);
   assert.deepEqual(gh.merges(), []);
+  // And once more if that one is left with none too: a new card each time, never silence.
+  const [again] = await open();
+  await approve(again!, sha("7"));
+  await raw.query(`delete from events where type = 'review.approved' and payload->>'question_id' = $1`, [again]);
+  assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.outcome, "asked");
+  const [third] = await open();
+  assert.ok(third && third !== again);
+  // No other door answers a final review without the version: a thread's reply and the morning brief go the same way.
+  await import("../src/brief/act.js");
+  const { REGISTRY } = await import("../src/brief/actions.js");
+  const { threadAction } = await import("../src/api/thread-actions.js");
+  const { resolveThread } = await import("../src/runner/threads.js");
+  const ref = await resolveThread(db, "tienda");
+  const [m] = (await raw.query(`insert into thread_messages (thread_id, author_agent, author_role, body, question_id) values ($1, 'po', 'product-owner', '¿Se ve bien?', $2) returning id`, [ref.thread.id, third])).rows;
+  const spoken = (await threadAction(db, ref, { message_id: m.id, action: "responder", text: "Se ve bien" })) as Json;
+  assert.equal(spoken.error, "REVIEW_COMMIT_REQUIRED", JSON.stringify(spoken));
+  const brief = (await REGISTRY.answer.run(db, { project: "tienda", id: third } as never, { kind: "question", answered: false, options: ["Se ve bien", "Quiero cambios"] } as never, { option: 1 } as never, "es", {} as never)) as Json;
+  assert.equal(brief.error, "REVIEW_COMMIT_REQUIRED", JSON.stringify(brief));
+  assert.deepEqual(await open(), [third]);
 });
 
 test("check 2: «Quiero cambios» lands nothing; the step that comes back brings a new review, and the old one is withdrawn", async () => {

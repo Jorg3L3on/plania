@@ -131,14 +131,19 @@ describe("a visual item is ticked by photos", () => {
     await raw.query("update capture_stills set side = null, page_key = 'inicio', page_label = 'Inicio' where id = any($1)", [[old, now]]);
     await raw.query("update capture_stills set taken_at = now() + interval '1 minute' where id = $1", [old]);
     const shown = async (o: Json) => (await latestStills(db, P, o))!.pages.find((x) => x.key === "inicio")!.phone.still?.id ?? null;
-    assert.equal(await shown({ taskKey: key }), null, "nothing delivered: no version to show");
+    assert.equal(await shown({ taskKey: key }), old, "nothing delivered yet: the newest there is, which names its commit");
     await raw.query("insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1", [key, JSON.stringify({ from: null, to: COMMIT, branch: "b" })]);
     assert.equal(await shown({ taskKey: key }), now, "the newer photo is of another commit");
     const [{ id: room }] = (await raw.query("insert into capture_rooms (project_id, task_id, commit) select project_id, id, $2 from tasks where key = $1 returning id", [key, COMMIT])).rows;
     assert.equal(await shown({}), old);
     await raw.query("update capture_stills set room_id = $2 where id = $1", [old, room]);
     assert.equal(await shown({}), now);
-    await raw.query("delete from capture_stills where id = any($1)", [[old, now]]);
+    // A photo that failed before anybody knew the commit still says why.
+    const lost = await still(key);
+    await raw.query("update capture_stills set side = null, page_key = 'inicio', page_label = 'Inicio', status = 'error', file = null, error = 'no abre', commit = null, taken_at = now() + interval '2 minutes' where id = $1", [lost]);
+    const failed = (await latestStills(db, P, { taskKey: key }))!.pages.find((x) => x.key === "inicio")!.phone;
+    assert.deepEqual([failed.still?.id, failed.error?.message], [now, "no abre"]);
+    await raw.query("delete from capture_stills where id = any($1)", [[old, now, lost]]);
   });
 
   test("set_check by hand is refused for the builder's run; the owner and a session that is no run keep their way", async () => {

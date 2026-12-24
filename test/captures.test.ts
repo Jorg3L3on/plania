@@ -250,7 +250,7 @@ describe("capture run (fake browser)", () => {
     assert.match(Buffer.from(await img.arrayBuffer()).toString("latin1"), /\/panel\/novias\/n1@390/);
     assert.equal((await app.request(ficha.phone.still.image_url)).status, 401);
     assert.equal((await app.request(`/api/projects/workia/captures/${ficha.phone.still.id}.png`, { headers: jorge() })).status, 404);
-    assert.equal((await read("?task=ZIG-01")).pages[0].desktop.still, null, "nothing delivered yet: no version to show");
+    assert.equal((await read("?task=ZIG-01")).pages[0].desktop.still.task_key, "ZIG-01", "nothing delivered yet: its newest, which names its commit");
     await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{"agent":"t","session_id":"s"}', '{"from":null,"to":"c0ffee1234567890c0ffee1234567890c0ffee12","branch":"b"}' from tasks where key = 'ZIG-01'`);
     assert.equal((await read("?task=ZIG-01")).pages[0].desktop.still.task_key, "ZIG-01");
     assert.equal((await app.request("/api/projects/zigzag/captures?task=ZIG-99", { headers: jorge() })).status, 404);

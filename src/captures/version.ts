@@ -58,7 +58,13 @@ export async function initiativeHead(db: Q, initiativeId: string): Promise<strin
     .from(events)
     .where(and(eq(events.taskId, i.id), inArray(events.type, [CLOSE_EV.started, CLOSE_EV.checked, CLOSE_EV.passed, CLOSE_EV.failed])))
     .orderBy(desc(events.id));
-  const readAt = (when: Date) => closed.find((e) => e.type === CLOSE_EV.started && e.at <= when)?.at;
+  // PLA-I125-7: the event says when the branch was read; one written before it did is as old as its start.
+  const readAt = (when: Date) => {
+    const start = closed.find((e) => e.type === CLOSE_EV.started && e.at <= when);
+    return start && new Date((start.payload as { read_at?: string }).read_at ?? start.at);
+  };
+  const reading = closed.find((e) => e.type === CLOSE_EV.started)?.payload as { commit?: string; read_at?: string } | undefined;
+  if (reading?.read_at) add(reading.commit, new Date(reading.read_at));
   const last = closed.find((e) => e.type !== CLOSE_EV.started);
   if (last) add((last.payload as { commit?: string }).commit, readAt(last.at) ?? last.at);
   // A room that failed may be of a commit the branch never had. One made for the live app was made at the commit known

@@ -27,6 +27,7 @@ import { agentRuns, agents, projects, tasks, type Actor, type Agent, type Projec
 import { checkoutEnv, runCapture, shellExec, type CaptureSummary } from "../captures/run.js";
 import { holdRoom, prepareRoom, sweepRooms } from "../captures/rooms.js";
 import { tieToRoom } from "../captures/store.js";
+import { initiativeHead } from "../captures/version.js";
 import { settleVerdict, testInRoom, verdictLine, type RoundDeps } from "../captures/veredicto/ronda.js";
 import { measuredWaits } from "../captures/waits.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
@@ -255,7 +256,6 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   const start = startBranchOf(p.settings);
   const branch = closeBranchOf(i, steps, delivered, start);
   if (!branch) return machineFail(db, p, i, tries, w.noWorktree("no branch"), "worktree", null);
-  await emitOn(db, p, i, CLOSE_EV.started, { branch, try: tries + 1 });
   closeLog(`${i.key} start on ${branch}${tries ? ` (try ${tries + 1})` : ""}`);
   // The folder: the initiative's own when it builds on one branch. A step's branch is already checked out in that
   // step's folder, and git refuses a second copy of a checked-out branch (every close failed at «worktree add»): the
@@ -266,11 +266,18 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   if (!made.ok) return machineFail(db, p, i, tries, w.noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree", null);
   const cwd = made.path;
   // The branch may have moved since the copy was made: catch up, fast-forward only (never rewrites anything).
+  let readAt = new Date();
   await git(["fetch", "origin", made.branch], cwd);
   await git(["merge", "--ff-only", "FETCH_HEAD"], cwd);
   const rev = await git(["rev-parse", "HEAD"], cwd);
   const head = rev.code === 0 ? rev.stdout.trim() || null : null;
   if (!head) return machineFail(db, p, i, tries, w.noCommit, "commit", null);
+  // PLA-I125-7: what was read is as old as the fetch, not as the close: preparing the folder takes long enough for a push,
+  // and dated before it this very commit read as the old one (its room was swept away). What was heard of while fetching
+  // is older still when this read is on top of it.
+  const heard = await initiativeHead(db, i.id);
+  if (heard && heard !== head && (await git(["merge-base", "--is-ancestor", heard, head], cwd)).code === 0) readAt = new Date();
+  await emitOn(db, p, i, CLOSE_EV.started, { branch, try: tries + 1, commit: head, read_at: readAt.toISOString() });
 
   // 1. The close entries, in the heavy lane, with the app's env values like the QA lane's checks (PLA-I87-23).
   let app: Map<string, string> = new Map();

@@ -44,6 +44,8 @@ const git = async (args: string[]) => {
   // PLA-I125-7: the files the change touches, and how many lines each has at its commit.
   if (args[0] === "diff") return { code: broken ? 128 : 0, stdout: broken ? "" : Object.keys(CHANGED).join("\0"), stderr: "" };
   if (args[0] === "log" && args.includes("--no-merges")) return { code: 0, stdout: (TOUCHED[args.at(-1)!] ?? []).join("\n"), stderr: "" };
+  if (args[0] === "merge") await duringFetch?.();
+  if (args[0] === "merge-base") return { code: older.has(args[2]!) ? 0 : 1, stdout: "", stderr: "" };
   if (args[0] === "grep") { const f = args.at(-1)!.replace(":(literal)", ""); return { code: 0, stdout: `${args.at(-3)}:${f}:${CHANGED[f]}\n`, stderr: "" }; }
   return { code: 0, stdout: "", stderr: "" };
 };
@@ -51,6 +53,9 @@ const CHANGED: Record<string, number> = { "src/agenda/form.tsx": 40, "src/agenda
 // Each delivered range («from..to») and the files its commits touched; and whether git can compare the change.
 const TOUCHED: Record<string, string[]> = {};
 let broken = false;
+// What happens while the close fetches, and the commits its read is on top of.
+let duringFetch: (() => Promise<unknown>) | null = null;
+const older = new Set<string>();
 // The injected runner: queueQa records every run it is asked for; runResult answers what the test says.
 const queued: { qa: string; key: string }[] = [];
 const runs = new Map<string, { status: string; text: string | null }>();
@@ -252,6 +257,25 @@ test("PLA-I125-7: a finding goes back to the step that touched the file, whateve
   assert.deepEqual([await statusOf(a), await statusOf(b), await statusOf(c)], ["In review", "Ready", "In review"]);
   const [failed] = await eventsOf(i.key, "close.failed");
   assert.deepEqual([failed!.step, failed!.qa.findings.map((f: Json) => f.step)], [b, [b, a, c]]);
+});
+
+test("PLA-I125-7: a delivery and a push that arrive while the close reads the branch: what it read is the head, unless it is behind", async () => {
+  const { initiativeHead } = await import("../src/captures/version.js");
+  for (const [to, behind] of [["a", false], ["b", true]] as const) {
+    // Whatever else is due closes first: the hook is this one's.
+    await sweep();
+    const i = await initiative(1);
+    const commit = to.repeat(40);
+    if (!behind) older.add(commit);
+    duringFetch = async () => {
+      duringFetch = null;
+      // A real fetch takes longer than a millisecond, which is as fine as times are read.
+      await new Promise((r) => setTimeout(r, 5));
+      await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [i.steps[0], JSON.stringify({ from: null, to: commit, branch: "x" })]);
+    };
+    await sweep();
+    assert.equal(await initiativeHead(db, await idOf(i.key)), behind ? commit : HEAD);
+  }
 });
 
 test("a QA run that ends without a report is tried once more; then the owner reviews with the photos", async () => {
