@@ -95,8 +95,10 @@ test("with no publish step (trunk), a merged step waits for the release rule, no
   assert.ok(!asked[0]!.includes("Despliegue"), asked[0]!);
 });
 
-test("a project whose release env runs a deploy still waits for it, and still says no deploy was seen", async () => {
-  await settings(PUBLISH);
+// PLA-393: on a trunk project the merge itself deploys. One with an integration branch waits for Publicar first
+// (test/pla393-merged-waits-publish.test.ts).
+test("a trunk project whose release env runs a deploy still waits for it, and still says no deploy was seen", async () => {
+  await settings(TRUNK);
   await raw.query(`insert into env_states (project_id, env, commit, by) values ($1, 'prod', $2, '{"agent":"t","session_id":"s"}')`, [pid, "f".repeat(40)]);
   const key = await mergedStep("Paso que espera el despliegue", "c", 10);
   const t = await turnOfKey(key);

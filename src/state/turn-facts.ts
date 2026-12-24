@@ -11,6 +11,7 @@ import { loadSettings, roleOf } from "../runner/limits.js";
 import { isRunSession, sessionsOf } from "../runner/run-session.js";
 import { agentOfActor, serviceAgent } from "../runner/events.js";
 import { CLOSED, ST, SETTLED, sqlNotIn } from "./status.js";
+import { publishedAtOf } from "./published.js";
 import { orderSteps } from "../mcp/order-steps.js";
 import { turnOf, type TurnInput, type TurnOrNobody } from "./turn.js";
 import { notPersonOwned, parentNotOnHold, workable } from "./workable.js";
@@ -108,6 +109,8 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
   const truth = merged.length ? await readDeployTruth(db, p.id) : null;
   // PLA-207: how a merged step of this project gets released (TurnInput.release).
   const release: TurnInput["release"] = !merged.length || !(await releasesByBranch(db, p)) ? "deploy" : p.settings.release?.from ? "publish" : "branch";
+  // PLA-393: a host deploys only what is published: until then a merged step waits for the owner's Publicar too.
+  const published = release === "deploy" && p.settings.release?.from ? await publishedAtOf(db, p, merged) : null;
   if (truth?.state === "error") {
     const prs = await db
       .select({ taskId: pullRequests.taskId, sha: pullRequests.mergeSha, at: pullRequests.mergedAt })
@@ -211,7 +214,8 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       deployFailed: failedOf.get(t.id) ?? null,
       handedBack: worker && handedBack.get(t.key)?.agent === worker.slug ? handedBack.get(t.key)! : null,
       stalled: stalled ? { agent: stall.agent, text: stall.said } : null,
-      release,
+      release: published?.get(t.id) === null ? "publish" : release,
+      publishedAt: published?.get(t.id) ?? null,
     };
     const turn = turnOf(input, now);
     return turn ? [{ key: t.key, id: t.id, title: t.title, status: t.status, statusChangedAt: input.statusChangedAt, turn, worker }] : [];
