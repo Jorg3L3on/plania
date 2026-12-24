@@ -1,10 +1,12 @@
 // PLA-I125-5: the app itself, in a frame at its own size (desktop or phone) scaled to the room there is. It tells the
 // app's page where to go and what to outline, and hears what was touched (lib/sala.ts). An app that does not let itself be
-// framed never speaks: the frame says so and offers a tab.
+// framed never speaks: the frame says so and offers a tab. One that spoke and then opened something that does not (another
+// site, a file) is only away: the frame offers the way back (PLA-397).
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { SalaRead } from "@/lib/api";
 import { encajar, leToca, lugarNota, oir, pasoHacia, salaWords, type Picked, type Width } from "@/lib/sala";
 import { CnIcon } from "../cn-icons";
+import { Btn } from "../parts";
 import { Nota } from "./nota";
 
 type Lugar = SalaRead["asked"][number]["places"][number];
@@ -24,18 +26,20 @@ type Props = {
   onPointing: (on: boolean) => void;
   onPart: (id: string, ok: boolean) => void;
   onUsed: () => void;
+  /** He pressed a link that opens a tab, which the frame does not allow. */
+  onTab: () => void;
   onPicked: (p: Picked, note: string) => void;
   /** Whether the app lets itself be seen here. */
   onRefused: (refused: boolean) => void;
 };
 
-export function Marco({ ref, url, title, width, first, pointing, onPointing, onPart, onUsed, onPicked, onRefused }: Props) {
+export function Marco({ ref, url, title, width, first, pointing, onPointing, onPart, onUsed, onTab, onPicked, onRefused }: Props) {
   const w = salaWords();
   const origin = new URL(url).origin;
   const frame = useRef<HTMLIFrameElement>(null);
   const room = useRef<HTMLDivElement>(null);
   const [space, setSpace] = useState({ w: 0, h: 0 });
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<false | "never" | "away">(false);
   const [picked, setPicked] = useState<Picked | null>(null);
   // Fixed for the life of the frame: another src would load the app again and lose what he was doing.
   const [src] = useState(() => origin + (first?.place.path ?? "/"));
@@ -71,12 +75,23 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
     }
   }, [tell, onPart]);
 
+  /** Puts the app back in the frame; its page speaks when it is there. */
+  const load = (path: string) => {
+    if (frame.current) frame.current.src = origin + path;
+  };
+  const back = () => {
+    going.current = shown.current && { ...shown.current, followed: false };
+    load(shown.current?.place.path ?? "/");
+  };
+
   useImperativeHandle(ref, () => ({
     show(place, id) {
       going.current = { place, id, followed: false };
       shown.current = { place, id };
       setPicked(null);
-      step();
+      // Where it is now, nothing of the app is there to be told.
+      if (refused === "away") load(place.path);
+      else step();
     },
   }));
 
@@ -92,7 +107,8 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
         setPicked(null);
         if (pointing) tell({ type: "point", on: true });
         step(true);
-      } else if (m.type === "hidden") setRefused(true);
+      } else if (m.type === "hidden") setRefused("never");
+      else if (m.type === "tab") onTab();
       else if (m.type === "part") onPart(m.id, m.ok);
       else if (m.type === "used") onUsed();
       else if (m.type === "escape") {
@@ -102,14 +118,14 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
     };
     window.addEventListener("message", hear);
     return () => window.removeEventListener("message", hear);
-  }, [origin, pointing, tell, step, onPart, onUsed, onPointing]);
+  }, [origin, pointing, tell, step, onPart, onUsed, onTab, onPointing]);
 
   useEffect(() => {
     tell({ type: "point", on: pointing });
     if (!pointing) setPicked(null);
   }, [pointing, tell]);
   useEffect(() => () => clearTimeout(wait.current), []);
-  useEffect(() => onRefused(refused), [refused, onRefused]);
+  useEffect(() => onRefused(!!refused), [refused, onRefused]);
   // At another size the page is laid out again: the part he was looking at comes back into view, if he is still there.
   const shown = useRef<{ place: Lugar; id: string } | null>(first);
   useEffect(() => {
@@ -145,13 +161,22 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
           style={{ width: fit.w, height: fit.h, transform: `translateX(-50%) scale(${fit.scale})`, ...(refused ? { visibility: "hidden" } : {}) }}
           onLoad={() => {
             clearTimeout(wait.current);
-            if (!spoke.current) wait.current = setTimeout(() => setRefused(true), SPEAK_MS);
+            if (!spoke.current) wait.current = setTimeout(() => setRefused(spokeOnce.current ? "away" : "never"), SPEAK_MS);
             spoke.current = false;
           }}
           data-frame={width}
         />
-        {refused && (
-          <div className="sala-aviso" role="status" data-refused>
+        {refused === "away" && (
+          <div className="sala-aviso" role="status" data-refused="away">
+            <h2>{w.away}</h2>
+            <p>{w.awayHint}</p>
+            <Btn kind="primary" onClick={back} data-control="sala-regresar">
+              {w.backToApp}
+            </Btn>
+          </div>
+        )}
+        {refused === "never" && (
+          <div className="sala-aviso" role="status" data-refused="never">
             <h2>{w.refused}</h2>
             <p>{w.refusedHint}</p>
             <a className="cor-btn primary" href={src} target="_blank" rel="noreferrer">

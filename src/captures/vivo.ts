@@ -171,8 +171,7 @@ export function mayAsk(q: { method?: string; headers: http.IncomingHttpHeaders }
   return h.origin === undefined || own(h.origin);
 }
 
-function proxy(f: FrontInput, names: () => string[]): http.Server {
-  const jar = f.framed ? cookieJar() : null;
+function proxy(f: FrontInput, names: () => string[], jar: ReturnType<typeof cookieJar> | null): http.Server {
   const own = (req: http.IncomingMessage) => (origin: string) => toCopyOrigin(origin, req.socket.localPort ?? 0, f.target, names()) === `http://localhost:${f.target}`;
   /** From this machine, and asked by a name this proxy answers to: a page elsewhere cannot reach it by pointing its own
    *  name here, and the copy never opens on the name of Plania's page. */
@@ -311,23 +310,43 @@ export function realTailscale(): Tailscale | null {
 // takes any free one only when that one is busy.
 export const VIVO_BASE = 4300;
 export const vivoPort = (slug: string): number => VIVO_BASE + ([...slug].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 100);
-const listenOn = (server: http.Server, port: number) =>
+const listenOn = (server: http.Server, port: number, host: string) =>
   new Promise<boolean>((resolve, reject) => {
     const fail = (e: NodeJS.ErrnoException) => (e.code === "EADDRINUSE" && port !== 0 ? resolve(false) : reject(e));
     server.once("error", fail);
-    server.listen(port, "127.0.0.1", () => {
+    server.listen(port, host, () => {
       server.off("error", fail);
       resolve(true);
     });
   });
 
+/** PLA-399: the same proxy on both of this machine's own addresses, or on neither: a browser tries ::1 first for
+ *  en-vivo.localhost, and the app's own server could be listening there, without the proxy in between. */
+async function holdBoth(make: () => http.Server, first: number): Promise<{ port: number; servers: http.Server[] }> {
+  for (const wanted of [first, 0, 0, 0, 0, 0]) {
+    const four = make();
+    if (!(await listenOn(four, wanted, "127.0.0.1"))) continue;
+    const port = (four.address() as AddressInfo).port;
+    const six = make();
+    try {
+      if (await listenOn(six, port, "::1")) return { port, servers: [four, six] };
+    } catch (e) {
+      // A machine without IPv6 has nothing to hold there.
+      if (["EADDRNOTAVAIL", "EAFNOSUPPORT"].includes((e as NodeJS.ErrnoException).code ?? "")) return { port, servers: [four] };
+      four.close();
+      throw e;
+    }
+    four.close();
+  }
+  throw new Error("no free port for the live app");
+}
+
 /** Puts the proxy in front of a copy: on its own port of 4300-4399 by name (any free one when that is busy), and on the
  *  tailnet when the machine has Tailscale. */
 export async function openFront(name: string, f: FrontInput): Promise<Front> {
   let tailnet_url: string | null = null;
-  const server = proxy(f, () => [ROOM_HOST, ...(tailnet_url ? [new URL(tailnet_url).hostname] : [])]);
-  if (!(await listenOn(server, vivoPort(name)))) await listenOn(server, 0);
-  const port = (server.address() as AddressInfo).port;
+  const jar = f.framed ? cookieJar() : null;
+  const { port, servers } = await holdBoth(() => proxy(f, () => [ROOM_HOST, ...(tailnet_url ? [new URL(tailnet_url).hostname] : [])], jar), vivoPort(name));
   const ts = deps.tailscale === undefined ? realTailscale() : deps.tailscale;
   tailnet_url = ts ? await ts.on(port, `http://127.0.0.1:${port}`).catch(() => null) : null;
   return {
@@ -338,9 +357,11 @@ export async function openFront(name: string, f: FrontInput): Promise<Front> {
     // requests) for as long as it stays open, and close() waited for them: a later delivery's photo pass, which stops
     // this proxy with the old copy, waited 1266 s. Every connection is ended first, and the wait is bounded.
     async close() {
-      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-      server.closeAllConnections?.();
-      for (const s of upgraded.get(server) ?? []) s.destroy();
+      const closed = Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
+      for (const server of servers) {
+        server.closeAllConnections?.();
+        for (const s of upgraded.get(server) ?? []) s.destroy();
+      }
       await Promise.race([closed, new Promise<void>((resolve) => setTimeout(resolve, STOP_WAIT_MS).unref?.())]);
       if (ts && tailnet_url) await ts.off(port).catch(() => undefined);
     },

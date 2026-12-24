@@ -1611,7 +1611,7 @@
     "knip(exports)": 3
   },
   "ui/src/lib/live-stream.ts": {
-    "knip(exports)": 2
+    "knip(exports)": 1
   },
   "ui/src/lib/machine.ts": {
     "knip(exports)": 1

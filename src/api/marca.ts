@@ -46,9 +46,7 @@ async function guard(c: Context, next: () => Promise<void>) {
 }
 marcaRoutes.use(BASE, guard);
 marcaRoutes.use(`${BASE}/*`, guard);
-marcaRoutes.use("/projects/:slug/marca/plan", guard);
-marcaRoutes.use("/projects/:slug/marca/zip", guard);
-marcaRoutes.use("/projects/:slug/marca/pedido", guard);
+marcaRoutes.use("/projects/:slug/marca/*", guard);
 
 function fail(c: Context, e: unknown): Response {
   if (e instanceof LogoError) return c.json({ error: e.code, message: e.message }, e.status);

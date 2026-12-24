@@ -52,7 +52,7 @@ export const SALA_WORDS = defineWords({
     turnOn: "Encenderla",
     stopped: {
       none: "La app no está encendida.",
-      left: "Se apagó porque cerraste su página.",
+      left: "Se apagó sola porque esta página dejó de estar a la vista.",
       idle: "Se apagó porque nadie la usó en 20 minutos.",
       limit: "Se apagó porque llevaba 2 horas encendida.",
       closed: "La app está apagada.",
@@ -66,6 +66,10 @@ export const SALA_WORDS = defineWords({
     refused: "Esta app no se deja ver dentro de otra página.",
     refusedHint: "Ábrela en otra pestaña: es la misma copia y ya entraste. Para señalar algo, usa las fotos.",
     newTab: "Abrir en otra pestaña",
+    away: "La app abrió una página que aquí no se puede ver.",
+    awayHint: "Puede ser otro sitio o un archivo. La app sigue encendida, con lo que hiciste.",
+    backToApp: "Volver a la app",
+    tabLink: "Ese enlace abre otra pestaña, y desde aquí no se abre.",
     noPhone: "Para verla desde aquí, la máquina donde corre Plania necesita Tailscale.",
     failedRead: "No se pudo leer la app en vivo.",
     // Señalar
@@ -89,7 +93,7 @@ export const SALA_WORDS = defineWords({
     inApp: "en la app",
     savingPhoto: "guardando su foto…",
     full: "Ya señalaste 12 cosas. Manda estas primero.",
-    marksGo: "Se mandan con tu respuesta «Quiero cambios».",
+    marksGo: "Se mandan cuando pidas los cambios en la revisión.",
     backWith: (n: number) => (n === 1 ? "Volver a la revisión con 1 cosa señalada" : `Volver a la revisión con ${n} cosas señaladas`),
     okHeld: "Señalaste algo que cambiar. Elige «Quiero cambios», o quita lo señalado para aprobar.",
   },
@@ -136,7 +140,7 @@ export const SALA_WORDS = defineWords({
     turnOn: "Turn it on",
     stopped: {
       none: "The app is not on.",
-      left: "It went off because you closed its page.",
+      left: "It went off by itself because this page was out of sight.",
       idle: "It went off because nobody used it for 20 minutes.",
       limit: "It went off because it had been on for 2 hours.",
       closed: "The app is off.",
@@ -150,6 +154,10 @@ export const SALA_WORDS = defineWords({
     refused: "This app does not let itself be shown inside another page.",
     refusedHint: "Open it in another tab: it is the same copy, already signed in. To point at something, use the pictures.",
     newTab: "Open in another tab",
+    away: "The app opened a page that cannot be seen here.",
+    awayHint: "It may be another site or a file. The app is still on, with what you did.",
+    backToApp: "Back to the app",
+    tabLink: "That link opens another tab, and it does not open from here.",
     noPhone: "To see it from here, the machine Plania runs on needs Tailscale.",
     failedRead: "The live app could not be read.",
     point: "Point at something",
@@ -172,7 +180,7 @@ export const SALA_WORDS = defineWords({
     inApp: "in the app",
     savingPhoto: "saving its picture…",
     full: "You already pointed at 12 things. Send these first.",
-    marksGo: "They go with your answer «Quiero cambios».",
+    marksGo: "They go when you ask for the changes in the review.",
     backWith: (n: number) => (n === 1 ? "Back to the review with 1 thing pointed at" : `Back to the review with ${n} things pointed at`),
     okHeld: "You pointed at something to change. Choose the changes, or remove the marks to approve.",
   },
@@ -191,7 +199,7 @@ export function direccionDe(s: Pick<SalaRead, "local_url" | "tailnet_url">, at: 
 // ---- Heard from the app's page. It runs the app's own code, so everything in it is checked and cut to size.
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Picked = { route: string; selector: string; text: string; kind: Kind; box: Rect; seen: Rect; page: { w: number; h: number }; viewport: { w: number; h: number } };
-export type Heard = { type: "ready" | "route" | "used" | "hidden" | "escape"; route: string } | { type: "part"; route: string; id: string; ok: boolean } | ({ type: "picked" } & Picked);
+export type Heard = { type: "ready" | "route" | "used" | "hidden" | "escape" | "tab"; route: string } | { type: "part"; route: string; id: string; ok: boolean } | ({ type: "picked" } & Picked);
 
 const KINDS: readonly string[] = Object.keys(SALA_WORDS.es.kinds);
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\s\p{C}\p{Zl}\p{Zp}]+/gu, " ").trim().slice(0, max) : "");
@@ -218,6 +226,7 @@ export function oir(e: { data: unknown; origin: string; source: unknown }, from:
     case "used":
     case "hidden":
     case "escape":
+    case "tab":
       return { type: m.type, route };
     case "part":
       return { type: "part", route, id: text(m.id, 80), ok: m.ok === true };
@@ -236,8 +245,8 @@ export function oir(e: { data: unknown; origin: string; source: unknown }, from:
 }
 
 /** PLA-394: whether a message is the owner's doing now. The app's page can send any of them at any time: a thing touched, or
- *  the wish to stop, counts only while he is pointing. */
-export const leToca = (m: Heard, pointing: boolean): boolean => pointing || (m.type !== "picked" && m.type !== "escape");
+ *  the wish to stop, counts only while he is pointing. While he points the app hears no touch, so no link of it is his. */
+export const leToca = (m: Heard, pointing: boolean): boolean => (pointing ? m.type !== "tab" : m.type !== "picked" && m.type !== "escape");
 
 /** What to tell the page so it shows a place, once it has spoken at route. followed: its link was already taken. */
 export function pasoHacia(place: Lugar, id: string, route: string | null, followed: boolean): ({ type: string } & Record<string, unknown>) | null {

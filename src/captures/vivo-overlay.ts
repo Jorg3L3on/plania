@@ -83,7 +83,7 @@ const SOURCE = `(function () {
       if (b.scrollHeight > b.clientHeight && /auto|scroll/.test(getComputedStyle(b).overflowY)) bring(b, b.getBoundingClientRect().top, b.clientHeight);
     bring(window, 0, innerHeight);
   };
-  var looking = 0;
+  var looking = 0, partOn = null;
   var part = function (m) {
     var mine = ++looking, until = Date.now() + 8000;
     var look = function () {
@@ -92,6 +92,7 @@ const SOURCE = `(function () {
       if (!el && Date.now() < until) return void setTimeout(look, 200);
       if (el) {
         reach(el);
+        partOn = location.pathname;
         outline('part', el);
       }
       say('part', { id: m.id, ok: !!el });
@@ -184,6 +185,12 @@ const SOURCE = `(function () {
     if (!on) { outline('hover', null); outline('picked', null); }
   };
 
+  // PLA-397: the frame lets no tab open, and the app does not know: Plania's page says it, or the link looks broken.
+  window.addEventListener('click', function (e) {
+    var a = !pointing && !e.defaultPrevented && e.target && e.target.closest && e.target.closest('a[href]');
+    if (a && a.target && a.target !== '_self') say('tab');
+  });
+
   // ---- Told by Plania's page
   window.addEventListener('message', function (e) {
     var m = e.data;
@@ -208,7 +215,13 @@ const SOURCE = `(function () {
   var ready = function () {
     say('ready');
     var was = route();
-    setInterval(function () { if (route() !== was) { was = route(); say('route'); } }, 400);
+    setInterval(function () {
+      if (route() === was) return;
+      was = route();
+      // PLA-397: an app that changes page without loading may keep the very element (its <main>): the outline was of the other page.
+      if (partOn !== null && partOn !== location.pathname) { partOn = null; outline('part', null); }
+      say('route');
+    }, 400);
     // An app that hides itself when it sees it is framed.
     setTimeout(function () {
       var s = document.body && getComputedStyle(document.body);

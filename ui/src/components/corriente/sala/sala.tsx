@@ -3,7 +3,7 @@
 // optional: the review decides the same without it.
 //   <Sala slug="tienda" initiative="TND-I9" asked="TND-I9-2" onClose={…} />
 //   actions   what to offer on the asked thing being looked at (the review's own verdict buttons go here).
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, type SalaRead } from "@/lib/api";
@@ -50,6 +50,12 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
     [cache, slug, initiative, pagina],
   );
 
+  // PLA-397: it opens at its top. The card is long on a phone and its scroll stayed, below the app.
+  // A block, not its value: where scrollTo answers a promise React would call it on the way out, and the screen goes blank.
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, []);
+
   const s = read.data;
   const marks = useMarcas(slug, initiative);
   const [chosen, setChosen] = useState<string | null>(asked ?? null);
@@ -83,6 +89,7 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
   };
   const onPart = useCallback((id: string, ok: boolean) => setPart((p) => (!p || p.id === id ? { id, state: ok ? "here" : "missing" } : p)), []);
   const onUsed = useCallback(() => void api.salaUsar(slug, initiative).catch(() => undefined), [slug, initiative]);
+  const onTab = useCallback(() => void toast.info(salaWords().tabLink, { id: "sala-tab" }), []);
   const onPicked = (p: Picked, note: string) => {
     if (!s) return;
     const marca = marcaDe(p, { width, note, view: where?.view ?? null, commit: s.commit, account: s.signed_in ? s.user : null });
@@ -151,6 +158,7 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
               onPointing={setPointing}
               onPart={onPart}
               onUsed={onUsed}
+              onTab={onTab}
               onPicked={onPicked}
               onRefused={setRefused}
             />

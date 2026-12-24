@@ -61,14 +61,14 @@ describe("Plania's page", () => {
     assert.equal((await send("GET", "/api/session")).status, 204);
     assert.equal((await send("PUT", "/api/language", { language: "es" })).status, 200);
     for (const url of ["/api/events", "/api/export-all", "/api/company/export.tar?lessons=1&references=0"]) {
-      const r = await load(conVer(url));
+      const r = await load(await conVer(url));
       await r.body?.cancel();
       assert.equal(r.status, 200, url);
       assert.equal((await load(url)).status, 401, `${url} without its key`);
     }
     assert.equal((await send("POST", "/api/logout")).status, 204);
     soltarLlave();
-    assert.deepEqual([[...stores.get(PLANIA)!], conVer("/api/events")], [[], "/api/events"]);
+    assert.deepEqual([[...stores.get(PLANIA)!], await conVer("/api/events")], [[], "/api/events"]);
   });
 
   test("the app's page on another port of the same host has the cookie and not the key: it does nothing", async () => {
@@ -87,7 +87,7 @@ describe("Plania's page", () => {
       const name = f.replaceAll("\\", "/");
       text.split("\n").forEach((line, i) => {
         if (/(?<![\w.])fetch\(/.test(line) && !/^\s*(\/\/|\*)/.test(line)) around.push(`${name}: ${line.trim()}`);
-        if (/new EventSource\((?!conVer\()|sendBeacon\(/.test(line)) around.push(`${name}:${i + 1}`);
+        if (/new EventSource\((?!url\)\))|sendBeacon\(/.test(line)) around.push(`${name}:${i + 1}`);
         if (/href=\{(HELP_REPORT_URL|EXPORT_ALL_URL|zipUrl\()/.test(line)) around.push(`${name}:${i + 1}`);
       });
     }

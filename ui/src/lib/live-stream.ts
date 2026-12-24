@@ -25,6 +25,43 @@ export type SourceLike = {
   close(): void;
 };
 
+/** PLA-399: a source whose address is not known yet (its key is being asked for): connecting until it is, and closed when
+ *  it cannot be had, so the stream tries again as with any other. */
+export function sourceAt(url: string | Promise<string>, make: (url: string) => SourceLike): SourceLike {
+  if (typeof url === "string") return make(url);
+  let real: SourceLike | null = null;
+  let closed = false;
+  const listeners: Parameters<SourceLike["addEventListener"]>[] = [];
+  const self: SourceLike = {
+    get readyState() {
+      return closed ? CLOSED : (real?.readyState ?? CONNECTING);
+    },
+    addEventListener(...l) {
+      if (real) real.addEventListener(...l);
+      else listeners.push(l);
+    },
+    onerror: null,
+    close() {
+      closed = true;
+      real?.close();
+    },
+  };
+  url.then(
+    (to) => {
+      if (closed) return;
+      real = make(to);
+      for (const l of listeners) real.addEventListener(...l);
+      real.onerror = (e) => self.onerror?.(e);
+    },
+    () => {
+      if (closed) return;
+      closed = true;
+      self.onerror?.(undefined as never);
+    },
+  );
+  return self;
+}
+
 export type Timer = { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void };
 
 export const LIVE_TIMING = {

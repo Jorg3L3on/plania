@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { conVer } from "@/lib/llave";
+import { descarga } from "@/lib/llave";
 import { ApiError, api, type OrgMember, type OrgProject, type PackageSource, type TeamView } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
@@ -364,7 +364,7 @@ export const CompaniaPage = ({ links }: { links: EquiposLinks }) => {
   const onceGo = useOnce({ sticky: true });
   const go = useMutation({ mutationFn: () => api.importCompany(src!, choices) });
   const files = ex.data?.files ?? [];
-  const href = conVer(`/api/company/export.tar?lessons=${withL ? 1 : 0}&references=${withR ? 1 : 0}`);
+  const href = `/api/company/export.tar?lessons=${withL ? 1 : 0}&references=${withR ? 1 : 0}`;
   const tick = (label: string, on: boolean, set?: (v: boolean) => void, control?: string) => (
     <label className="cor-check eqs-tick" data-inline-ok>
       <input type="checkbox" checked={on} disabled={!set} onChange={(e) => set?.(e.target.checked)} data-control={control} />
@@ -448,7 +448,7 @@ export const CompaniaPage = ({ links }: { links: EquiposLinks }) => {
             <li className="warn">{w.b5}</li>
           </ul>
           {tab === "export" ? (
-            <a className="cor-btn primary" href={href} download="compania.tar" data-control="guardar-archivo">
+            <a className="cor-btn primary" {...descarga(href)} data-control="guardar-archivo">
               {w.saveFile}
             </a>
           ) : (

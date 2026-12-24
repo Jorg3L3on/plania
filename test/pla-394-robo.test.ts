@@ -14,7 +14,7 @@ import { bareRequest, resetTestDb, useTestEnv } from "./helpers.js";
 useTestEnv();
 const { app } = await import("../src/app.js");
 const { makeDb } = await import("../src/db/client.js");
-const { loadInstallState } = await import("../src/install-state.js");
+const { forgetRevoked, loadRevoked } = await import("../src/auth/revoked.js");
 const { hashPassword } = await import("../src/auth/password.js");
 
 let raw: pg.Client;
@@ -88,12 +88,12 @@ describe("the owner's cookie in the hands of an app's server", () => {
     for (const [how, headers] of Object.entries(forged(stolen))) {
       for (const path of ["/api/session", "/api/projects", "/api/inbox", "/api/events", "/api/export-all", "/api/export/nada.json", "/api/help-report", "/api/company", "/api/company/export.tar", "/api/threads", "/api/screen/te-toca", "/api/delegation", "/api/session?ver=nada"]) {
         const r = await call(at, "GET", path, headers);
-        if (r.status !== 401 && r.status !== 404) inside.push(`${how}: GET ${path} ${r.status}`);
+        if (![401, 403, 404].includes(r.status)) inside.push(`${how}: GET ${path} ${r.status}`);
         if (r.headers["x-plania-page"] || r.headers["x-plania-view"]) inside.push(`${how}: GET ${path} gave a key`);
       }
       for (const [method, path, body] of [["PUT", "/api/language", '{"language":"en"}'], ["POST", "/api/screen/stop", "{}"], ["POST", "/api/projects/nada/release/ship", "{}"], ["POST", "/api/delegation", '{"enabled":true}'], ["POST", "/api/sessions/end-all", "{}"]] as const) {
         const r = await call(at, method, path, { ...headers, ...JSON_TYPE }, body);
-        if (r.status !== 401) inside.push(`${how}: ${method} ${path} ${r.status}`);
+        if (![401, 403].includes(r.status)) inside.push(`${how}: ${method} ${path} ${r.status}`);
       }
       // Nor can it sign him out.
       await call(at, "POST", "/api/logout", headers);
@@ -188,7 +188,8 @@ describe("ending a session", () => {
   // The list is read again from the database, as a start does.
   async function restart(): Promise<void> {
     const { db, close } = makeDb();
-    await loadInstallState(db);
+    forgetRevoked();
+    await loadRevoked(db);
     await close();
   }
 });

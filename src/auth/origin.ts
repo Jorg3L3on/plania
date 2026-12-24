@@ -27,6 +27,18 @@ function hostsOf(req: Request): string[] {
   return [req.headers.get("Host") ?? new URL(req.url).host, ...(forwarded ? [forwarded] : [])].map((h) => h.toLowerCase());
 }
 
+/** PLA-399: the names Plania answers on. A page elsewhere can point its own name at 127.0.0.1 (DNS rebinding) and be, to the
+ *  browser, a page of that name's: it could try passwords and use up his tries. So only this machine's names, its tailnet's
+ *  (*.ts.net: Tailscale gives those out, nobody else can point one here; the exact name is not asked for, since a
+ *  Tailscale that does not answer would leave the phone out) and that of PLANIA_PUBLIC_URL, for another proxy in front. */
+function isOurs(host: string): boolean {
+  const name = host.replace(/:\d+$/, "");
+  if (name === ROOM_HOST) return false;
+  if (/^(localhost|127\.0\.0\.1|\[::1\]|([a-z0-9-]+\.)+localhost|([a-z0-9-]+\.)+ts\.net)$/.test(name)) return true;
+  const configured = process.env.PLANIA_PUBLIC_URL?.trim();
+  return !!configured && URL.canParse(configured) && new URL(configured).hostname === name;
+}
+
 /** The origin of the page asking when it is Plania's own, else null. */
 export function ownPage(req: Request): string | null {
   const origin = req.headers.get("Origin");
@@ -51,7 +63,7 @@ const hasBody = (h: Headers): boolean => {
 const DOORS = new Set(["/api/login", "/api/first-start", "/api/logout"]);
 
 export const ownPageOnly: MiddlewareHandler = async (c, next) => {
-  if (hostsOf(c.req.raw).some((h) => h.replace(/:\d+$/, "") === ROOM_HOST)) return c.json({ error: "FOREIGN_ORIGIN" }, 403);
+  if (!hostsOf(c.req.raw).every(isOurs)) return c.json({ error: "FOREIGN_ORIGIN", hint: "Plania does not answer on this name; a proxy of your own goes in PLANIA_PUBLIC_URL" }, 403);
   const session = sessionIn(c.req.header("Cookie"));
   const h = c.req.raw.headers;
   if (!session) {
