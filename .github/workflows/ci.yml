@@ -1,10 +1,10 @@
 name: CI
 
-# PLA-210: the check every pull request must pass, on Linux only, in about two minutes: both type-checks and the screen
-# build, the short list of critical tests (test/critical.txt), and the canary, as two jobs side by side. The full
-# suite (pnpm test, 378 files, about 15 minutes) runs on the owner's Mac before a merge and in full.yml before a
-# release. macOS left CI here: the owner runs on a Mac, so every macOS-only test runs there. main is not built again
-# after a merge: the pull request's run is the record. (Before PLA-210: PLA-I2-15, every system on every change.)
+# PLA-210: the check every pull request must pass, on Linux only, in about a minute: lint, both type-checks and the
+# screen build, the short list of critical tests (test/critical.txt), and the canary, on separate runners side by side.
+# The full suite (pnpm test) runs on the owner's Mac before a merge and in full.yml before a release. macOS left CI
+# here: the owner runs on a Mac, so every macOS-only test runs there. main is not built again after a merge: the pull
+# request's run is the record. (Before PLA-210: PLA-I2-15, every system on every change.)
 on:
   pull_request:
 
@@ -16,24 +16,21 @@ concurrency:
 permissions:
   contents: read
 
+# The tests connect to localhost:5432 with no password as this role and create and drop their own plania_test_*
+# databases (test/helpers.ts). Never a database named plania. Each job has its own Postgres.
+env:
+  PLANIA_TEST_PGUSER: postgres
+
+# The account runs about 20 jobs at once, over every repository. Seven at a time here leaves room for a second pull
+# request; more parts would make pull requests wait for each other.
 jobs:
-  # The names keep "(ubuntu-latest)" because the "Protect main" ruleset requires them by that name.
-  check:
-    name: Build and tests (ubuntu-latest)
+  static:
+    name: Lint and build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    env:
-      # The tests connect to localhost:5432 with no password as this role and create and drop their own
-      # plania_test_* databases (test/helpers.ts). Never a database named plania.
-      PLANIA_TEST_PGUSER: postgres
-
+    timeout-minutes: 10
     steps:
       - name: Check out
         uses: actions/checkout@v4
-
-      - name: Postgres
-        uses: ./.github/actions/postgres
 
       - name: Set up
         uses: ./.github/actions/setup
@@ -46,22 +43,47 @@ jobs:
       - name: Build
         run: pnpm build
 
-      # PLA-210: only the files in test/critical.txt. The full suite is `pnpm test` (local) and full.yml.
-      - name: Critical tests
-        run: pnpm test:critical --test-reporter=spec
-
-  # PLA-I74-2: the canary. One owner request from Pedir to production through the real API, runner, heartbeat, QA lane,
-  # El Probador and the GitHub and deploy pollers, with every outside call faked (test/canary.test.ts). Its own job so
-  # it runs beside the build and reads as "Canary" when a handoff breaks. A scenario row still waiting on its fix is a
-  # todo naming that ticket: it shows, it does not fail.
-  canary:
-    name: Canary (ubuntu-latest)
+  # PLA-210: only the files in test/critical.txt, shared out by node (--test-shard): a file added to the list always
+  # lands in one part. The full suite is `pnpm test` (local) and full.yml.
+  critical:
+    name: Critical tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
 
+      - name: Postgres
+        uses: ./.github/actions/postgres
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Critical tests
+        run: pnpm test:critical --test-reporter=spec --test-shard=${{ matrix.part }}
+
+  # PLA-I74-2: the canary. One owner request from Pedir to production through the real API, runner, heartbeat, QA lane,
+  # El Probador and the GitHub and deploy pollers, with every outside call faked (test/canary.test.ts). A scenario row
+  # still waiting on its fix is a todo naming that ticket: it shows, it does not fail.
+  # Three parts of about the same length, by scenario name. The last one runs whatever the first two do not name, so a
+  # new or renamed scenario always runs. «a project test fails» must not be the first scenario of a part: in a process
+  # that is still cold its first check is slow enough for another path to send the step back before it.
+  canary-part:
+    name: Canary scenarios (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     env:
-      PLANIA_TEST_PGUSER: postgres
-
+      PART: ${{ matrix.part }}
+      FIRST: "happy path|PLA-164|PLA-167"
+      SECOND: "PLA-188|PLA-166|a project test fails|Pedir ajuste|PLA-52"
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -73,7 +95,38 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Canary
-        run: >-
-          node --import tsx --test --test-force-exit --test-timeout=300000
-          --test-reporter=spec --test-reporter-destination=stdout
-          test/canary.test.ts
+        run: |
+          case "$PART" in
+            1) pick=("--test-name-pattern=$FIRST") ;;
+            2) pick=("--test-name-pattern=$SECOND") ;;
+            3) pick=("--test-skip-pattern=$FIRST" "--test-skip-pattern=$SECOND") ;;
+          esac
+          node --import tsx --test --test-force-exit --test-timeout=300000 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            "${pick[@]}" test/canary*.test.ts
+
+  # The two checks the "Protect main" ruleset requires, by these exact names. Each passes only when every job it needs
+  # passed. always(): GitHub counts a skipped required check as passed, so after a failure these must run and fail.
+  check:
+    name: Build and tests (ubuntu-latest)
+    if: ${{ always() }}
+    needs: [static, critical]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'map_values(.result) | ., all(. == "success")' <<< "$RESULTS"
+
+  canary:
+    name: Canary (ubuntu-latest)
+    if: ${{ always() }}
+    needs: [canary-part]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'map_values(.result) | ., all(. == "success")' <<< "$RESULTS"

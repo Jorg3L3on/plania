@@ -36,13 +36,15 @@ a one-line fix; CI no longer does it for you.
 
 | Where | What | When | About |
 |---|---|---|---|
-| `ci.yml` · Build and tests (ubuntu-latest) | `pnpm build` (both type-checks, the screen) + `pnpm test:critical` | every pull request; required | 2 min |
-| `ci.yml` · Canary (ubuntu-latest) | `test/canary.test.ts`, beside the job above | every pull request; required | 2 min |
+| `ci.yml` · Build and tests (ubuntu-latest) | `pnpm lint`, `pnpm build` (both type-checks, the screen) and `pnpm test:critical` in three parts, on four runners | every pull request; required | 1 min |
+| `ci.yml` · Canary (ubuntu-latest) | `test/canary.test.ts` in three parts, beside the jobs above | every pull request; required | 1 min |
 | `install.yml` | the real installer on clean Linux, macOS and Windows runners | pull requests that touch the installers, by hand, before a release | 6 min |
 | `full.yml` · Full suite | every test file | by hand (Actions → Full suite → Run workflow), before a release | 15 min |
 | this machine | `pnpm test`, every test file, including the macOS-only ones (`lsof`, keychain, file modes) | before a merge | 15 min |
 
 The "Protect main" ruleset requires exactly two checks: `Build and tests (ubuntu-latest)` and `Canary (ubuntu-latest)`.
+Each is a last job that passes only when every part passed, so parts can be added or renamed without touching the
+ruleset. A new job goes in the `needs` of one of the two.
 
 `test/critical.txt` holds the tests a broken change is most likely to trip and that a bad merge would hurt most. Keep
 it short: a file earns its place by guarding something that breaks every project at once, and the whole list should
