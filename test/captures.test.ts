@@ -21,9 +21,10 @@ const { setProject } = await import("../src/mcp/project.js");
 const { findProject } = await import("../src/mcp/queries.js");
 const { parseCaptureSettings } = await import("../src/captures/settings.js");
 const { runCapture, pngHeight, pageError } = await import("../src/captures/run.js");
-const { findChrome, launchChrome } = await import("../src/captures/chrome.js");
+const { cameraBrowser } = await import("../src/captures/camara/navegador.js");
+const { launchCamera } = await import("../src/captures/camara/playwright.js");
 const { KEEP_UNTIED } = await import("../src/captures/store.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 type Exec = import("../src/captures/run.js").Exec;
 
 type Json = Record<string, any>;
@@ -391,7 +392,7 @@ describe("capture run (fake browser)", () => {
 });
 
 // The real thing: headless Chrome, a login form, a cookie, a list with a link to follow.
-const chrome = findChrome();
+const chrome = cameraBrowser();
 describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chrome on this machine" }, () => {
   let server: Server;
   let port = 0;
@@ -468,7 +469,7 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
       ctx,
     );
     const before = listing(checkout);
-    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", actor }, { launch: launchChrome });
+    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", actor }, { launch: launchCamera });
     assert.equal(r.failed, 0, JSON.stringify(r.stills));
     assert.equal(r.ok, 6);
     assert.deepEqual(listing(checkout), before, "nothing written to the checkout");
@@ -489,7 +490,7 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
       { key: "roto", label: "Roto", path: "/roto" },
       { key: "badge", label: "Con insignia", path: "/badge" },
     ];
-    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchChrome });
+    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchCamera });
     const by = Object.fromEntries(r.stills.map((s: Json) => [s.page, s]));
     assert.equal(by.roto.status, "error");
     assert.equal(by.roto.error, '/roto muestra un error: Unhandled Runtime Error: Error: relation "citas" does not exist');
@@ -502,7 +503,7 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
       { key: "selector", label: "Por selector", path: "/hoja", acciones: [{ click: "div > button" }] },
       { key: "nada", label: "No existe", path: "/hoja", acciones: [{ click: "Borrar todo" }] },
     ];
-    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchChrome });
+    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchCamera });
     const by = Object.fromEntries(r.stills.map((s: Json) => [s.page, s.error]));
     // The click opens the page's (fake) error overlay, so a click that happened shows as that error.
     assert.equal(by.texto, "/hoja muestra un error: Runtime Error: Error: clicked");
@@ -515,7 +516,7 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
       { key: "tarde", label: "Hora tardía", path: "/tarde", acciones: [{ click: "Ver horas" }, { click: '[aria-label="Hora"] button' }] },
       { key: "nunca", label: "Nunca llega", path: "/tarde", acciones: [{ click: "Ver horas" }, { click: "18:30" }] },
     ];
-    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchChrome });
+    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchCamera });
     const by = Object.fromEntries(r.stills.map((s: Json) => [s.page, s.error]));
     assert.equal(by.tarde, "/tarde muestra un error: Runtime Error: Error: clicked");
     assert.equal(by.nunca, "En /tarde no encontré «18:30»");
@@ -527,7 +528,7 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
       { key: "despues", label: "Agregando", path: "/grupo", acciones: [{ click: "Agregar" }, { click: "Siguiente" }] },
       { key: "campo", label: "Fieldset", path: "/grupo", acciones: [{ click: "Jugar" }] },
     ];
-    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchChrome });
+    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchCamera });
     const by = Object.fromEntries(r.stills.map((s: Json) => [s.page, s.error]));
     assert.equal(by.antes, "En /grupo, «Siguiente» está desactivado: falta un paso antes de pulsarlo");
     assert.equal(by.despues, "/grupo muestra un error: Runtime Error: Error: clicked");

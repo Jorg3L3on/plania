@@ -20,7 +20,7 @@ import type { Ctx } from "../../mcp/tx.js";
 import { ST } from "../../state/status.js";
 import { rolesOf, type CaptureSettings } from "../../captures/settings.js";
 import { defineWords, say } from "../../words.js";
-import type { Browser, SavedCookie } from "../../captures/chrome.js";
+import type { Browser, SavedCookie } from "../../captures/camara/tipos.js";
 import { runCapture, type CaptureDeps, type CaptureInput, type CaptureSummary, type KeptBrowsers, type ViewPage } from "../../captures/run.js";
 import { encender, liveCopyOf, pruebaOf } from "../../captures/prueba.js";
 import { isSignIn, routePattern } from "./photos.js";

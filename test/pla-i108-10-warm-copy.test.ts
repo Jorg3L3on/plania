@@ -29,7 +29,7 @@ const { look, endLooks, liveLooks, resetLooks, setLookDeps, sweepLooks, warmCopy
 const { migrationsMark, slotWithin } = await import("../src/captures/look-warm.js");
 const { ONE_BRANCH_EVENT } = await import("../src/runner/one-branch.js");
 const { supported } = await import("../src/lib/system-support.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 type LookDeps = import("../src/captures/look.js").LookDeps;
 type Json = Record<string, any>;
 

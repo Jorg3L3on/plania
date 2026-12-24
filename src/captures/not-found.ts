@@ -40,6 +40,14 @@ export function notFoundOf(t: PageHeads | null | undefined, opts: { heading?: bo
   return line(head ?? title);
 }
 
+/** PLA-I125-2: a page whose first heading says that the page itself is not there («Página no encontrada», «404») is the
+ *  not-found page under any title. Narrower than the list above on purpose: «No se encontraron películas» is content. */
+export function pageSaysNotFound(t: PageHeads | null | undefined): string | null {
+  const first = (t?.heads ?? "").split("\n").map((x) => x.trim()).find(Boolean) ?? "";
+  if (first.length > 60) return null;
+  return /^(error\s*)?404\b(?!\s+[a-z])|(?<![a-záéíóúñ])(p[aá]gina|ruta) (no (fue )?encontrada|no existe)(?![a-záéíóúñ])|no (se )?encontr(amos|ó) (la|esta|esa) p[aá]gina|\bpage not found\b|\bpage (could not be found|does not exist|doesn't exist)\b/i.test(first) ? first : null;
+}
+
 const strip = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")

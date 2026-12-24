@@ -19,7 +19,7 @@ const settings = await import("../src/captures/settings.js");
 const { parseMuestra } = await import("../src/captures/muestra.js");
 const { runCapture } = await import("../src/captures/run.js");
 const prueba = await import("../src/captures/prueba.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];

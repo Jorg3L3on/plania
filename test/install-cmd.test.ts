@@ -19,7 +19,7 @@ const { pgFailureOf, readPg, userOf, withCredentials, isLocalAddress } = await i
 const { workingAddress } = await import("../src/install/connect.js");
 const { finishInstall, closingBox, firstStartUrl, browserCommand } = await import("../src/install/finish.js");
 const { pgToolFor, pgSearchPath, pgBinFolder } = await import("../src/lib/pg-bin.js");
-const { findChrome } = await import("../src/captures/chrome.js");
+const { findChrome } = await import("../src/captures/camara/navegador.js");
 const { machineCheck } = await import("../src/machine-check/index.js");
 const lang = await import("../src/language.js");
 import type { PgReading } from "../src/lib/pg-connect.js";

@@ -211,7 +211,7 @@ test("I114-5: a short not-found first heading fails a map photo; plain captures 
   assert.equal(NF.notFoundOf({ title: "Filmia", heads: "Tus listas\nNo se encontró la película" }, { heading: true }), null, "only the first heading");
   assert.equal(NF.notFoundOf({ title: "Filmia", heads: "No se encontraron películas" }, { heading: true }), null, "an empty state is a real page");
   const run = readFileSync(new URL("../src/captures/run.ts", import.meta.url), "utf8");
-  assert.match(run, /notFoundOf\(await page\.evaluate<PageHeads>\(PAGE_HEADS_SCRIPT\)\.catch\(\(\) => null\), \{ heading: !!pg\.not_found_heading \}\)/);
+  assert.match(run, /notFoundOf\(heads, \{ heading: !!pg\.not_found_heading \}\)/);
 });
 
 // ---- PLA-I114-7: screens that only lead elsewhere, and a failure that hides an older photo

@@ -27,7 +27,7 @@ const { runCapture } = await import("../src/captures/run.js");
 const { parseCaptureSettings, accountOf } = await import("../src/captures/settings.js");
 const { parseMuestra } = await import("../src/captures/muestra.js");
 const { accessDenied, viewAccessIssue } = await import("../src/captures/access.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 type Exec = import("../src/captures/run.js").Exec;
 type Json = Record<string, any>;
 

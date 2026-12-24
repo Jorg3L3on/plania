@@ -23,7 +23,7 @@ const { look, resetLooks, setLookDeps } = await import("../src/captures/look.js"
 const { appWindow, settleTree, resetAppWrote } = await import("../src/captures/app-wrote.js");
 const { finishVerifyAt } = await import("../src/runner/qa.js");
 const { defaultGit } = await import("../src/runner/worktree.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 type LookDeps = import("../src/captures/look.js").LookDeps;
 
 type Json = Record<string, any>;

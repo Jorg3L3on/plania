@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import type pg from "pg";
-import type { Browser, SavedCookie } from "../src/captures/chrome.js";
+import type { Browser, SavedCookie } from "../src/captures/camara/tipos.js";
 import type { CaptureDeps } from "../src/captures/run.js";
 import { resetTestDb, useTestEnv } from "./helpers.js";
 

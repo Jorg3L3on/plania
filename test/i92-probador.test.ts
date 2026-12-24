@@ -22,7 +22,7 @@ const prueba = await import("../src/captures/prueba.js");
 const { runCapture } = await import("../src/captures/run.js");
 const { notFoundOf, notFoundInHtml } = await import("../src/captures/not-found.js");
 type Deps = import("../src/captures/prueba.js").PruebaDeps;
-type Browser = Awaited<ReturnType<import("../src/captures/chrome.js").LaunchBrowser>>;
+type Browser = Awaited<ReturnType<import("../src/captures/camara/tipos.js").LaunchBrowser>>;
 type Json = Record<string, any>;
 
 const until = async (f: () => boolean | Promise<boolean>, ms = 5000) => {

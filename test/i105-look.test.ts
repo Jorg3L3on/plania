@@ -20,7 +20,7 @@ const { setProject } = await import("../src/mcp/project.js");
 const { findProject, ToolError } = await import("../src/mcp/queries.js");
 const { look, endLooks, liveLooks, resetLooks, setLookDeps, sweepLooks, lookSuffix, LOOK_IDLE_MS } = await import("../src/captures/look.js");
 const { parseCaptureSettings, viewportsOf } = await import("../src/captures/settings.js");
-type Browser = import("../src/captures/chrome.js").Browser;
+type Browser = import("../src/captures/camara/tipos.js").Browser;
 type LookDeps = import("../src/captures/look.js").LookDeps;
 
 type Json = Record<string, any>;
