@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { CustomSpec, McpTally, ToolsSnapshot } from "../runner/conexiones.js";
 import type { DomainEventType } from "../store/domain-events.js";
+import type { FailureOwner, FailureReason } from "../captures/reasons.js";
 import {
   bigint,
   boolean,
@@ -1536,6 +1537,8 @@ export const captureStills = pgTable(
     dirty: boolean("dirty").notNull().default(false),
     // PLA-I109-2 (migration 0104): where the part the change is in sits on the whole-page photo, in CSS pixels.
     part: jsonb("part").$type<{ x: number; y: number; w: number; h: number }>(),
+    // PLA-I125-1 (migration 0113): the room it was taken in; null for a builder's look and for the Mapa.
+    roomId: uuid("room_id").references((): AnyPgColumn => captureRooms.id, { onDelete: "set null" }),
   },
   (t) => [
     index("capture_stills_side_idx").on(t.taskId, t.side, t.pageKey, t.viewport, t.takenAt),
@@ -1549,6 +1552,43 @@ export const captureStills = pgTable(
   ],
 );
 export type CaptureStill = typeof captureStills.$inferSelect;
+
+// PLA-I125-1 (migration 0113): one room per version of an initiative: a fresh checkout of one exact commit and a
+// database of its own (src/captures/rooms.ts). reason and owner come from the closed list in src/captures/reasons.ts.
+export type RoomState = "preparing" | "ready" | "failed" | "expired";
+export type RoomTimings = { checkout?: number; modules?: number; database?: number; total?: number };
+export const captureRooms = pgTable(
+  "capture_rooms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    commit: text("commit").notNull(),
+    data: text("data"),
+    state: text("state").$type<RoomState>().notNull().default("preparing"),
+    reason: text("reason").$type<FailureReason>(),
+    owner: text("owner").$type<FailureOwner>(),
+    detail: text("detail"),
+    path: text("path"),
+    database: text("database"),
+    timings: jsonb("timings").$type<RoomTimings>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("capture_rooms_live_idx").on(t.taskId, t.commit).where(sql`${t.state} in ('preparing', 'ready')`),
+    index("capture_rooms_task_idx").on(t.taskId, t.createdAt),
+    check("capture_rooms_commit_check", sql`${t.commit} ~ '^[0-9a-f]{40}$'`),
+    check("capture_rooms_state_check", sql`${t.state} in ('preparing', 'ready', 'failed', 'expired')`),
+    check("capture_rooms_failed_check", sql`(${t.reason} is null) = (${t.owner} is null) and (${t.state} <> 'failed' or ${t.reason} is not null)`),
+  ],
+);
+export type CaptureRoom = typeof captureRooms.$inferSelect;
 
 // PLA-I54-2: pictures the owner attaches to a request (pasted, dropped or picked on Pedir). Migration 0056. The file lives
 // in the local store under <captures dir>/pedidos/<project>/, named by its sha256 (src/pedidos/images.ts); Plania keeps
