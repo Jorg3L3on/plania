@@ -42,7 +42,7 @@ tailscale serve --https=443 off
 those headers only because the server is bound to `127.0.0.1`: every request comes from this machine, either a
 local browser or `tailscaled`. Login marks the cookie `Secure` when the request is HTTPS (directly or per
 `X-Forwarded-Proto`) or comes to a loopback host (`localhost`, `127.0.0.1`), which browsers treat as secure.
-Cookies are per host name, so log in once on the tailnet URL even if you are logged in on `localhost:3737`. Over HTTPS
+Cookies are per host name, and the page's key below per address, so log in once on the tailnet URL even if you are logged in on `localhost:3737`. Over HTTPS
 the cookie is `__Host-plania_session`: no other page on that name can set or replace one. A session from before takes
 the new name by itself on the next visit.
 
@@ -51,6 +51,20 @@ on this machine sends the owner's session along with what it asks. Every write t
 Plania's own page (`Origin`, or `Sec-Fetch-Site` when there is none), else it is `403 FOREIGN_ORIGIN`. Whatever sits in
 front of Plania must therefore keep `Host` or send `X-Forwarded-Host`; `tailscale serve` does both. Requests with a
 Bearer token are not affected.
+
+**The cookie alone opens nothing but pictures.** Those headers mean something only when a browser sends them. A cookie also
+goes to every port of its host, so one click in an app of this machine can hand it to that app's own server, which then
+writes any header it likes. So signing in answers two keys to the page that asked (`X-Plania-Page`, `X-Plania-View`),
+which it keeps in its storage: a browser keeps that by port. The page sends the first with every request; the second goes
+in the address (`?ver=`) of the live stream and the downloads and opens only those. Without them the answer is
+`401 UNAUTHORIZED`, and nothing gives them to who only has the cookie (`src/auth/session.ts`, `ui/src/lib/llave.ts`).
+
+**Ending a session.** «Salir» ends that session on the server, so a copy of its cookie is worth nothing. «Salir en todos los
+dispositivos», in the same menu, ends every session on every device at once; use it if a phone is lost. Both last through a
+restart.
+
+Plania listens on `[::1]` as well as on `127.0.0.1`: a browser tries that address first for `localhost`, and left free
+another program could answer there as Plania. If something already holds it, the server's log says so at start.
 
 ## 2. VAPID keys for push (once)
 
@@ -120,8 +134,8 @@ turn the switch on again there. On iPhone, if notifications stop, check Settings
 Plania serves it through a small proxy on a loopback port (never the LAN; any other peer gets 403). When the machine
 has Tailscale, Plania also runs `tailscale serve --bg --https=<that port> http://127.0.0.1:<that port>` so the
 phone opens it at `https://<mac-name>.<tailnet>.ts.net:<port>`, and turns that entry off when the copy stops
-(after 20 minutes unused, or when a newer delivery replaces it). On the machine it opens on the loopback name Plania's page
-is not on (next section). Without Tailscale the card says so and the link
+(after 20 minutes unused, or when a newer delivery replaces it). On the machine it opens at
+`en-vivo.localhost` (next section). Without Tailscale the card says so and the link
 opens on the machine only. `PLANIA_TAILSCALE_BIN` points at the CLI when it is not in the usual places.
 
 ## The live app of a final review (PLA-I125-5)
@@ -131,24 +145,41 @@ own page, beside what was asked for. It runs in the initiative's room (`src/capt
 a database of its own) behind the same kind of proxy, so the phone reaches it through the tailnet the same way. What
 is different from the copy above:
 
-- **It is never on Plania's own host name on this machine** (both proxies): with Plania at `localhost:3737` it opens at
-  `127.0.0.1:<port>`, and the other way round. Browsers keep cookies by host name, so the owner's session does not go to
-  it and nothing it sets reaches Plania. It answers only to that name and to the machine's tailnet name. A room opens
-  only when the page that asks is Plania's own.
+- **It has a host name of its own on this machine** (both proxies): `en-vivo.localhost:<port>`. Plania refuses to answer on
+  that name, so nobody can be signed in there: the owner's session does not go to it, and nothing it sets reaches Plania,
+  whether he uses `localhost`, `127.0.0.1` or both. It answers only to that name and to the machine's tailnet name. A room
+  opens only when the page that asks is Plania's own. Browsers take every `*.localhost` to this machine by themselves; an
+  old one that asks the system instead may not find it.
+- The proxy adds the test account's session to what it lets through, so it lets through only what the app's own pages ask,
+  and a visit. A form or a script of any other page gets 403. A sign-in service that answers with a form posted from its own
+  site does not work inside it.
 - On the tailnet there is one name for both. There the proxy is what keeps them apart: Plania's cookies (`plania_*`) are
   taken out of every request and out of every answer, live sockets included, and so are `Clear-Site-Data`,
   `Strict-Transport-Security` and the headers that say who the owner is.
 - Only Plania's page may frame it: `X-Frame-Options` and `frame-ancestors` are replaced in answers to that frame, and
-  nowhere else. A live socket from any other page is refused.
+  nowhere else. A live socket from any other page is refused. The app cannot open tabs from the frame.
 - In the frame the browser takes it for another site and keeps none of its cookies, so the proxy keeps them for it. A
   cookie the app writes or reads from a script works only in a tab of its own.
 - HTML pages in the frame carry one script of Plania's (`src/captures/vivo-overlay.ts`) that scrolls to a part and says
   which element was pointed at. A page opened in a tab of its own, and anything that is not HTML, passes untouched.
-- One is on at a time. It stops when the owner leaves the page, after 20 minutes without use, after 2 hours whatever it
-  does (turning it on again gives it two more), and at once when Plania needs the room.
+- One is on at a time. It stops when no page of Plania's shows it: at once when the owner leaves by «Cerrar» or to another
+  part of Plania, about 20 seconds after he closes the tab, and within two minutes when the page says nothing any more (the
+  phone locked, the browser gone). What the app itself asks for does not count. It also stops after 20 minutes without use,
+  after 2 hours whatever it does (turning it on again gives it two more), and at once when Plania needs the room. On a phone
+  the page is silent while another tab is in front, so an app opened in its own tab there goes off in two minutes.
 - What it says of a thing the owner pointed at (address, element, words) reaches the builder's note cut short, between
   quotes and marked as the page's words, never the owner's.
 
-What this does not cover: the app's server runs as the owner's own user on this machine, like everything the builder
-runs, so it is not kept from the machine's files by any of this. And a tab the app opens by itself on Plania's host name and
-its own port still receives the cookie: only a host name just for Plania would end that.
+What this does not cover:
+
+- The app's server runs as the owner's own user on this machine, like everything the builder runs. It can read the files he
+  can, Plania's `.env` among them, and with that make a session of its own. Only another user or a container for the apps
+  would end that.
+- For the same reason it can listen on any port of any name of this machine, and no address given to it changes that:
+  `localhost` and `127.0.0.1` are one place. A page of the app opened in a tab of its own can still make a browser send it
+  the owner's cookie. With it the app's server can see Plania's pictures by their addresses (screenshots, logos,
+  references), and nothing else, until that session ends.
+- On the tailnet there is one name for both, so a page there can push the owner's cookie out of the browser by writing many
+  of its own. He is signed out and signs in again; nothing is given away.
+- A program on this machine can send wrong passwords to the sign-in, and ten in a minute close it for that minute. A page in
+  a browser cannot.
