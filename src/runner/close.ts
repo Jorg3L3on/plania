@@ -462,7 +462,7 @@ async function driveCloseQa(
 
 // PLA-I125-7: a place as a person or an agent writes it, whatever stands around it: «src/a.ts:12», «src/a.ts:12–20»,
 // «src/a.ts:12, 40», «src/a.ts#L12», «src/a.ts, línea 12», with the marks of a quote or a bracket.
-const LINES = String.raw`\x60?["'»]?(?:\s*(?::|#L)\s*|\s*,?\s*\(?(?:l[ií]neas?|lines?)\s*)(\d+(?:(?:\s*[-–—,;&]\s*|\s+(?:y|a|and|to)\s+)(?:L|:)?\d+(?![\w./]))*)`;
+const LINES = /\x60?["'»]?(?:\s*(?::|#L)\s*|\s*,?\s*\(?(?:l[ií]neas?|lines?)\s*)(\d+(?:(?:\s*[-–—,;&]\s*|\s+(?:y|a|and|to)\s+)(?:L|:)?\d+(?![\w./]))*)/.source;
 const ANY_PLACE = new RegExp(String.raw`[^\s:,;]*[A-Za-z_][^\s:,;]*${LINES}`, "i");
 /** The lines `where` gives in this file. The whole path from the repo's root, never the end of another one. */
 function linesIn(where: string, file: string): number[] {
