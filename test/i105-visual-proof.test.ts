@@ -1,7 +1,7 @@
 // PLA-I105-3: visual Done-when items close with photos and never stop the step (src/mcp/visual-proof.ts).
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -243,10 +243,17 @@ describe("never a question in place of photos", () => {
   });
 
   test("the protocol says it, with its new version", () => {
-    assert.equal(PROTOCOL_VERSION, "2.42");
+    assert.equal(PROTOCOL_VERSION, "2.43");
     const text = protocolText();
     assert.match(text, /look \{key, views/);
     assert.match(text, /VISUAL_NEEDS_PHOTO/);
     assert.match(text, /ASK_VISUAL_UNSEEN/);
+    // PLA-I125-7: a photo result with no commit ticks nothing, so everything a builder reads about it names the commit.
+    const kit = (f: string) => readFileSync(path.join("kit", f), "utf8");
+    const places: Record<string, string> = { protocol: text, taller: kit("roles/taller.md"), "verify-before-done": kit("skills/verify-before-done/SKILL.md"), look: readFileSync("src/captures/look.ts", "utf8"), register: readFileSync("src/mcp/register.ts", "utf8") };
+    for (const [name, said] of Object.entries(places))
+      for (const m of said.matchAll(/attachments[^.;)]{0,20}(?:the stills'|their)[^.;)]{0,3}image_url/g)) assert.match(said.slice(m.index - 160, m.index + 160), /commit/, `${name}: ${m[0]}`);
+    assert.match(text, /with no commit ticks nothing/);
+    assert.match(places.taller!, /with no `commit` ticks nothing/);
   });
 });

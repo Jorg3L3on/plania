@@ -403,7 +403,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
       ...(rewrote.size ? { app_rewrote: [...rewrote].sort() } : {}),
       note: dirty
         ? "Open each file with Read and compare with the design and the Done when items. These photos include uncommitted changes: they help you iterate, and only photos taken after you commit prove the delivery."
-        : "Open each file with Read and compare with the design and the Done when items. Cite the still ids in a visual result (attachments: their image_url, check_ns: the items they prove).",
+        : "Open each file with Read and compare with the design and the Done when items. Cite the still ids in a visual result (commit: the one these were taken at, without it nothing is ticked; attachments: their image_url, check_ns: the items they prove).",
     };
   });
 }

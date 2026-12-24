@@ -17,8 +17,9 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
 - An answer to a final review now names the version it was given for. A page left open since before this version
   does not send it and is refused: reload it. An answer about a version that has moved on is refused too. An approval given
   before this with no version is asked once more before it lands (PLA-I125-7).
-- `add_result` with kind `visual` closes a check about a screen only when it names its `commit`, and only with photos of that
-  commit (PLA-I125-7).
+- Protocol 2.43: `add_result` with kind `visual` closes a check about a screen only when it names its `commit`, and only
+  with photos of that commit. A check the initiative's test could not settle is the owner's, on the final review: it is
+  waived in their name when they take the thing as it is (PLA-I125-7).
 - `propose_findings` answers only to the run the runner named on the connection (`X-Plania-Run`), not to a session id.
 - Deleting a project removes its rooms, folders and databases, before its rows.
 - A project with `settings.capture.database` never signs its test user in on its own database: without a copy's address the
