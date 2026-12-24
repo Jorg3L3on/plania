@@ -131,6 +131,9 @@ export function ownerOfPath(dir: Directory, p: string, now: Date): Owner {
 // ---- database names
 
 export const pathHash = (p: string): string => createHash("sha256").update(p).digest("hex").slice(0, 6);
+/** The test databases one checkout makes: its own, and the ones of the parts `pnpm test` runs beside it (Plania's own
+ *  suite, test/helpers.ts hashes `<root>:<part>`, parts 2 to 8). */
+const testHashes = (p: string): string[] => [pathHash(p), ...[2, 3, 4, 5, 6, 7, 8].map((n) => pathHash(`${p}:${n}`))];
 const norm = (s: string) => s.toLowerCase().replace(/-/g, "_");
 
 export type DbName = { prefix: { projectId: string | null; repo: string | null } | null; testHash: string | null; keyParts: string[] };
@@ -163,7 +166,7 @@ export function ownerOfDatabase(dir: Directory, name: string, now: Date): Owner 
   if (parsed.testHash) {
     // The hash is of the checkout that ran the tests: a worktree (its ticket) or a repo's main checkout.
     const paths = [...dir.repos.map((r) => r.path), ...dir.worktrees.keys()];
-    const path = paths.find((p) => pathHash(p) === parsed.testHash);
+    const path = paths.find((p) => testHashes(p).includes(parsed.testHash!));
     const at = path ? ownerOfPath(dir, path, now) : null;
     return { ...base, ...(at && at.via !== "none" ? { taskId: at.taskId, sessionId: at.sessionId } : {}), extra: { test_hash: parsed.testHash, repo_path: path ?? null } };
   }

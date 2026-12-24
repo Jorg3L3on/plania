@@ -18,7 +18,10 @@ export const ADMIN_URL = `postgres://${PG_USER}@localhost:5432/postgres`;
 // One database per checkout: the suffix is a stable hash of this repo's absolute root,
 // so worktrees running `pnpm test` at the same time never drop each other's database.
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-export const TEST_DB = `plania_test_${createHash("sha256").update(REPO_ROOT).digest("hex").slice(0, 6)}`;
+// PLANIA_TEST_SHARD (scripts/test-all.mjs): `pnpm test` runs several parts of the suite at once from one checkout, each
+// on a database of its own; part 1 and a file run by hand keep the checkout's own name.
+const SHARD = /^[2-8]$/.test(process.env.PLANIA_TEST_SHARD ?? "") ? `:${process.env.PLANIA_TEST_SHARD}` : "";
+export const TEST_DB = `plania_test_${createHash("sha256").update(REPO_ROOT + SHARD).digest("hex").slice(0, 6)}`;
 
 // Guard: resetTestDb drops TEST_DB, so it must never be anything but a plania_test database.
 if (!/^plania_test_[0-9a-f]{6}$/.test(TEST_DB)) throw new Error(`refusing to use test database ${TEST_DB}`);

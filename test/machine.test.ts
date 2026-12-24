@@ -216,6 +216,8 @@ describe("owner inference", () => {
     // zigzag_test_<hash of the worktree path> belongs to the worktree's ticket
     const test = infer.ownerOfDatabase(dir, `zigzag_test_${infer.pathHash(WT)}`, now);
     assert.deepEqual([test.taskId, test.sessionId, test.extra?.repo_path], ["t1", "s-zig", WT]);
+    // a part of `pnpm test` has a database of its own (PLANIA_TEST_SHARD); it is the same checkout's
+    assert.equal(infer.ownerOfDatabase(dir, `zigzag_test_${infer.pathHash(`${WT}:3`)}`, now).extra?.repo_path, WT);
     // plania is a repo, not a project: the repo is named, the project is null
     const p = infer.ownerOfDatabase(dir, `plania_test_${infer.pathHash(PLANIA)}`, now);
     assert.deepEqual([p.projectId, p.repo, p.extra?.repo_path], [null, "plania", PLANIA]);

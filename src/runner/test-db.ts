@@ -100,6 +100,7 @@ export function ownTestValues(p: P, initiative: string, app: Map<string, string>
 
 export type TestDbDeps = { exec?: Exec; pgPath?: (url: string) => Promise<string>; footprints?: boolean };
 let deps: TestDbDeps = {};
+/** Only the tests set these. @public */
 export function setTestDbDeps(d: TestDbDeps): void {
   deps = d;
 }

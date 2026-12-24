@@ -22,6 +22,12 @@ pnpm camera:install   # once: the Chromium the photos are taken with (190 MB to 
 pnpm camera:rehearse  # the camera against test/ensayo in that browser, one line per case (about half a minute)
 ```
 
+`pnpm test` runs up to three parts of the suite at once from this one checkout, each on a database of its own, and
+prints one set of totals at the end. How many follows the cores, the memory and the connections Postgres has free
+(`scripts/test-all.mjs`): one on a hosted runner or an 8 GB machine, and fewer while another checkout's suite runs.
+`PLANIA_TEST_PARTS=1` forces one. Do not clone the checkout to split the suite by hand. While you work, run the files you
+touched (`pnpm test test/<name>.test.ts`) and the whole suite once, before the merge.
+
 Running test files by hand, pass the package's flags: `node --import tsx --test --test-concurrency=1
 --test-force-exit --test-timeout=300000 <files>`. Without `--test-force-exit`, a file that leaves a socket, pool or
 timer open keeps its process alive after its last test, and the whole run waits on it for good (PLA-332:
@@ -52,7 +58,8 @@ Port 3737 avoids the 3000 that product repos use. The server only listens on 127
 In dev, Vite proxies `/api` and `/mcp` to the dev API on 3738, so the service on 3737 keeps running.
 
 Each checkout and worktree gets its own test database, `plania_test_` plus a six-character hash of the repo's absolute path,
-so test runs in different worktrees can run at the same time. Tests only ever drop databases named `plania_test_*`, never `plania`.
+so test runs in different worktrees can run at the same time. The second and third part of `pnpm test` hash the path plus
+`:2` and `:3`. Tests only ever drop databases named `plania_test_*`, never `plania`.
 Databases from deleted worktrees stay behind. To list and remove them:
 
 ```bash
