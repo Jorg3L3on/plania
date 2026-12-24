@@ -1,5 +1,5 @@
 // PLA-I86-11 (fork PLA-I3-17): Te toca, the screen's own page (docs/screen.md). PLA-373: the only screen now, with no
-// switch and no Pedir page (Proyectos has its own Pedir). The home is Inicio.
+// switch and no Pedir page (Proyectos has its own Pedir). The home is Proyectos.
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangleIcon, RotateCwIcon } from "lucide-react";
 import type { ReactNode } from "react";

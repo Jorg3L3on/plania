@@ -14,12 +14,11 @@ import { FaltaPage } from "@/pages/falta";
 import { NovedadesPage } from "@/pages/novedades";
 import { PrimerArranqueFaltaPage, PrimerArranquePage } from "@/pages/primer-arranque";
 import { LimitesPage } from "@/pages/limites";
-import { HomePage } from "@/pages/home";
 import { ProgressDayPage, ProgressItemPage, ProgressProjectPage, ProgressYearPage } from "@/pages/progreso-detail";
 import { ProgresoPage } from "@/pages/progreso";
 import { TokensPage } from "@/pages/tokens";
 import { LightPage } from "@/pages/light";
-import { CeoPage, CorrienteRedirect } from "@/pages/ceo";
+import { CeoPage, OldHomeRedirect } from "@/pages/ceo";
 import { CalidadPage } from "@/pages/calidad";
 import { BriefPage } from "@/pages/brief";
 import { TeTocaPage } from "@/pages/pantalla";
@@ -27,7 +26,7 @@ import { SalaPage } from "@/pages/sala";
 import { SALA_PATH } from "@/lib/sala";
 import { SCREEN_PATHS } from "@/lib/pantalla";
 import { LEGACY_REDIRECTS } from "@/lib/compania";
-import { BRIEF_PATH, oldProjectHref } from "@/lib/corriente";
+import { BRIEF_PATH, hrefOf, oldProjectHref } from "@/lib/corriente";
 
 // What the cached app shows when the server can't be reached, e.g. a home-screen launch with no network.
 // It retries on its own when the network comes back. Night look (board SinConexion), styles in entrada.css.
@@ -92,7 +91,10 @@ export function App() {
       <Route path="/primer-arranque" element={<PrimerArranquePage />} />
       <Route path="/primer-arranque/falta" element={<PrimerArranqueFaltaPage />} />
       <Route element={<RequireSession><AppShell /></RequireSession>}>
-        <Route index element={<HomePage />} />
+        {/* Proyectos is the home page. It lived at /ceo, and before that at /corriente: both still land here, with their search. */}
+        <Route index element={<CeoPage />} />
+        <Route path="/ceo" element={<OldHomeRedirect />} />
+        <Route path="/corriente" element={<OldHomeRedirect />} />
         <Route path="/p/:slug" element={<ProjectRoute />} />
         <Route path="/inbox" element={<InboxPage />} />
         <Route path="/machine" element={<MachinePage />} />
@@ -104,14 +106,11 @@ export function App() {
         <Route path="/progreso/anio/:year" element={<ProgressYearPage />} />
         <Route path="/progreso/proyecto/:slug" element={<ProgressProjectPage />} />
         <Route path="/progreso/:slug/:key" element={<ProgressItemPage />} />
-        <Route path="/ceo" element={<CeoPage />} />
         {/* PLA-I125-5: the live app of a final review. */}
         <Route path={SALA_PATH} element={<SalaPage />} />
-        {/* PLA-I62-9: La corriente was built at /corriente; it is Compañía now. */}
-        <Route path="/corriente" element={<CorrienteRedirect />} />
-        {/* PLA-I123-3: the brief has its own page; /ceo?v=brief (saved links, notices) lands here (pages/ceo.tsx). */}
+        {/* PLA-I123-3: the brief has its own page; /ceo?v=brief (saved links, notices) still lands here (pages/ceo.tsx). */}
         <Route path={BRIEF_PATH} element={<BriefPage />} />
-        {/* PLA-I30-2: Ahora, Metas and Equipo live on Compañía now. */}
+        {/* PLA-I30-2: the old Ahora, Metas and Equipo pages. */}
         {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
           <Route key={from} path={from} element={<Navigate to={to} replace />} />
         ))}
@@ -121,7 +120,7 @@ export function App() {
         <Route path="/calidad" element={<CalidadPage />} />
         <Route path={SCREEN_PATHS.teToca} element={<TeTocaPage />} />
         {/* PLA-373: the Pedir page is gone; its address lands on Proyectos' own Pedir. */}
-        <Route path={SCREEN_PATHS.pedir} element={<Navigate to="/ceo?v=pedir" replace />} />
+        <Route path={SCREEN_PATHS.pedir} element={<Navigate to={hrefOf({ view: "pedir" })} replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
       </Routes>

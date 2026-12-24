@@ -25,6 +25,7 @@ import {
   publicarCard,
   siempreCard,
   ownerLine,
+  SCREEN_PATHS,
   type CardFacts,
   type Place,
 } from "@/lib/pantalla";
@@ -364,11 +365,11 @@ const PublicarCard = ({ c }: { c: Narrow<"publicar"> }) => {
       </p>
       <div className="pan-acts">
         {/* Compañía's own Publicar sheet: the backup, the SQL review and the migration hold all live there. */}
-        <BtnLink kind="primary" to={`/ceo?hoja=${encodeURIComponent(`publicar:${c.project}`)}`} data-control="publicar">
+        <BtnLink kind="primary" to={`${SCREEN_PATHS.compania}?hoja=${encodeURIComponent(`publicar:${c.project}`)}`} data-control="publicar">
           <UploadIcon aria-hidden className="size-4" />
           {v.act}
         </BtnLink>
-        <BtnLink kind="link" className="pan-link" to="/ceo" data-control="en-compania">
+        <BtnLink kind="link" className="pan-link" to={SCREEN_PATHS.compania} data-control="en-compania">
           {w.toCompania}
         </BtnLink>
       </div>
@@ -577,7 +578,7 @@ export const TeTocaPlace = ({ read, focus = null }: { read: ScreenRead; focus?: 
         <p className="pan-empty-title">{firstSentence(w.teTocaEmpty)}</p>
         {restSentences(w.teTocaEmpty) && <p className="pan-empty-text">{restSentences(w.teTocaEmpty)}</p>}
         {read.elsewhere > 0 && (
-          <BtnLink kind="link" to="/ceo" data-control="en-compania">
+          <BtnLink kind="link" to={SCREEN_PATHS.compania} data-control="en-compania">
             {w.toCompania}
           </BtnLink>
         )}

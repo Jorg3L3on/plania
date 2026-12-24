@@ -51,13 +51,13 @@ const tramos = cosas.grupos.flatMap((g: any) => g.cosas)[0].hilo.tramos;
 
 test("I3-5 #1: a link with the step in the address opens the list with that panel; Back (the address without it) closes it", () => {
   const href = lib.linkTo(lib.pasoAt("filmia", "FIL-2"));
-  assert.equal(href, "/ceo?proyecto=filmia&paso=FIL-2");
+  assert.equal(href, "/?proyecto=filmia&paso=FIL-2");
   const at = lib.atOf(href.slice(href.indexOf("?")));
   assert.deepEqual(at, { view: "corriente", slug: "filmia", tab: "todo", ver: null, paso: "FIL-2" });
   assert.equal(lib.searchOf(at), "?proyecto=filmia&paso=FIL-2");
   // The list itself: no paso at all (the older addresses read the same as before).
   // PLA-I81-1: the list says its name; with no t the address is the Panel.
-  assert.equal(lib.linkTo(lib.pasoAt("filmia", null)), "/ceo?proyecto=filmia&t=todo");
+  assert.equal(lib.linkTo(lib.pasoAt("filmia", null)), "/?proyecto=filmia&t=todo");
   assert.deepEqual(lib.atOf("?proyecto=filmia&t=todo"), { view: "corriente", slug: "filmia", tab: "todo", ver: null });
   // Only on the list: a door or an opened view wins and the panel is not there.
   assert.equal(lib.atOf("?proyecto=filmia&t=equipo&paso=FIL-2").paso, undefined);

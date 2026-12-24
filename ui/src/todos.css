@@ -1,4 +1,4 @@
-/* PLA-I120 (canvas «Plania · Todos rediseño», approved 2026-12-21): Todos, the page of every project at /ceo. One
+/* PLA-I120 (canvas «Plania · Todos rediseño», approved 2026-12-21): Todos, the page of every project at /. One
    surface with hairlines, one card size, seven fixed stages. Amber is only what waits on the owner, violet what is being
    worked on, red what is overdue, green what was done today. Scoped to the view (.cor.cn[data-corriente="corriente"])
    for what it shares with the other company views; its own parts are tds-*. */
@@ -9,10 +9,26 @@
 .tds-page > * { flex: none; }
 .cor.cn .tds-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; padding: 4px 0 6px; }
 .cor.cn .tds-hero > div { flex: 1 1 480px; min-width: 0; }
+/* Its right side: «Reanudar la compañía» while it is stopped, and La máquina under it. */
+.cor.cn .tds-hero > .tds-side { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 16px; max-width: 100%; }
 .cor.cn .tds-hero h1 { font-size: 46px; line-height: 1.06; font-weight: 600; letter-spacing: -0.035em; color: var(--cn-ink); text-wrap: balance; }
 .cor.cn .tds-hero h1 a { color: var(--cn-amber); }
 .cor.cn .tds-hero h1 a:hover { color: var(--cn-amber-2); }
-.cor.cn .tds-hero p { margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--cn-soft); }
+.cor.cn .tds-hero > div:first-child p { margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--cn-soft); }
+/* La máquina (components/home/la-maquina.tsx) is quiet: its name and the way in. Its rows open over the page, on an opaque
+   sheet, so nothing under them moves; a tablet has no hover, and there the way in is enough. */
+.tds-maq { position: relative; align-items: flex-end; }
+.tds-maq h2, .tds-maq dl, .tds-maq dd, .tds-maq p { margin: 0; }
+.tds-maq ul { margin: 0; padding: 0; list-style: none; }
+@media (min-width: 640px) {
+  .tds-maq .in-mas { position: absolute; z-index: 20; top: 100%; right: 0; box-sizing: border-box; width: 320px; max-height: 0; opacity: 0; visibility: hidden; border-radius: 18px; background: linear-gradient(180deg, #1f2c48, #131c32); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+  .tds-maq .in-filas { padding: 8px 18px 0; }
+  .tds-maq .in-mas .in-visto { padding: 10px 18px 14px; }
+  .tds-maq > .in-enlace { align-self: flex-end; }
+  .tds-maq .in-fila:last-child { border-bottom: 0; }
+}
+.tds-maq .in-fila { flex-direction: column; align-items: stretch; gap: 2px; }
+.tds-maq .in-fila > dt { width: auto; }
 .tds-sec { display: flex; flex-direction: column; gap: 12px; }
 .tds-sec-h { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 16px; color: #9aa6bb; font-variant-numeric: tabular-nums; }
 .cor.cn .tds-sec-h h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--cn-ink); }
@@ -138,12 +154,14 @@
 .tds-phone, .tds-fold { display: none; }
 @media (max-width: 639px) {
   .tds-page { gap: 20px; overflow: visible; padding: 10px 14px 16px; }
-  .cor.cn .tds-hero { padding: 0; }
-  .cor.cn .tds-hero > div { flex-basis: 100%; }
+  /* The headline's two sides join the page's own column, so La máquina goes last, after the projects. */
+  .cor.cn .tds-hero, .cor.cn .tds-hero > .tds-side { display: contents; }
+  .cor.cn .tds-hero > div { flex: none; }
+  .tds-maq { order: 1; align-items: stretch; }
   .cor.cn .tds-hero h1 { font-size: 28px; line-height: 1.12; letter-spacing: -0.02em; }
   .cor.cn .tds-hero h1 a { display: block; }
-  .cor.cn .tds-hero p { margin-top: 8px; font-size: 15px; }
-  .cor.cn .tds-hero > .cor-btn { width: 100%; }
+  .cor.cn .tds-hero > div:first-child p { margin-top: 8px; font-size: 15px; }
+  .cor.cn .tds-side > .cor-btn { flex: none; width: 100%; }
   .tds-scroll, .tds-wide { display: none; }
   .tds-phone, .tds-fold { display: block; }
   .cor.cn .tds-sec-h .cor-btn { min-height: 44px; }

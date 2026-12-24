@@ -1,0 +1,66 @@
+/* PLA-181: the wizards' entrances (components/wizard.tsx: the first-delivery guide and «Agregar un proyecto»). Each
+   runs once, when its element mounts: a reading that arrives, a field the chosen option opens, a warning. Rare,
+   first-time UI, so a little more care than a dialog: opacity and a few pixels of rise, a strong ease-out, under 300ms
+   per element, short uneven stagger between rows. Only opacity and transform, so it stays on the compositor while the
+   page is busy. */
+
+.gw-aparece,
+.gw-paso [data-pendientes] {
+  animation: gw-sube 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+/* The machine reading: the headline, then each card one after another, then the ready line and Reintentar. */
+.gw-lectura > * {
+  animation: gw-sube 260ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.gw-lectura > :nth-child(2) { animation-delay: 50ms; }
+.gw-lectura > :nth-child(3) { animation-delay: 90ms; }
+.gw-lectura > :nth-child(4) { animation-delay: 125ms; }
+.gw-lectura > :nth-child(5) { animation-delay: 155ms; }
+.gw-lectura > :nth-child(n + 6) { animation-delay: 180ms; }
+.gw-paso [data-filas] > li {
+  animation: gw-sube 260ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.gw-paso [data-filas] > li:nth-child(1) { animation-delay: 60ms; }
+.gw-paso [data-filas] > li:nth-child(2) { animation-delay: 105ms; }
+.gw-paso [data-filas] > li:nth-child(3) { animation-delay: 140ms; }
+.gw-paso [data-filas] > li:nth-child(4) { animation-delay: 170ms; }
+.gw-paso [data-filas] > li:nth-child(5) { animation-delay: 195ms; }
+.gw-paso [data-filas] > li:nth-child(n + 6) { animation-delay: 215ms; }
+
+@keyframes gw-sube {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+/* Reduced motion: no movement, the fade stays so a new reading still reads as new. */
+@keyframes gw-funde {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gw-aparece,
+  .gw-paso [data-pendientes],
+  .gw-lectura > *,
+  .gw-paso [data-filas] > li {
+    animation-name: gw-funde;
+    animation-delay: 0ms !important;
+  }
+}
+
+/* The wizard wears the app's one floating sheet (hojas-night.css, .cor-hoja.hn): opaque navy, radius 28, one white button,
+   blue for what is chosen, amber for what waits on the owner, green for done. It is drawn outside the page, so it brings the
+   colours itself, in both themes. */
+[data-wizard].dark {
+  --background: #0b1222; --foreground: #f4f7fc; --card: #18233e; --card-foreground: #f4f7fc; --popover: #1a2640; --popover-foreground: #f4f7fc;
+  --primary: #f4f7fc; --primary-foreground: #0b1222; --secondary: #22304d; --secondary-foreground: #dfe6f2;
+  --muted: #22304d; --muted-foreground: #a9b4c8; --accent: #22304d; --accent-foreground: #f4f7fc;
+  --border: rgba(255, 255, 255, 0.1); --input: rgba(255, 255, 255, 0.16); --ring: #8fd0ff;
+  --status-owner: #ffc46b; --status-done: #7fe0a8; --ink-done: #7fe0a8; --destructive: #ff9a9a;
+  border-radius: 28px; background: linear-gradient(180deg, #1f2c48, #131c32);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  font-family: "Geist Variable", Geist, system-ui, sans-serif;
+}
+[data-wizard] :is(.font-display, .font-heading) { font-family: inherit; font-weight: 600; }
+[data-wizard] [role="radio"] { border-radius: 14px; }
+[data-wizard] [role="radio"][aria-checked="true"] { border-color: #8fd0ff; background: rgba(143, 208, 255, 0.12); box-shadow: inset 0 0 0 1px #8fd0ff; }
+[data-wizard] [data-slot="button"] { border-radius: 999px; }
+@media (max-width: 639px) { [data-wizard].dark { border-radius: 28px 28px 0 0; } }

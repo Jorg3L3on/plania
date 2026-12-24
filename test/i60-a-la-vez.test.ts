@@ -41,6 +41,18 @@ beforeEach(async () => {
 after(async () => {
   await raw?.end();
 });
+const runner = await import("../src/runner/runner.js");
+const writes = await import("../src/mcp/writes.js");
+const { carefulGit } = await import("../src/runner/worktree.js");
+const { EventEmitter } = await import("node:events");
+const { PassThrough } = await import("node:stream");
+const { mkdirSync, mkdtempSync, rmSync } = await import("node:fs");
+const { tmpdir } = await import("node:os");
+const proc = await import("../src/runner/process.js");
+const { loopPass } = await import("../src/runner/loop/act.js");
+const alv = await import("../ui/src/lib/a-la-vez.js");
+const touchedMod = await import("../src/runner/touched.js");
+const { writeFileSync } = await import("node:fs");
 
 // ---- T1
 
@@ -172,14 +184,6 @@ test("I60-1 #4: run sessions are 16 hex; two runs sharing their first 8 hex map 
 });
 
 // ---- T2: admission
-
-const runner = await import("../src/runner/runner.js");
-const writes = await import("../src/mcp/writes.js");
-const { carefulGit } = await import("../src/runner/worktree.js");
-const { EventEmitter } = await import("node:events");
-const { PassThrough } = await import("node:stream");
-const { mkdirSync, mkdtempSync, rmSync } = await import("node:fs");
-const { tmpdir } = await import("node:os");
 
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-i60-"));
 const ACT = { actor: { agent: "test", session_id: "s" } } as never;
@@ -493,7 +497,6 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 
 // ---- T3: runs that outlive the server
 
-const proc = await import("../src/runner/process.js");
 const FAKE = path.join(import.meta.dirname, "fixtures/fake-claude.mjs");
 const detachedDeps = (ms = 300) => {
   const f = fakes();
@@ -596,8 +599,6 @@ test("I60-3 #4: a stop asked from any process reaches the run's own worker; a wa
 
 // ---- T4: the idea pipeline
 
-const { loopPass } = await import("../src/runner/loop/act.js");
-
 const ideaIn = async (title: string, stage: string) => {
   const key = ((await writes.createTask(db, { project: "micasa", kind: "idea", title, scope: "s" } as never, ACT)) as { key: string }).key;
   if (stage !== "idea") await raw.query(`update tasks set stage = $2 where key = $1`, [key, stage]);
@@ -674,8 +675,6 @@ test("I60-4 #3: a question run does not start the PO's rest; an event run starts
 
 // ---- T5: the screen's preview of admission
 
-const alv = await import("../ui/src/lib/a-la-vez.js");
-
 
 
 test("I60-5 #1: the preview says what Guardar would start and offers the number that unblocks the rest", () => {
@@ -719,8 +718,6 @@ test("I60-5 #1: the preview says what Guardar would start and offers the number 
 
 // ---- PLA-58: what a run really changes, and the files every step builds on.
 
-const touchedMod = await import("../src/runner/touched.js");
-const { writeFileSync } = await import("node:fs");
 const areasOf = async (key: string) => (await raw.query(`select areas from tasks where key = $1`, [key])).rows[0].areas as string[];
 const heldOf = async (runId: string) => (await raw.query(`select status, held_code, held_detail from agent_runs where id = $1`, [runId])).rows[0] as { status: string; held_code: string | null; held_detail: Record<string, unknown> | null };
 

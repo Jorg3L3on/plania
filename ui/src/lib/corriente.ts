@@ -14,7 +14,7 @@ import { SCREEN_PATHS } from "./pantalla.js";
 //   &paso=<K>                 PLA-I3-5: the step open in the side panel beside the list (the list stays); never with ver
 // The stream is the first screen; inside a project it shrinks to a strip on top.
 
-// ADR 0025: metas is the one place for goals (/ceo?v=metas).
+// ADR 0025: metas is the one place for goals (/?v=metas).
 export const VIEWS = ["corriente", "tetoca", "pedir", "brief", "piezas", "metas"] as const;
 export type View = (typeof VIEWS)[number];
 
@@ -264,8 +264,10 @@ export function searchOf(at: Partial<At> & { extra?: Record<string, string> }): 
 /** PLA-I3-5: the list with step k open beside it (null: the list alone). */
 export const pasoAt = (slug: string, k: string | null): Partial<At> => (k ? { slug, tab: "todo", paso: k } : { slug, tab: "todo" });
 
-/** Where La corriente lives: Compañía (PLA-I62-9; it was built at /corriente, which now redirects here). */
-export const HOME = "/ceo";
+/** Where La corriente lives: Proyectos, the home page. Its old addresses, /ceo and /corriente, redirect here (App.tsx). */
+export const HOME = SCREEN_PATHS.compania;
+/** Whether a link stays on this page: the bare address, or one that only changes its search. */
+export const staysHome = (href: string): boolean => href === HOME || href.startsWith(`${HOME}?`);
 /** PLA-I123-3: the brief's own page. */
 export const BRIEF_PATH = "/brief";
 /** The places that left Proyectos for a page of their own. */
@@ -298,12 +300,12 @@ export function oldProjectHref(slug: string, search: string): string {
   return hrefOf({ slug, ver });
 }
 
-/** Where each part still lives in the building (/ceo) while La corriente does not draw it yet. */
+/** Where each part still lives in the building (its old addresses, pages/ceo.tsx) while La corriente does not draw it yet. */
 export function legacyHref(at: Partial<At>): string {
   const slug = at.slug ?? null;
   if (!slug) {
     if (at.view === "tetoca" || at.view === "brief") return hrefOf({ view: at.view });
-    return "/ceo";
+    return HOME;
   }
   const piso = `piso=${encodeURIComponent(slug)}`;
   const v = at.ver;
@@ -332,15 +334,15 @@ export function legacyHref(at: Partial<At>): string {
                           : v.kind === "sumar"
                             ? "sumar"
                             : null;
-    if (v.kind === "entrega") return `/ceo?${piso}&decision=${encodeURIComponent(v.id)}`;
-    if (v.kind === "maq") return `/ceo?${piso}&nivel=maquinas&f=${encodeURIComponent(`maq:${v.what}`)}`;
-    if (v.kind === "tabla") return `/ceo?${piso}&nivel=maquinas&f=${encodeURIComponent(`maq:tabla:${v.name}`)}`;
-    if (f) return `/ceo?${piso}&f=${encodeURIComponent(f)}`;
+    if (v.kind === "entrega") return `${HOME}?${piso}&decision=${encodeURIComponent(v.id)}`;
+    if (v.kind === "maq") return `${HOME}?${piso}&nivel=maquinas&f=${encodeURIComponent(`maq:${v.what}`)}`;
+    if (v.kind === "tabla") return `${HOME}?${piso}&nivel=maquinas&f=${encodeURIComponent(`maq:tabla:${v.name}`)}`;
+    if (f) return `${HOME}?${piso}&f=${encodeURIComponent(f)}`;
   }
   const tab = at.tab ?? "todo";
-  if (tab === "maquinas") return `/ceo?${piso}&nivel=maquinas`;
-  if (tab === "motores") return `/ceo?${piso}&f=${encodeURIComponent("tab:motores")}`;
-  return `/ceo?${piso}`;
+  if (tab === "maquinas") return `${HOME}?${piso}&nivel=maquinas`;
+  if (tab === "motores") return `${HOME}?${piso}&f=${encodeURIComponent("tab:motores")}`;
+  return `${HOME}?${piso}`;
 }
 
 // ---- words

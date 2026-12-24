@@ -17,7 +17,7 @@ test("PLA-113: /p/<slug> goes to La corriente; ?task opens the thing; ?pagina do
   assert.equal(go("?task=MIA-IDEA4"), lib.hrefOf({ slug: "mianovia", ver: { kind: "idea", key: "MIA-IDEA4" } }));
   assert.equal(go("?pagina"), lib.hrefOf({ slug: "mianovia" }));
   assert.equal(go("?pagina&task=MIA-38"), lib.hrefOf({ slug: "mianovia", ver: { kind: "paso", key: "MIA-38" } }));
-  assert.match(go("?task=MIA-38"), /^\/ceo\?proyecto=mianovia/);
+  assert.match(go("?task=MIA-38"), /^\/\?proyecto=mianovia/);
   assert.equal(lib.oldProjectHref("", ""), lib.HOME, "no slug: home");
 });
 

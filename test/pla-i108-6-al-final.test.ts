@@ -157,6 +157,8 @@ async function ownerCards(project: string): Promise<Json[]> {
   await markAlone(db, all, { git: fakeGit as never });
   return all.filter((d) => d.project === project && d.state === null && d.actions.length > 0) as Json[];
 }
+const { ask: askQuestion } = await import("../src/mcp/questions.js");
+const { runSession } = await import("../src/runner/run-session.js");
 
 test("check 1: with «Al final» the product owner approves each step on green checks, and the owner gets nothing until the initiative is finished", async () => {
   const ini = await initiative("tienda", "Carrito nuevo", 3, 90);
@@ -479,8 +481,6 @@ test("the read of a step's checks: running waits, failed and missing never appro
 // PLA-362: what a real project showed. Taller's question blocks its step and goes to the product owner, which hides
 // it from the owner; the product owner's run ends without answering it. Both steps sat in Needs owner with nothing on
 // the owner's screen.
-const { ask: askQuestion } = await import("../src/mcp/questions.js");
-const { runSession } = await import("../src/runner/run-session.js");
 const teamAsks = async (key: string, question: string) => {
   const id = (await raw.query(
     `insert into questions (project_id, task_id, question, options, blocks, human_only, asked_by, status_before) select project_id, id, $2, '{}', array[key], false, $3::jsonb, 'In progress' from tasks where key = $1 returning id`,

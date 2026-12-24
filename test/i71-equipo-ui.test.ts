@@ -47,6 +47,14 @@ const extra = ["qa", "copy", "seguridad", "marketing", "data"];
 const teamOf = (n: number) => [...core(), ...extra.map((r) => seat(`${r}-t`, r, "po-t"))].slice(0, n);
 const links = { member: (a: string) => `/m/${a}`, equipo: "/eq", motor: "/mot", sumar: "/sumar", tab: (a: string, t: string) => `/m/${a}?ficha=${t}`, work: "/todo" };
 const project = (team: M[], over: M = {}) => ({ slug: "tienda", title: "Tienda", paused: false, team, tablero: null, ...over });
+const agente = await load("components/corriente/agente.tsx");
+const cor = await load("lib/corriente.ts");
+const sumar = await load("components/corriente/sumar.tsx");
+const traer = await load("components/corriente/traer.tsx");
+const tiendaUi = await load("components/corriente/tienda.tsx");
+const equiposUi = await load("components/corriente/equipos.tsx");
+const partsMod = await load("components/corriente/parts.tsx");
+const cssEq = (await import("node:fs")).readFileSync(new URL("../ui/src/equipo.css", import.meta.url), "utf8");
 
 test("I71-1 #2: the tree hangs the PO from the owner and the seats from their manager", () => {
   const t = org.treeOf(core());
@@ -166,8 +174,6 @@ test("I71-1 #3: Dile algo and Reanudar corrida live on the step; Detener stays t
 });
 
 // ---- PLA-I71-2: the seat's panel, rendered with its reads already in the cache.
-const agente = await load("components/corriente/agente.tsx");
-const cor = await load("lib/corriente.ts");
 const skillRow = (slug: string, on = true, over: M = {}) => ({ slug, name: slug, when: `When ${slug}`, source: "kit", version: `${slug}@abcd1234`, on, factory: true, owner: null, runs_carried: 2, runs_used: 1, deliveries_carried: 2, deliveries_used: 1, ...over });
 const oficio = (agent: string, n = 10) => ({ project: "tienda", agent, role: "artist", own: true, skills: Array.from({ length: n }, (_, i) => skillRow(`skill-${i}`, i < 8)), deliveries: [], counts: { closed: 5, first_time: 3, last_five: 5, last_five_first: 3 }, runs: { total: 5, with_kit: 5, used_any: 4 }, live: null, window_days: 90 });
 const lessonRow = (id: string, state: string) => ({ id, text: `Lección ${id}`, applies_when: null, state, proposed_by: state === "proposed" ? "reflector" : "owner", version: 1, owner_words: null, task_key: null, at: "2026-11-20T10:00:00Z", repeats: { confirmed: 0, flagged: false, suggested: [], last: null } });
@@ -228,7 +234,6 @@ test("I71-2 #1 #5: Habilidades lists every skill with a switch (10 skills), the 
 });
 
 // ---- PLA-I71-3: a proposal on the chart, Sumar, and the seat's own actions in Perfil.
-const sumar = await load("components/corriente/sumar.tsx");
 const EQ = { puestos: [
   { slug: "product-owner", title: "Product owner", line: "", origin: "factory", base: "product-owner", taken: true },
   { slug: "qa", title: "QA", line: "", origin: "factory", base: "qa", taken: false },
@@ -281,8 +286,6 @@ test("I71-3 #2 #3 #4: Perfil offers Mover, Pausar or Reanudar, and Retirar (not 
 });
 
 // ---- PLA-I71-5: Traer and the «versión nueva» mark.
-const traer = await load("components/corriente/traer.tsx");
-const tiendaUi = await load("components/corriente/tienda.tsx");
 
 test("I71-5: Traer starts with nothing installed; a reviewed text shows each secret and outside link marked", () => {
   const out = withEquipo(h(traer.TraerPage, { p: project(core()), back: "/tienda", onBrought: () => undefined }));
@@ -305,7 +308,6 @@ test("I71-5 #4: the store marks a brought skill with a newer upstream «versión
 });
 
 // ---- PLA-I71-6: the team catalog, adopting a team, the whole company.
-const equiposUi = await load("components/corriente/equipos.tsx");
 const eqLinks = { adopt: (t: string) => `/adoptar/${t}`, company: "/compania", equipos: "/equipos" };
 
 test("I71-6: the catalog shows each team with its origin and an adopt link; the company has its own place", () => {
@@ -343,8 +345,6 @@ test("I71-6 #4: the company page says what never goes in the file, and saves a t
 });
 
 // ---- PLA-I71 hardening (owner's review, 2026-11-21): what the sweep and the break pass found.
-const partsMod = await load("components/corriente/parts.tsx");
-const cssEq = (await import("node:fs")).readFileSync(new URL("../ui/src/equipo.css", import.meta.url), "utf8");
 
 test("I71 hardening: one write per click; a one-time action stays locked after it succeeds, until its key changes", async () => {
   const grab: { once?: (run: () => Promise<unknown>) => void; sticky?: (run: () => Promise<unknown>) => void } = {};

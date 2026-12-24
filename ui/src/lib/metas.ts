@@ -1,8 +1,7 @@
-// ADR 0025: the Metas place on Compañía (/ceo?v=metas), its words and its rules, pure so the node tests load it
+// ADR 0025: the Metas place on Compañía (/?v=metas), its words and its rules, pure so the node tests load it
 // (test/metas-vista.test.ts). The server sorts every list (src/mcp/goal-order.ts); nothing here re-sorts goals.
 // No "@/" imports: the node tests import this module directly.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
-import { porcentaje } from "./metas-linea.js";
 
 export type Nivel = "urgent" | "important" | "normal";
 
@@ -193,13 +192,9 @@ export function metasDeProyecto<T extends MetaVista>(goals: readonly T[], slug: 
   return [...todas.filter(abierta), ...todas.filter((g) => !abierta(g))];
 }
 
-/** Under a company goal, each project's share done: "Tienda 60% · App 20%", projects with work only, in first-seen order. */
-export function desglosePorProyecto(meta: Pick<MetaVista, "children">, nombre: (slug: string) => string): { project: string; label: string; pct: number }[] {
-  const por = new Map<string, { done: number; total: number }>();
-  for (const h of meta.children) {
-    if (!h.project || !abierta(h) || h.progress.total === 0) continue;
-    const s = por.get(h.project) ?? { done: 0, total: 0 };
-    por.set(h.project, { done: s.done + h.progress.done, total: s.total + h.progress.total });
-  }
-  return [...por.entries()].map(([project, s]) => ({ project, label: nombre(project), pct: porcentaje(s.done, s.total) }));
+/** A goal's share done, whole percent; never 100 while a task is left, never 0 once one is done. */
+export function porcentaje(done: number, total: number): number {
+  if (total <= 0) return 0;
+  const p = Math.round((done / total) * 100);
+  return done < total ? Math.min(99, Math.max(done > 0 ? 1 : 0, p)) : 100;
 }

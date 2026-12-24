@@ -497,7 +497,7 @@ set it to one of your projects if you have no `plania` project). The doctor chec
 
 ### The page: Brief, la desembocadura (PLA-I63)
 
-The brief is a page of its own, `/brief` (PLA-I123-3; it was a tab of Proyectos, and `/ceo?v=brief` still lands there, so
+The brief is a page of its own, `/brief` (PLA-I123-3; it was a tab of Proyectos, and `/?v=brief` and `/ceo?v=brief` still land there, so
 saved links and notices work). Its count is what still waits on you in today's brief
 (open blockers and «te toca»). It is drawn in La corriente's look as a delta: one stream per project of the brief, in
 brief order, then "Entre apps". On a stream, new ideas spark near the source, what follows is a violet light with its
@@ -1085,16 +1085,18 @@ The screen speaks the install's language, Spanish or English, chosen at first st
 `http://localhost:3737`, password login. React 19, Tailwind 4 and shadcn/ui. Dark ("Noche") by default, with light and
 system themes. Times arrive as UTC and show in the browser's local time.
 
-- `/` (Inicio) is one card between two quiet rails: the card says how the day stands and links to Te toca and the brief
-  with the same counts as the top bar; the projects are on the left, active and paused, each with its seven stage bars;
-  La máquina and the goals are on the right. On a phone it is one column: the card, then the projects.
+- `/` (Proyectos) is the home page: every project on one page, its work on the stage where it stands, and what waits on
+  the owner. A press on a thing opens it in place, with its question to answer. La máquina is a small city on the right
+  of the headline: a window per port, database and working copy, amber when it has no owner, and a link to its page.
+  «Agregar proyecto» opens a wizard in three steps. With no project the page is the first-delivery guide. `/ceo`, its
+  old address, redirects here.
 - `/inbox` lists everything waiting on the owner: open questions, human actions, a release and footprint.
   The header shows the count. `/tokens` issues and revokes agent tokens.
-- `/p/<slug>` opens the project in La corriente (`/ceo?proyecto=<slug>`), and `?task=KEY` opens that step, idea or
+- `/p/<slug>` opens the project in La corriente (`/?proyecto=<slug>`), and `?task=KEY` opens that step, idea or
   initiative there (PLA-113). The old project page (the headline, the stage board, Orden, the list view and the ticket
   side panel), once kept behind `?pagina`, is gone; `?pagina` lands in La corriente too.
 - **Ajustes** (NEWPROJ-6): a project's settings, a door beside Equipo and Máquinas in Compañía
-  (`/ceo?proyecto=<slug>&t=ajustes`), also linked from the readiness list. It sets where the code
+  (`/?proyecto=<slug>&t=ajustes`), also linked from the readiness list. It sets where the code
   is (a folder on this machine, checked with git before it is saved; a GitHub repo; or no code yet), the release step
   (`settings.release`), QA's verify list (one command per line), the preview address and plan approval, and creates
   and edits the three context docs (`Context: Glossary`, `Commands`, `Map`) from `kit/context/`. PLA-135: those three

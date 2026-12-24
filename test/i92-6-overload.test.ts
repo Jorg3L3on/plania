@@ -19,6 +19,12 @@ import { noteWriteStall, recentStall, resetStalls } from "../src/mcp/tx.js";
 import { heldText, machineLine } from "../ui/src/lib/a-la-vez.js";
 import { SLOW_WAIT_MS, SLOW_WRITE_MS, machineSlow, slowLine } from "../ui/src/lib/maquina-lenta.js";
 import { resetTestDb, useTestEnv } from "./helpers.js";
+useTestEnv();
+const { makeDb } = await import("../src/db/client.js");
+const { agentRuns, agents, docs, planReadings, projects, runnerSettings, tasks } = await import("../src/db/schema.js");
+const { loopSettled } = await import("../src/runner/loop/act.js");
+const { plumbing } = await import("../src/api/company-org.js");
+const runner = await import("../src/runner/runner.js");
 
 // ---- 1. the readings and the rule
 
@@ -136,13 +142,6 @@ test("PLA-I92-6 #3: under a stalled server the ficha answers within the bound wi
 });
 
 // ---- 1. admission, against Postgres
-
-useTestEnv();
-const { makeDb } = await import("../src/db/client.js");
-const { agentRuns, agents, docs, planReadings, projects, runnerSettings, tasks } = await import("../src/db/schema.js");
-const { loopSettled } = await import("../src/runner/loop/act.js");
-const { plumbing } = await import("../src/api/company-org.js");
-const runner = await import("../src/runner/runner.js");
 
 let raw: pg.Client;
 let pid: string;

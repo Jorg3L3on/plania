@@ -19,6 +19,8 @@ const fotosLine = (f: Parameters<typeof V.fotosNews>[0], language?: "es" | "en")
   const news = V.fotosNews(f, language);
   return news.length ? news.map((n) => n.text).join(" ") : null;
 };
+const NF = await import("../src/captures/not-found.js");
+const { mapRead } = await import("../src/screen/map/store.js");
 
 test("I114-4: a fixed route is its own address; a route with a value takes a seen one, fixed routes first", () => {
   assert.equal(F.fixedPath("/"), "/");
@@ -188,7 +190,6 @@ test("I114-4: the door's words and helpers", () => {
 });
 
 // ---- PLA-I114-5: signed in like the project's own pages; a not-found heading is no photo
-const NF = await import("../src/captures/not-found.js");
 
 test("I114-5: views sign in with the test user, as a role under its segment, and signed out on sign-in screens", () => {
   const capture = { session: { user: "prueba@example.com", password_command: "echo x", accounts: [{ as: "admin", user: "admin@example.com" }] } } as never;
@@ -215,7 +216,6 @@ test("I114-5: a short not-found first heading fails a map photo; plain captures 
 });
 
 // ---- PLA-I114-7: screens that only lead elsewhere, and a failure that hides an older photo
-const { mapRead } = await import("../src/screen/map/store.js");
 
 describe("I114-7: redirects and failures read from the stills", () => {
   let raw: pg.Client;

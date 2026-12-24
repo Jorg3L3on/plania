@@ -26,6 +26,7 @@ const at = (stop: string, extra: Json = {}): Json => {
   };
 };
 const step = (status: string, etapa: string | null) => ({ key: "K", title: "t", status, phase: 1, etapa, pr: null });
+const fichaMod = await load("components/corriente/ficha.tsx");
 
 test("I65-2: the thickness grows one notch per delivered stop; what is missing stays dry", () => {
   const ws = (stop: string) => geo.widths(geo.rioOf(at(stop)).delivered);
@@ -103,7 +104,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-const fichaMod = await load("components/corriente/ficha.tsx");
 const h = React.createElement;
 const acts = new Proxy({ busy: null, decisions: { busy: null, decide: () => undefined, withActed: (x: Json[]) => x, errors: {} } } as Json, { get: (t, k: string) => (k in t ? t[k] : () => undefined) });
 const proj: Json = { slug: "mianovia", title: "Mianovia", team: [], orders: [], next_first: null, tablero: { initiatives: [], loose: [], loose_done: 0 } };

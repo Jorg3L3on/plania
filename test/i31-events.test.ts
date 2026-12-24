@@ -149,6 +149,16 @@ after(async () => {
   await raw?.end();
   rmSync(scratch, { recursive: true, force: true });
 });
+const { addResult } = await import("../src/mcp/evidence.js");
+const { promoteDue } = await import("../src/jobs/blockers.js");
+const { sweepFailedRuns, failureWords } = await import("../src/runner/failed.js");
+const { resolveHumanAction } = await import("../src/mcp/blockers.js");
+const { writeTx, WEB_ACTOR } = await import("../src/mcp/tx.js");
+const { sweepStoppedRuns, requeueHeld, limitOf } = await import("../src/runner/failed.js");
+const { resumeRun } = await import("../src/api/company-runs.js");
+const stack = await import("../src/runner/stack.js");
+const { deliverStage } = await import("../src/mcp/stage-docs.js");
+const { resolveMotor } = await import("../src/runner/motor.js");
 
 test("I31-1 #1a: a ticket moving to Ready queues exactly one wake, for Taller, on that ticket", async () => {
   // PLA-I85-1: created straight into Ready, unowned Taller work made by anyone but a PO run is wanted (loop rule
@@ -530,7 +540,6 @@ test("I31-1: resuming a project queues its PO's first wake; an answer on a ticke
 // ---- PLA-15: a ticket landing wakes Taller on the Ready ticket it was blocking.
 // The steps of a plan are created Ready and wait on blocked_by, so no move to Ready ever wakes Taller on them.
 
-const { addResult } = await import("../src/mcp/evidence.js");
 let prNumber = 500;
 const move = async (key: string, status: string) => {
   const { version } = (await raw.query(`select version from tasks where key = $1`, [key])).rows[0];
@@ -656,7 +665,6 @@ test("PLA-15: several tickets freed at once: Jorge's pick first, then priority; 
 
 // ---- PLA-54: a PO's plan files its steps in Backlog; the landing of step N moves step N+1 to Ready and wakes Taller.
 
-const { promoteDue } = await import("../src/jobs/blockers.js");
 const leg = async (status: string): Promise<string> => {
   const i = await writes.createTask(db, { project: "micasa", kind: "initiative", title: `Tramo ${status}`, scope: "PRD" } as never, ctx);
   await raw.query(`update tasks set status = $2 where key = $1`, [i.key, status]);
@@ -771,9 +779,6 @@ test("PLA-214: under an initiative the owner built, a step with no links goes Re
 
 // ---- PLA-16: a run that failed holding its ticket is retried once; a second failure in a row goes to Jorge.
 
-const { sweepFailedRuns, failureWords } = await import("../src/runner/failed.js");
-const { resolveHumanAction } = await import("../src/mcp/blockers.js");
-const { writeTx, WEB_ACTOR } = await import("../src/mcp/tx.js");
 const MAX_TURNS = "fail: error_max_turns (41 turns, session 491bc14d)";
 
 // The ticket In progress, leased to the runner session of that run (run-<first 8 of its id>).
@@ -980,8 +985,6 @@ test("PLA-16 #3: a runner run's lease that runs out wakes Taller on the ticket; 
 
 // ---- PLA-18: a run a limit stopped lets go of its ticket; the work is queued again when the limit opens.
 
-const { sweepStoppedRuns, requeueHeld, limitOf } = await import("../src/runner/failed.js");
-const { resumeRun } = await import("../src/api/company-runs.js");
 const BUDGET_STOP = "BUDGET_STOPPED project micasa";
 
 // A Taller run on the ticket that a limit stopped, still holding its lease. tokens: what it spent.
@@ -1141,7 +1144,6 @@ test("PLA-18 #3: Seguir on a run a budget stopped releases its lease and wakes t
 });
 
 // ---- PLA-I73-2: stacked steps. A step whose one blocker is delivered (In review, with a branch) starts on top of it.
-const stack = await import("../src/runner/stack.js");
 const deliver = async (key: string, branch: string) => {
   await raw.query(`update tasks set status = 'In review', branch = $2 where key = $1`, [key, branch]);
   await writeTxSweep();
@@ -1206,8 +1208,6 @@ test("PLA-I73-2 #3: a step sent back from review leaves a note on the step stack
 });
 
 // ---- PLA-I73-6: the early skeleton and the step's effort.
-const { deliverStage } = await import("../src/mcp/stage-docs.js");
-const { resolveMotor } = await import("../src/runner/motor.js");
 const planData = (esqueleto: boolean) => ({
   steps: [
     { title: "El esqueleto del catálogo", done_when: "Las tablas del catálogo existen y las pantallas vacías abren sin error", try_it: "Abre el panel y la ruta del catálogo y mira las pantallas vacías", se_ve: false, ...(esqueleto ? { esqueleto: true, effort: "high" } : {}) },
