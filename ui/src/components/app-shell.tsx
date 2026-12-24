@@ -16,7 +16,6 @@ import { useBriefToca } from "@/components/corriente/brief";
 import { SCREEN_PATHS } from "@/lib/pantalla";
 import { Paleta, PedirFlotante, useAbrirPaleta, useAtajoPaleta } from "@/components/paleta/paleta";
 import { navItems } from "@/lib/compania";
-import { paletaWords } from "@/lib/paleta";
 import { listedProjects } from "@/lib/proyectos-visibles";
 import { ThemeChoices } from "@/components/theme-toggle";
 import { api, screenApi } from "@/lib/api";
@@ -195,12 +194,12 @@ function MoreMenu({ onLogout, counts }: { onLogout: (all?: boolean) => void; cou
 export function AppShell() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // PLA-29: Compañía (/ceo) is the building itself: it runs edge to edge under the header, with no gutter or
+  // PLA-29: Proyectos (/, the home page) runs edge to edge under the header, with no gutter or
   // max width around it. The phone keeps room for the tab bar.
   // PLA-I62: La corriente (Compañía) and Plomería (/machine) too.
   // PLA-I86-11, PLA-I123: Te toca and Brief too. PLA-I125-5: and the live app of a review.
   const path = useLocation().pathname;
-  const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path) || path.startsWith("/ceo/sala/");
+  const fullBleed = [SCREEN_PATHS.compania, "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path) || path.startsWith("/ceo/sala/");
   // Te toca's count in the nav: the same read its page shows.
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
   const waiting = screenRead.data?.waiting ?? 0;
@@ -210,10 +209,10 @@ export function AppShell() {
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api.inbox(), staleTime: 15_000, refetchInterval: 60_000 });
   const counts = { inbox: inbox.data?.count ?? 0, chores: inbox.data?.chores ?? 0 };
   // ADR 0008: the Pedir palette, from every screen (⌘K / Ctrl+K, `/`, or the floating button). It exists once there is a
-  // project to ask; its projects are Inicio's (the same cache), its screens Inicio and the main nav.
+  // project to ask; its projects are the ones Proyectos lists, its screens the main nav.
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const proyectos = useMemo(() => listedProjects(projects.data ?? []).map((p) => ({ slug: p.slug, title: p.title })), [projects.data]);
-  const pantallas = useMemo(() => [{ to: "/", label: paletaWords().inicio }, ...navItems()], []);
+  const pantallas = useMemo(() => navItems(), []);
   const [paleta, setPaleta] = useState(false);
   const [borrador, setBorrador] = useState(false);
   const abrirPaleta = useCallback(() => setPaleta(true), []);

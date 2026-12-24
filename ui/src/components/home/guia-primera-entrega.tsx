@@ -11,11 +11,11 @@ import { PASOS_ASISTENTE, PASOS_DE_ASISTENTE, alcanzable, consumoLinea, falloWor
 import { cn } from "@/lib/utils";
 
 // The night look: boards InicioPrimera (bienvenida) and the canvas's amber notice (arranque). Styles: barra-inicio.css.
-// PLA-I2-16: the guide to a first delivery on Inicio, in the shape the page's mode asks for (lib/inicio-secciones.ts).
-// bienvenida, no project yet: the guide leads the page. The headline, what the three steps are for, the three steps
+// PLA-I2-16: the guide to a first delivery, first on Proyectos (the home page), in the shape the page's mode asks for (lib/inicio-secciones.ts).
+// bienvenida, no project yet: the guide is the page. The welcome (its h1), the headline, what the three steps are for, the three steps
 // with the current one's sentence, «Empezar» that opens the wizard (guia-wizard.tsx), and the example for an owner with
 // no repository at hand. arranque, a project whose first task is not sent: one line in the owner's light, «Continuar»
-// opens the same wizard. Once the task goes out the guide leaves Inicio (the wizard says so in a toast). Each step comes
+// opens the same wizard. Once the task goes out the guide leaves the page (the wizard says so in a toast). Each step comes
 // from GET /api/guia and ticks itself; words and rules in lib/primera-entrega.ts.
 
 export function GuiaPrimeraEntrega({ modo }: { modo: Modo }) {
@@ -41,13 +41,14 @@ export function GuiaPrimeraEntrega({ modo }: { modo: Modo }) {
   // the line when the first project lands. The wizard stays mounted outside, so its close is never cut short.
   const sale = reducido
     ? { opacity: 0, transition: { duration: 0.1 } }
-    : { opacity: 0, height: 0, transition: { duration: 0.2, ease: [...motionTokens.ease.standard] as [number, number, number, number] } };
+    : { opacity: 0, height: 0, overflow: "hidden", transition: { duration: 0.2, ease: [...motionTokens.ease.standard] as [number, number, number, number] } };
   const iniciarAlcanzable = alcanzable(PASOS_ASISTENTE.indexOf("iniciar"), pasos);
   return (
     <>
       <AnimatePresence initial={false} mode="wait">
         {modo === "bienvenida" ? (
-          <motion.section key="bienvenida" className="min-w-0" exit={sale} aria-labelledby="guia-titulo" data-guia="bienvenida" data-paso-actual={t.actual?.id ?? "listo"}>
+          <motion.section key="bienvenida" className="in-bienvenida" exit={sale} aria-labelledby="guia-titulo" data-guia="bienvenida" data-paso-actual={t.actual?.id ?? "listo"}>
+            <h1>{w.guia.bienvenida}</h1>
             {/* Board InicioPrimera: one card, the three steps as numbered rows, each with what it needs right there. */}
             <div className="in-card in-guia">
               <h2 id="guia-titulo" className="in-guia-titulo">{w.guia.titulo}</h2>
@@ -110,7 +111,7 @@ export function GuiaPrimeraEntrega({ modo }: { modo: Modo }) {
                 })}
               </ol>
               <p className="in-guia-pausa">
-                <Link to="/ceo?hoja=pausar">{w.guia.pausa}</Link>
+                <Link to="/machine">{w.guia.pausa}</Link>
               </p>
             </div>
             {fallo ? <Fallo titulo={w.guia.falloTitulo} por={fallo.por} arregla={fallo.arregla} ver={w.maquina.boton} /> : null}

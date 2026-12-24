@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const GUARDS = [
   "screen-words", "i20-words", "i82-8-owner-words", "i82-17-pause-restart-words", "inbox-words", "newproj-2-sheet-words",
-  "sketches-words", "pla45-brief-plain", "i88-retired-errors", "i98-1-lint", "i98-2-plania-rules", "i98-3-layers", "i98-4-knip",
+  "sketches-words", "pla45-brief-plain", "i88-retired-errors", "i98-1-lint", "i98-2-plania-rules", "i98-3-layers", "i98-4-knip", "top-level-await",
 ].map((n) => `test/${n}.test.ts`);
 
 test("every text guard is on the critical list and none opens the test database", () => {

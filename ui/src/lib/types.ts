@@ -268,7 +268,7 @@ export type AgentToken = {
   revoked_reason: string | null;
 };
 
-/** PLA-74: what the stream (/ceo) reads: open ideas and open tickets, and the ticket counts. */
+/** PLA-74: what the stream (/) reads: open ideas and open tickets, and the ticket counts. */
 export type StreamTask = Pick<TaskRow, "key" | "kind" | "title" | "status" | "stage" | "promoted_to">;
 export type StreamSummary = { slug: string; quiet_home?: true; title?: string; prefix?: string; done?: number; revision?: number; tasks: StreamTask[]; paths?: StreamPath[]; due?: { key: string; due_on: string }[]; landed?: StreamLanded[] };
 /** PLA-I120-1: the idea behind a thing (its own key while it is one) and the idea stages it did not go through. */

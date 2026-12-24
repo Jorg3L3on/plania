@@ -302,7 +302,7 @@ export function useNarrow(): boolean {
 
 // ---- the container: the brief's hooks, as the old /brief page used them
 
-/** PLA-I63-5: the brief's count, read by the app bar and Inicio (@public): open blockers and «te toca» in today's brief (the same reads as the page). */
+/** PLA-I63-5: the brief's count, read by the app bar: open blockers and «te toca» in today's brief (the same reads as the page). */
 export function useBriefToca(): number {
   const latest = useBriefLatest();
   const settings = useBriefSettings();

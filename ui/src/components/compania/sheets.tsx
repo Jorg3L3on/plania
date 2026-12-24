@@ -1,7 +1,7 @@
 // PLA-I30-3 pieces kept by PLA-I33: the run list, a doc (/ceo?doc=<id>) and
 // the limit editor. The project sheet became the project page and its preview; the Equipo sheet left with
 // the per-role limits. Plain components so tests render them; the page wraps them in a Sheet or Dialog.
-// NEWPROJ-1: the unused new-project dialog left; the sheet «Nuevo proyecto» (corriente/hojas.tsx) is the one door.
+// NEWPROJ-1: the unused new-project dialog left; «Agregar un proyecto» (agregar/agregar-wizard.tsx) is the one door.
 import { useState } from "react";
 import Markdown from "react-markdown";
 import { cn } from "@/lib/utils";

@@ -1,4 +1,4 @@
-// The header's nav: the logo (Inicio) and Proyectos · Te toca · Brief; on a phone they move to a bottom tab bar, so the
+// The header's nav: the logo (Proyectos, the home page) and Proyectos · Te toca · Brief; on a phone they move to a bottom tab bar, so the
 // header never overflows at 390 px. PLA-373: this is the only screen; the old nav (Compañía · Bandeja · Progreso ·
 // Máquina) and the «Pantalla nueva» switch are gone, and Bandeja, Progreso and Máquina live in the «…» menu.
 // Presentational: the counts come in as props (test/compania-ui.test.ts renders it).

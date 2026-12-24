@@ -159,6 +159,7 @@ const statusOf = async (id: string) => (await raw.query(`select status, worker_i
 const post = (route: string, body: unknown, bearer: string | null = token) =>
   app.request(`/api/runner/${route}`, { method: "POST", headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify(body) });
 const admitBody = { worker: "mini:main", capacity: 3, projects: ["rem"], free_mb: 8000, free_disk_gb: 100, root: "/tmp/r", home: "/tmp/h" };
+const { remotePortable: remote_portable } = await import("../src/runner/remote-hosting.js");
 
 test("I60-8 #1: only the worker's own token opens the routes, and only for its own id", async () => {
   assert.equal((await post("admit", admitBody, null)).status, 401);
@@ -286,7 +287,6 @@ test("I60-8 #7: runs that need this machine (QA, a sketch, a trial) are never se
   assert.equal(remote_portable(base, { slug: "rem", settings: { sealed: { runs: "all" } } as never }), false);
   assert.equal(remote_portable({ ...base, lane: "consulta", workKey: "consulta:x", trigger: "consulta" }, p), true);
 });
-const { remotePortable: remote_portable } = await import("../src/runner/remote-hosting.js");
 
 test("I60-8 #8: a worker serves only the projects it says it has a copy of, and cannot raise its own capacity", async () => {
   const r = await queueRun(remId, "REM-8");

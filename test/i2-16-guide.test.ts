@@ -82,7 +82,7 @@ test("I2-16 #2: after first start the guide shows six steps, none done, the mach
   assert.equal(ui.ofreceEjemplo(r as never), true);
   const pasos = ui.pasosDe(r as never);
   assert.equal(pasos[0]!.href, "/machine/falta");
-  assert.equal(pasos[1]!.href, "/ceo?nuevo");
+  assert.equal(pasos[1]!.href, "/?nuevo");
   assert.match(pasos[3]!.texto, /3 % de tu plan de cinco horas/, "the guide says how much of the plan a run uses");
 });
 
@@ -114,7 +114,7 @@ test("I2-16 #2: each step ticks from data as the owner goes, and the guide goes 
   const paso = ui.pasosDe(r as never, "es")[2]!;
   assert.equal(paso.accion, "reanudar");
   assert.equal(paso.texto, "La compañía y Ejemplo empiezan en pausa. «Iniciar proyecto» pone a andar los dos con un solo botón.");
-  assert.equal(paso.href, "/ceo?proyecto=ejemplo&hoja=reanudar:ejemplo");
+  assert.equal(paso.href, "/?proyecto=ejemplo&hoja=reanudar:ejemplo");
   assert.deepEqual(ui.aReanudar(r as never), { project: "ejemplo", company: true });
 
   // Reanudar: the step waits for both.

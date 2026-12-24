@@ -1,4 +1,4 @@
-// ADR 0025: Metas, the one place for goals (/ceo?v=metas). Company goals with the project goals under them, then the
+// ADR 0025: Metas, the one place for goals (/?v=metas). Company goals with the project goals under them, then the
 // project goals with no company goal, grouped by project; each with its level, its share done and Subir / Bajar.
 // Closed goals hide behind one switch. Create and edit in the sheet below (MetaHoja); there is no delete.
 // The order is the server's (src/mcp/goal-order.ts); the rules are in lib/metas.ts.
@@ -8,8 +8,7 @@ import { toast } from "sonner";
 import type { Goal, GoalPriority, GoalStatus, GoalWrite } from "@/components/goals/model";
 import { ApiError, api } from "@/lib/api";
 import { dayText } from "@/lib/due";
-import { porcentaje } from "@/lib/metas-linea";
-import { NIVELES, iniciativasAbiertas, metasWords, puedeMover, vistaMetas } from "@/lib/metas";
+import { NIVELES, iniciativasAbiertas, metasWords, porcentaje, puedeMover, vistaMetas } from "@/lib/metas";
 import { Hoja } from "./hojas";
 import { Btn, Label, Opt } from "./parts";
 

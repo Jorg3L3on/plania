@@ -1,8 +1,7 @@
 // The sheets' small pieces in the night look (canvas «Compañía redesign», boards Hoja*, MovilHoja, Aviso*): the
 // canvas kit's icons, the notice (amber waits on the owner, red stopped, outlined only), the green «done» line, the
 // tick a sheet asks before a risky publish, and the label rows. Drawn by hojas-night.css.
-import { useState, type InputHTMLAttributes, type ReactNode } from "react";
-import { toast } from "sonner";
+import type { InputHTMLAttributes, ReactNode } from "react";
 
 const PATHS = {
   x: ["M18 6 6 18", "m6 6 12 12"],
@@ -63,29 +62,6 @@ export const Tick = ({ children, ...input }: { children: ReactNode } & InputHTML
     <span>{children}</span>
   </label>
 );
-
-/** A command for the owner to run in the Terminal, in mono, with its Copiar button (Plania never runs it). */
-export const CopyRow = ({ command, copy, copied, failed }: { command: string; copy: string; copied: string; failed: string }) => {
-  const [done, setDone] = useState(false);
-  return (
-    <div className="hn-copy">
-      <code>{command}</code>
-      <button
-        type="button"
-        className="cor-btn secondary small"
-        onClick={() =>
-          void navigator.clipboard.writeText(command).then(
-            () => (setDone(true), window.setTimeout(() => setDone(false), 1500)),
-            () => toast.error(failed),
-          )
-        }
-        data-control="copiar-comando"
-      >
-        {done ? copied : copy}
-      </button>
-    </div>
-  );
-};
 
 /** Label rows: a caption on the left (above, on a phone) and what it means. */
 export const Filas = ({ rows }: { rows: [string, ReactNode][] }) => (

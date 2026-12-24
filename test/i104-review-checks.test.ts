@@ -34,6 +34,14 @@ after(async () => {
   await closeDb();
   await raw.end();
 });
+const lessonsMod = await import("../src/runner/lessons.js");
+const watch = await import("../src/runner/lesson-watch.js");
+const { feedbackEvents } = await import("../src/db/schema.js");
+const { eq } = await import("drizzle-orm");
+const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+const { createMcpServer } = await import("../src/mcp/register.js");
+const proposals = await import("../src/runner/review-proposals.js");
 
 test("I104-1 #1: the migration creates both tables and is safe to run twice", async () => {
   const dir = new URL("../drizzle/migrations/", import.meta.url);
@@ -78,11 +86,6 @@ test("I104-1 #2: the read route returns an empty list for a project with no chec
 });
 
 // ---- PLA-I104-2: QA returns count as lesson repeats
-
-const lessonsMod = await import("../src/runner/lessons.js");
-const watch = await import("../src/runner/lesson-watch.js");
-const { feedbackEvents } = await import("../src/db/schema.js");
-const { eq } = await import("drizzle-orm");
 
 async function seatWithLesson(): Promise<{ seat: string; qa: string; lesson: string; key: string }> {
   await raw.query(`delete from lesson_repeats; delete from lessons; delete from feedback_events; delete from agent_runs; delete from events; delete from tasks; delete from agents where project_id = '${pid}'`);
@@ -159,11 +162,6 @@ test("I104-2 #2: a qa correction never activates or creates a lesson without the
 });
 
 // ---- PLA-I104-3: «Volverla revisión» and the PO's proposal
-
-const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
-const { createMcpServer } = await import("../src/mcp/register.js");
-const proposals = await import("../src/runner/review-proposals.js");
 
 async function flaggedLesson(): Promise<{ lesson: string; key: string }> {
   const { lesson, key } = await seatWithLesson();

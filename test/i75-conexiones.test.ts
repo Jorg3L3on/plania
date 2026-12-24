@@ -51,6 +51,10 @@ after(async () => {
   await closeDb();
   await raw.end();
 });
+const { spawnSync } = await import("node:child_process");
+const { mkdtempSync, writeFileSync: writeFile } = await import("node:fs");
+const { tmpdir } = await import("node:os");
+const pathMod = await import("node:path");
 
 test("I75 #1: the migration is the next number and safe to run twice", async () => {
   const dir = new URL("../drizzle/migrations/", import.meta.url);
@@ -288,11 +292,6 @@ test("I75 #10: the run log counts each mcp__ call as ran, failed or blocked, fro
 });
 
 // ---- PLA-I75 review fixes
-
-const { spawnSync } = await import("node:child_process");
-const { mkdtempSync, writeFileSync: writeFile } = await import("node:fs");
-const { tmpdir } = await import("node:os");
-const pathMod = await import("node:path");
 
 test("I75 #11: a run may call only its allowlist; the hook refuses any other tool of a connected server, even one the catalog never listed", async () => {
   const id = await agentId("artist-tienda");

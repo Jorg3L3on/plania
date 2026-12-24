@@ -1,4 +1,4 @@
-// Inicio sits open all day, so its motion only marks a change while the owner watches: a count that moves, a warning
+// The home page sits open all day, so its motion only marks a change while the owner watches: a count that moves, a warning
 // that changes. Nothing loops.
 // Read from the sources; no browser, no database.
 import assert from "node:assert/strict";
@@ -17,8 +17,9 @@ test("the Te toca count: it rolls, and nothing loops on a page open all day", ()
 });
 
 test("La máquina's warning crossfades when it changes, and not on first paint", () => {
-  const parts = read("components/home/parts.tsx");
+  const parts = read("components/home/la-maquina.tsx");
   const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("function fmtKb"));
   assert.match(cambia, /<AnimatePresence initial=\{false\} mode="popLayout">/);
   assert.match(parts, /<Cambia clave=\{orden\}>/);
+  assert.doesNotMatch(parts, /repeat|infinite/, "no loop on a page open all day");
 });

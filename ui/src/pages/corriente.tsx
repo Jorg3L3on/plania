@@ -1,5 +1,5 @@
-// PLA-I62: La corriente, Compañía redesigned (PLA-IDEA25), served at /ceo (pages/ceo.tsx moves the building's old
-// addresses here first). Data and calls are the ones /ceo uses (GET /api/company, GET /api/projects and friends); only the
+// PLA-I62: La corriente, Compañía redesigned (PLA-IDEA25): Proyectos, the home page (pages/ceo.tsx moves the
+// building's old addresses here first). Data and calls are the ones the building used (GET /api/company, GET /api/projects and friends); only the
 // drawing is new. The address (lib/corriente.ts) says which screen shows.
 // Keys (inside a project): ↑ ↓ change project; E Equipo, M Máquinas (and back to the list); Esc steps out
 // (what is open, then the door, then the project back to the stream). PLA-I81-1: the Panel is the project's entry and
@@ -35,7 +35,8 @@ import { Prs, useAbiertas } from "@/components/corriente/listas";
 import type { FichaLinks } from "@/components/corriente/ficha";
 import { Motores } from "@/components/corriente/motores";
 import { Maquinas } from "@/components/corriente/maquinas";
-import { DocHoja, Meta, NuevoProyecto, Pausar, Publicar, Reanudar, type HojaKind } from "@/components/corriente/hojas";
+import { AgregarWizard } from "@/components/agregar/agregar-wizard";
+import { DocHoja, Meta, Pausar, Publicar, Reanudar, type HojaKind } from "@/components/corriente/hojas";
 import { BorrarProyecto } from "@/components/corriente/hoja-borrar";
 import { pausaDe, pausasWords } from "@/lib/pausas";
 import { listedProjects } from "@/lib/proyectos-visibles";
@@ -65,13 +66,16 @@ import { cosasOf } from "@/lib/cosas";
 import { teamWord } from "@/lib/barra";
 import { nowLine } from "@/lib/edificio";
 import { ApiError, api, type Decision, type OrgCompany, type OrgProject } from "@/lib/api";
-import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
+import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, staysHome, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
 import { lanesOf } from "@/lib/corriente-stream";
 import { todosOf, type TodoItem } from "@/lib/todos";
 import { pending } from "@/lib/v2";
 import { useMinute } from "@/lib/use-minute";
 import { words } from "@/lib/i18n";
 import { CORRIENTE_PAGE } from "@/lib/corriente-page-words";
+import { GuiaPrimeraEntrega } from "@/components/home/guia-primera-entrega";
+import { LaMaquina } from "@/components/home/la-maquina";
+import { modoDe } from "@/lib/inicio-secciones";
 import { Mando, MandoBarra } from "@/components/corriente/mando";
 import type { Cosa, Tipo } from "@/lib/cosas";
 import { PeState } from "@/components/corriente/pe-parts";
@@ -119,9 +123,12 @@ export const CorrientePage = () => {
   const acts = useCorrienteActs();
   // PLA-74: the last read paints at once while the fresh one loads.
   const comp = useQuery({ queryKey: ["company"], queryFn: () => api.company().then(keepIt("company")), staleTime: 10_000, refetchInterval: 20_000, placeholderData: () => lastRead<OrgCompany>("company", LAST_READ_MS) });
-  // The ideas with their stage and the tickets with their status (Inicio's read): the stream's dots and the totals.
-  // PLA-74: the slim read; the full one (1.3 MB, up to 7 s) is Inicio's.
+  // The ideas with their stage and the tickets with their status (GET /api/projects?for=stream): the stream's dots and the totals.
+  // PLA-74: the slim read; the full one is 1.3 MB and takes up to 7 s.
   const summaries = useQuery({ queryKey: ["projects", "stream"], queryFn: () => api.projectsStream().then(keepIt("stream")), staleTime: 15_000, refetchInterval: 30_000, placeholderData: () => lastRead<StreamSummary[]>("stream", LAST_READ_MS) });
+  // The first-delivery guide leads this page until the first task goes out; only the page of every project reads it.
+  const enTodos = !at.slug && at.view === "corriente";
+  const guia = useQuery({ queryKey: ["guia"], queryFn: api.guia, refetchInterval: 15_000, retry: false, enabled: enTodos });
   const company = comp.data;
   const timeZone = company?.week.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const decisions = useMemo(() => acts.decisions.withActed(company?.decisions ?? []), [company, acts.decisions]);
@@ -187,7 +194,7 @@ export const CorrientePage = () => {
   const abiertas = useAbiertas(project, decisions, paused);
   const go = (to: Partial<At>, replace = false) => {
     const href = linkTo(to);
-    if (href.startsWith("/ceo")) navigate(href, { replace });
+    if (staysHome(href)) navigate(href, { replace });
     else navigate(href);
   };
 
@@ -209,7 +216,7 @@ export const CorrientePage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
 
-  // Keys, as on /ceo, unless the owner is typing or a dialog is open.
+  // Keys, unless the owner is typing or a dialog is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // PLA-I71: a key a widget already used (the org chart's arrows, a tab list) is not the page's.
@@ -691,7 +698,7 @@ export const CorrientePage = () => {
 
   const body = () => {
     if (at.view === "piezas") return <Piezas />;
-    // ADR 0025: ?nueva opens the new-goal sheet (Inicio's «Nueva»).
+    // ADR 0025: ?nueva opens the new-goal sheet.
     if (at.view === "metas")
       return (
         <Metas
@@ -742,9 +749,16 @@ export const CorrientePage = () => {
         </div>
       );
     }
-    if (at.view === "corriente")
+    if (at.view === "corriente") {
+      // With no project the guide may be the page: wait for it (it fails fast, retry off), so a new owner never sees the
+      // empty state turn into the guide. With projects the page never waits.
+      if (!listed.length && guia.isPending) return <CnLoading view={at.view} label={w.loadingCompany} />;
+      const modo = modoDe(guia.data, listed.length);
       return (
         <Stream
+          guia={<GuiaPrimeraEntrega modo={modo} />}
+          bienvenida={modo === "bienvenida"}
+          maquina={<LaMaquina nowMs={now} />}
           todos={todos}
           projects={listed}
           now={now}
@@ -759,6 +773,7 @@ export const CorrientePage = () => {
           stopped={paused ? { busy: resumeCompany.isPending, onResume: () => resumeCompany.mutate() } : null}
         />
       );
+    }
     if (at.view === "pedir")
       return <Pedir projects={listedProjects(company.projects, new URLSearchParams(location.search).get("p"))} initial={pedirInitial(location.search)} initialText={new URLSearchParams(location.search).get("texto")} initialQuestion={new URLSearchParams(location.search).get("pregunta")} disabled={paused} onAsk={ask} onPictures={refresh} onUnsure={async (text) => (await api.postMessage(company.asistente.thread_id, text), refresh())} pedidosTo={(slug) => linkTo({ slug, tab: "todo" })} dudaTo={(slug, id) => linkTo({ slug, tab: "todo", ver: { kind: "duda", id } })} onResume={async (slug) => (await api.setProjectPaused(slug, false), refresh())} />;
     return <NotYet what={w.thisOne} to={legacyHref(at)} />;
@@ -815,9 +830,10 @@ export const CorrientePage = () => {
           }}
         />
       )}
-      {hoja && company && (() => {
+      {/* Always here, so it can play its way out: the address opens and closes it. */}
+      <AgregarWizard open={hoja?.kind === "nuevo" && !!company} onClose={closeHoja} onOpen={(slug) => navigate(linkTo({ slug }))} />
+      {hoja && hoja.kind !== "nuevo" && company && (() => {
         const hp = hoja.slug ? (company.projects.find((x) => x.slug === hoja.slug) ?? null) : null;
-        if (hoja.kind === "nuevo") return <NuevoProyecto onClose={closeHoja} onOpen={(slug) => navigate(linkTo({ slug }))} />;
         if (!hp) return null;
         if (hoja.kind === "pausar") return <Pausar p={hp} onClose={closeHoja} onDone={() => (closeHoja(), refresh())} />;
         if (hoja.kind === "reanudar") return <Reanudar p={hp} companyPaused={paused} onClose={closeHoja} onDone={() => (closeHoja(), refresh())} plomeriaTo="/machine" />;

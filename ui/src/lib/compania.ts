@@ -37,7 +37,7 @@ export const COMPANIA_LIB_WORDS = defineWords({
     planUnknown: "No se pudo leer el uso del plan. Desconocido = alto: no arranca nada nuevo.",
     run: { ok: "ok", fail: "falló", skipped: "omitida", stopped: "detenida", running: "corriendo", queued: "en espera" } as Record<string, string>,
     // The header's four links, by path.
-    nav: { "/ceo": "Compañía", "/inbox": "Bandeja", "/progreso": "Progreso", "/machine": "Máquina" } as Record<string, string>,
+    nav: { "/": "Proyectos", "/inbox": "Bandeja", "/progreso": "Progreso", "/machine": "Máquina" } as Record<string, string>,
   },
   en: {
     noMove: "no activity",
@@ -63,7 +63,7 @@ export const COMPANIA_LIB_WORDS = defineWords({
     idle: "Nothing is running.",
     planUnknown: "The plan's usage could not be read. Unknown = high: nothing new starts.",
     run: { ok: "ok", fail: "failed", skipped: "skipped", stopped: "stopped", running: "running", queued: "waiting" },
-    nav: { "/ceo": "Company", "/inbox": "Inbox", "/progreso": "Progress", "/machine": "Machine" },
+    nav: { "/": "Projects", "/inbox": "Inbox", "/progreso": "Progress", "/machine": "Machine" },
   },
 });
 
@@ -328,7 +328,7 @@ export const sheetSearch = (sheet: Exclude<SheetParam, null>): string =>
         : sheet.kind === "asistente"
           ? "?asistente"
           : "";
-// /ceo?p=<slug> → /p/<slug>; /ceo?equipo → /machine. Null when /ceo stays.
+// /?p=<slug> → /p/<slug>; /?equipo → /machine (old links of /ceo, which redirects to /). Null when the page stays.
 export function ceoRedirect(search: string): string | null {
   const sheet = sheetOf(search);
   if (sheet?.kind === "project" || sheet?.kind === "vista") return `/p/${encodeURIComponent(sheet.slug)}`;
@@ -337,13 +337,13 @@ export function ceoRedirect(search: string): string | null {
 }
 // Old routes (PLA-I30-2). /goals opens Metas (ADR 0025); /equipo goes to Máquina, where the plumbing lives (PLA-I33).
 export const LEGACY_REDIRECTS: Record<string, string> = {
-  "/ahora": "/ceo",
-  "/goals": "/ceo?v=metas",
+  "/ahora": "/",
+  "/goals": "/?v=metas",
   "/equipo": "/machine",
 };
 
-// The header: Inicio is the logo, then these four. NAV keeps the Spanish labels; the header reads navItems().
-const NAV_PATHS = ["/ceo", "/inbox", "/progreso", "/machine"] as const;
+// The palette's pages and the «…» menu's names: Proyectos (the home page), then the rest. NAV keeps the Spanish labels.
+const NAV_PATHS = ["/", "/inbox", "/progreso", "/machine"] as const;
 export const navItems = (language: Language = getLanguage()): { to: string; label: string }[] =>
   NAV_PATHS.map((to) => ({ to, label: words(COMPANIA_LIB_WORDS, language).nav[to]! }));
 export const NAV: { to: string; label: string }[] = navItems("es");
