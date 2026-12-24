@@ -26,7 +26,7 @@ export type SalaRead = {
   doing: "room" | "app" | "session" | null;
   reason: "camera_not_ready" | "camera_crashed" | "setup_failed" | "data_failed" | "page_error" | "page_not_found" | "login_required" | "wrong_address" | "change_broke_page" | null;
   owner: "camera" | "setup" | "data" | "change" | null;
-  stopped: "idle" | "limit" | "closed" | "needed" | "other" | "ended" | null;
+  stopped: "left" | "idle" | "limit" | "closed" | "needed" | "other" | "ended" | null;
   commit: string | null;
   newer: boolean;
   local_url: string | null;

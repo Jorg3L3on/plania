@@ -52,6 +52,7 @@ export const SALA_WORDS = defineWords({
     turnOn: "Encenderla",
     stopped: {
       none: "La app no está encendida.",
+      left: "Se apagó porque cerraste su página.",
       idle: "Se apagó porque nadie la usó en 20 minutos.",
       limit: "Se apagó porque llevaba 2 horas encendida.",
       closed: "La app está apagada.",
@@ -135,6 +136,7 @@ export const SALA_WORDS = defineWords({
     turnOn: "Turn it on",
     stopped: {
       none: "The app is not on.",
+      left: "It went off because you closed its page.",
       idle: "It went off because nobody used it for 20 minutes.",
       limit: "It went off because it had been on for 2 hours.",
       closed: "The app is off.",
@@ -183,7 +185,7 @@ export const salaHref = (slug: string, initiative: string, asked?: string | null
 
 /** The address the frame opens: this machine's when Plania's page is, else the tailnet's. null: there is none from here. */
 export function direccionDe(s: Pick<SalaRead, "local_url" | "tailnet_url">, at: { hostname: string }): string | null {
-  return ["localhost", "127.0.0.1", "[::1]"].includes(at.hostname) ? s.local_url : s.tailnet_url;
+  return /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/.test(at.hostname) ? s.local_url : s.tailnet_url;
 }
 
 // ---- Heard from the app's page. It runs the app's own code, so everything in it is checked and cut to size.
@@ -304,3 +306,23 @@ export const salida = {
     });
   },
 };
+
+/** What a page that shows the app tells the server: here (every HERE_MS), gone (closed, loading again, put away by the
+ *  phone), and back when the browser brings it from its memory. The server gives up on one that says nothing (PAGE_MS). */
+export const HERE_MS = 20_000;
+type Page = Pick<Window, "addEventListener" | "removeEventListener">;
+export function presente(page: Page, say: { here: () => void; gone: () => void; back: () => void }, every: (fn: () => void) => () => void = (fn) => ((t) => () => clearInterval(t))(setInterval(fn, HERE_MS))): () => void {
+  const stop = every(say.here);
+  const show = (e: Event) => {
+    if (!(e as PageTransitionEvent).persisted) return;
+    say.here();
+    say.back();
+  };
+  page.addEventListener("pagehide", say.gone);
+  page.addEventListener("pageshow", show);
+  return () => {
+    stop();
+    page.removeEventListener("pagehide", say.gone);
+    page.removeEventListener("pageshow", show);
+  };
+}

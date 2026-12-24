@@ -1184,7 +1184,7 @@ and the home indicator (`viewport-fit=cover` and `env(safe-area-inset-*)`, with 
   `/api`, `/mcp`, `/hooks` and `/health` never go through it, so data and the live stream are never cached. The live
   stream reopens when the app returns to the foreground.
 - **Install:** iOS Safari → Compartir → Agregar a inicio. Android Chrome → menu → Instalar app.
-- **Reaching it from the phone** (2.12): the server listens on 127.0.0.1 only and `tailscale serve --bg --https=443
+- **Reaching it from the phone** (2.12): the server listens on this machine only (127.0.0.1 and ::1) and `tailscale serve --bg --https=443
   http://127.0.0.1:3737` puts it on the tailnet with a real certificate. The session cookie is `Secure` when the request
   is HTTPS, arrives with `X-Forwarded-Proto: https` (what `tailscale serve` sends; trusted because only this machine can
   reach the port), or comes to a loopback host. A home-screen app on iOS keeps its own cookies, so you sign in once
@@ -1251,15 +1251,18 @@ How live updates flow: every write runs in `writeTx` (`src/mcp/tx.ts`), which af
 task it touched on the in-process bus in `src/events.ts`. `GET /api/events` streams those as server-sent events, and
 the UI refetches what changed.
 
-### JSON API (cookie only)
+### JSON API (the owner's session only)
 
 A write must come from Plania's own page and carry JSON (three routes take a file): otherwise `403 FOREIGN_ORIGIN` or
 `415 JSON_REQUIRED`, and a read another page asks for is `403` too (`src/auth/origin.ts`). A script that uses the session
-sends `Origin` with Plania's address.
+sends `Origin` with Plania's address. The cookie is half of it: every route but the pictures also wants the key that
+signing in answered to the page, in `X-Plania-Page`, or in `?ver=` for the live stream and the downloads
+([docs/phone-access.md](docs/phone-access.md)).
 
 | Route | Purpose |
 |---|---|
-| `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session |
+| `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session. Signing in answers the page's keys in `X-Plania-Page` and `X-Plania-View` |
+| `POST /api/sessions/end-all` | «Salir en todos los dispositivos»: every session is over, this one too |
 | `GET /api/projects` | Projects with their generated line (the headline), the next step (`next_line`), read-only `readiness` (`state`, `reasons`, `line`; same object as `get_resume`), Orden's count, open question count, and all tasks without scope |
 | `GET /api/projects/:slug` | Generated resume, decisions, and all tasks without scope (with version, lease, `branch`, `base_branch`, `waits_on`, `held` and `created_at` on each task) |
 | `GET /api/projects/:slug/tasks/:key` | One task, in the `get_task` shape; each result with `stale_for_head` and `ticked_checks` (the sheet's evidence timeline) |

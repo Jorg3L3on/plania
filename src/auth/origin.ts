@@ -5,9 +5,16 @@
 //                               browser always sends one of the two and a page cannot forge either; neither is refused;
 //   a write with a body         and it is JSON (three routes take a file's bytes): a type that needs the browser to ask first;
 //   a read of /api with it      refused when the browser says another page is asking.
-// A request without the session (agents, MCP, hooks, workers: a Bearer token) is not looked at.
+// What this says is worth something about a browser only: a program with the cookie sends the headers it likes, and it is
+// the page's key that stops it (src/auth/session.ts). Without the session only the doors where one starts or ends are
+// looked at; the rest (agents, MCP, hooks, workers: a Bearer token) is not.
 import type { MiddlewareHandler } from "hono";
-import { isSecureRequest, SECURE_SESSION_COOKIE, sessionIn, startSession } from "./session.js";
+import { isSecureRequest, keepSession, SECURE_SESSION_COOKIE, sessionIn } from "./session.js";
+
+/** The name of this machine the product apps' copies are opened on (src/captures/vivo.ts). A cookie goes to every port of
+ *  its host's name, so Plania never answers on this one: nobody can be signed in there, whichever of its own names
+ *  (localhost, 127.0.0.1, both) he uses. Browsers take every *.localhost to this machine. */
+export const ROOM_HOST = "en-vivo.localhost";
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** The routes whose body is a file: a picture of a request, a logo, a seat's reference. */
@@ -40,10 +47,18 @@ const hasBody = (h: Headers): boolean => {
   return h.has("Transfer-Encoding") || (length === null ? h.has("Content-Type") : Number(length) > 0);
 };
 
+/** Signing in, first start, signing out: a page elsewhere may not try passwords here and use up his tries. */
+const DOORS = new Set(["/api/login", "/api/first-start", "/api/logout"]);
+
 export const ownPageOnly: MiddlewareHandler = async (c, next) => {
+  if (hostsOf(c.req.raw).some((h) => h.replace(/:\d+$/, "") === ROOM_HOST)) return c.json({ error: "FOREIGN_ORIGIN" }, 403);
   const session = sessionIn(c.req.header("Cookie"));
-  if (!session) return next();
   const h = c.req.raw.headers;
+  if (!session) {
+    // No word at all is a program: the install, a script.
+    if (DOORS.has(c.req.path) && !READS.has(c.req.method) && (h.has("Origin") || h.has("Sec-Fetch-Site")) && !ownPage(c.req.raw)) return c.json({ error: "FOREIGN_ORIGIN" }, 403);
+    return next();
+  }
   if (READS.has(c.req.method)) {
     const site = h.get("Sec-Fetch-Site");
     if (c.req.path.startsWith("/api/") && (site === "same-site" || site === "cross-site")) return c.json({ error: "FOREIGN_ORIGIN" }, 403);
@@ -53,7 +68,7 @@ export const ownPageOnly: MiddlewareHandler = async (c, next) => {
   }
   await next();
   // Signed in over HTTPS before the cookie took its safer name: it takes it now, with no new sign-in.
-  if (session.name !== SECURE_SESSION_COOKIE && isSecureRequest(c.req.raw) && !c.res.headers.has("Set-Cookie")) startSession(c, session.value);
+  if (session.name !== SECURE_SESSION_COOKIE && isSecureRequest(c.req.raw) && !c.res.headers.has("Set-Cookie")) keepSession(c, session.value);
 };
 
 /** On every answer of the API: it is data for Plania's own page. Opened as a page of its own (a drawing an agent made is
@@ -71,10 +86,10 @@ export const dataOnly: MiddlewareHandler = async (c, next) => {
 };
 
 /** The policy of Plania's own page. Nobody frames it: a page on top of it could make the owner press what he does not see.
- *  And it frames no address of its own host: the live app (src/captures/sala-viva.ts) is shown on the other loopback name,
- *  and may not take its frame to a port where the owner's cookie would go along. */
+ *  And it frames no address of its own host: the live app (src/captures/sala-viva.ts) is shown on a name of its own, and
+ *  may not take its frame to a port where the owner's cookie would go along. */
 export function pagePolicy(host: string | undefined): string {
   const name = (host ?? "").toLowerCase().replace(/:\d+$/, "");
-  const live = name === "localhost" ? "http://127.0.0.1:* " : name === "127.0.0.1" ? "http://localhost:* " : "";
+  const live = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/.test(name) ? `http://${ROOM_HOST}:* ` : "";
   return `frame-ancestors 'none'; frame-src ${live}https:; object-src 'none'; base-uri 'self'`;
 }

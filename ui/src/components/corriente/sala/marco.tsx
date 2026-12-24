@@ -139,8 +139,9 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
           ref={frame}
           src={src}
           title={w.frame(title)}
-          // The app may do what it does in a tab, except take Plania's own page elsewhere.
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+          // The app may do what it does in a tab, except take Plania's own page elsewhere or open tabs: one on the name
+          // Plania is on would be given the owner's cookie (PLA-394).
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
           style={{ width: fit.w, height: fit.h, transform: `translateX(-50%) scale(${fit.scale})`, ...(refused ? { visibility: "hidden" } : {}) }}
           onLoad={() => {
             clearTimeout(wait.current);

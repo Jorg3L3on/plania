@@ -6,8 +6,10 @@
 // PLA-I125-5: the same proxy fronts an initiative's room (src/captures/sala-viva.ts), inside Plania's own page. Cookies
 // belong to a host and not to a port, so the owner's Plania session comes with every request to localhost:43xx: it is
 // taken out here, and an app can never set one. What framing changes in an answer is in src/captures/vivo-html.ts.
-// PLA-394: and the copy is never on the host name the owner uses for Plania (roomHost): on this machine it is opened on
-// the other loopback name, and answers to no other, so his cookie does not go there and nothing there reaches his.
+// PLA-394: and on this machine the copy is opened on a name of its own (ROOM_HOST, src/auth/origin.ts) and answers to no
+// other. Plania never answers on that one, so no cookie of the owner's goes there and nothing there reaches his. The
+// app's own server is another matter: it can listen on any port of any name of this machine, so his cookie alone opens
+// nothing (src/auth/session.ts).
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import http from "node:http";
@@ -15,6 +17,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { projects } from "../db/schema.js";
+import { ROOM_HOST } from "../auth/origin.js";
 import { ToolError } from "../mcp/errors.js";
 import { entregaEnv, entregaRead } from "./prueba.js";
 import { sessionCookies } from "./run.js";
@@ -61,12 +64,10 @@ export type VivoDeps = {
 };
 
 type Cookie = { name: string; value: string };
-/** What a proxy stands in front of. used: somebody asked the copy for something. host: the loopback name it is opened
- *  on (roomHost). framed: Plania shows it inside its own page; the origins that may frame it. */
-export type FrontInput = { target: number; cookies: Cookie[]; used: () => void; host?: () => LoopbackHost; framed?: { origins: () => string[] } };
-export type LoopbackHost = "localhost" | "127.0.0.1";
-export type Front = { port: number; readonly local_url: string; tailnet_url: string | null; close: () => Promise<void> };
-type Live = { front: Front; host: LoopbackHost; askedAt: number; read: Omit<VivoRead, "url" | "local_url"> };
+/** What a proxy stands in front of. used: somebody asked the copy for something. framed: Plania shows it inside its own page; the origins that may frame it. */
+export type FrontInput = { target: number; cookies: Cookie[]; used: () => void; framed?: { origins: () => string[] } };
+export type Front = { port: number; local_url: string; tailnet_url: string | null; close: () => Promise<void> };
+type Live = { front: Front; askedAt: number; read: Omit<VivoRead, "url" | "local_url"> };
 // PLA-158 (F-27): the sockets each proxy passed through as an upgrade (the dev server's live reload). They are no
 // longer the HTTP server's requests, so closeAllConnections() never ends them and server.close() waited for them.
 const upgraded = new WeakMap<http.Server, Set<Socket>>();
@@ -79,14 +80,8 @@ export function setVivoDeps(d: VivoDeps): void {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export const isLoopback = (addr: string | undefined): boolean => !!addr && LOOPBACK.has(addr);
 
-/** PLA-394: the loopback name a copy is opened on: never the one of Plania's page. Cookies go by name and not by port, so
- *  on the same one the app's pages could reach the owner's session. page: Plania's own origin or host, when it is known. */
-export function roomHost(page: string | null | undefined): LoopbackHost {
-  const name = (page ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/:\d+$/, "");
-  return name === "127.0.0.1" ? "localhost" : "127.0.0.1";
-}
-
-export const isLoopbackPage = (page: string | null | undefined): boolean => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(page ?? "");
+/** Plania's page is on the copies' own name, where it never answers: whoever asks is not Plania's page. */
+const onRoomHost = (page: string | null | undefined): boolean => !!page && URL.canParse(page) && new URL(page).hostname === ROOM_HOST;
 
 /** PLA-I125-5: Plania's own cookies (plania_session). No product app ever sees one, nor sets one. (PLA-394: a cookie with
  *  no name, "=plania_session=x", comes back as one of them.) */
@@ -165,8 +160,20 @@ export function cookieJar() {
 /** Said by an app to the browser about its whole host, which on the tailnet is Plania's too: it would sign the owner out. */
 const ABOUT_THE_HOST = ["clear-site-data", "strict-transport-security"];
 
+/** PLA-394: whether a request comes from the copy's own pages, or opens one. The proxy adds the test account's session to
+ *  whatever it lets through, so a page elsewhere in the owner's browser could post with it. Same rule as a Lax cookie:
+ *  from another page only a visit is let in. One with no word of where it comes from is a program on this machine. */
+export function mayAsk(q: { method?: string; headers: http.IncomingHttpHeaders }, own: (origin: string) => boolean): boolean {
+  const h = q.headers;
+  const visit = q.method === "GET" || q.method === "HEAD";
+  const site = h["sec-fetch-site"];
+  if (site !== undefined) return site === "same-origin" || site === "none" || (visit && h["sec-fetch-mode"] === "navigate" && /^(document|iframe|frame)$/.test(String(h["sec-fetch-dest"])));
+  return h.origin === undefined || own(h.origin);
+}
+
 function proxy(f: FrontInput, names: () => string[]): http.Server {
   const jar = f.framed ? cookieJar() : null;
+  const own = (req: http.IncomingMessage) => (origin: string) => toCopyOrigin(origin, req.socket.localPort ?? 0, f.target, names()) === `http://localhost:${f.target}`;
   /** From this machine, and asked by a name this proxy answers to: a page elsewhere cannot reach it by pointing its own
    *  name here, and the copy never opens on the name of Plania's page. */
   const known = (req: http.IncomingMessage): boolean => isLoopback(req.socket.remoteAddress) && names().includes((req.headers.host ?? "").toLowerCase().replace(/:\d+$/, ""));
@@ -199,7 +206,7 @@ function proxy(f: FrontInput, names: () => string[]): http.Server {
   };
 
   const server = http.createServer((req, res) => {
-    if (!known(req)) {
+    if (!known(req) || !mayAsk(req, own(req))) {
       res.writeHead(403).end(say(VIVO_WORDS).onlyHere);
       return;
     }
@@ -231,7 +238,7 @@ function proxy(f: FrontInput, names: () => string[]): http.Server {
     // PLA-394: a browser lets any page open a socket anywhere and says which one it is: only the copy's own may, since
     // this one goes in signed in.
     const origin = req.headers.origin;
-    if (!known(req) || (origin !== undefined && toCopyOrigin(origin, socket.localPort ?? 0, f.target, names()) !== `http://localhost:${f.target}`)) {
+    if (!known(req) || (origin !== undefined && !own(req)(origin))) {
       socket.destroy();
       return;
     }
@@ -318,17 +325,14 @@ const listenOn = (server: http.Server, port: number) =>
  *  tailnet when the machine has Tailscale. */
 export async function openFront(name: string, f: FrontInput): Promise<Front> {
   let tailnet_url: string | null = null;
-  const host = f.host ?? (() => roomHost(null));
-  const server = proxy(f, () => [host(), ...(tailnet_url ? [new URL(tailnet_url).hostname] : [])]);
+  const server = proxy(f, () => [ROOM_HOST, ...(tailnet_url ? [new URL(tailnet_url).hostname] : [])]);
   if (!(await listenOn(server, vivoPort(name)))) await listenOn(server, 0);
   const port = (server.address() as AddressInfo).port;
   const ts = deps.tailscale === undefined ? realTailscale() : deps.tailscale;
   tailnet_url = ts ? await ts.on(port, `http://127.0.0.1:${port}`).catch(() => null) : null;
   return {
     port,
-    get local_url() {
-      return `http://${host()}:${port}`;
-    },
+    local_url: `http://${ROOM_HOST}:${port}`,
     tailnet_url,
     // PLA-158 (F-27): a tab the owner left open on the live copy holds its live-reload socket (and keep-alive
     // requests) for as long as it stays open, and close() waited for them: a later delivery's photo pass, which stops
@@ -347,12 +351,12 @@ export async function openFront(name: string, f: FrontInput): Promise<Front> {
 export const MAX_ON_MS = 2 * 60 * 60_000;
 
 // Starts (or returns) the live copy of a project's delivery. The delivery's copy must be on (F2). page: the origin of
-// Plania's page that asks: the copy opens on the other loopback name.
+// Plania's page that asks.
 export async function startVivo(db: Db, slug: string, page?: string | null): Promise<VivoRead> {
+  if (onRoomHost(page)) throw new ToolError("INVALID_FILTER", { field: "origin", hint: "the live app opens from Plania's own page only" });
   const had = lives.get(slug);
   if (had) {
     had.askedAt = Date.now();
-    if (isLoopbackPage(page)) had.host = roomHost(page);
     return vivoRead(slug)!;
   }
   const [p] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
@@ -375,11 +379,10 @@ export async function startVivo(db: Db, slug: string, page?: string | null): Pro
     }
   }
   // PLA-I125-5: using it keeps it on; before, only the screen reading its state did.
-  const live = { host: roomHost(page), askedAt: Date.now() } as Live;
+  const live = { askedAt: Date.now() } as Live;
   live.front = await openFront(slug, {
     target: target.port,
     cookies,
-    host: () => live.host,
     used: () => {
       if (Date.now() - live.askedAt < MAX_ON_MS) entregaRead(slug);
     },

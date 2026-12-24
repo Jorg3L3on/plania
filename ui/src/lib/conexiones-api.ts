@@ -1,12 +1,13 @@
 // PLA-I75: the calls behind a seat's Conexiones tab (src/api/company-conexiones.ts). Screen cookie only. Every write
 // answers with the fresh read. No call sends or receives a key's value.
+import { pedir } from "@/lib/llave";
 import { ApiError } from "./api";
 import type { ConexionesRead, RunPreview } from "./conexiones";
 
 const base = (slug: string, agent: string) => `/api/company/projects/${encodeURIComponent(slug)}/team/${encodeURIComponent(agent)}`;
 
 async function call<T = ConexionesRead>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, { method, credentials: "same-origin", headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await pedir(url, { method, credentials: "same-origin", headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (!res.ok) {
     const { error, ...detail } = (await res.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
     throw new ApiError(res.status, error ?? `HTTP_${res.status}`, detail);

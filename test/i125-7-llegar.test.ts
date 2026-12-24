@@ -25,7 +25,7 @@ process.env.PLANIA_CAPTURES_DIR = path.join(TMP, "stills");
 const UI = path.join(TMP, "ui");
 const { makeDb } = await import("../src/db/client.js");
 const { app } = await import("../src/app.js");
-const { SESSION_COOKIE, createSession } = await import("../src/auth/session.js");
+const { SESSION_COOKIE, createSession, pageKey, viewKey } = await import("../src/auth/session.js");
 const browser = cameraBrowser();
 const LATE_MS = 600;
 
@@ -68,7 +68,9 @@ describe("a link to a card ends on that card", { skip: browser ? false : "no bro
 
   const open = async (w: number, h: number, to: string): Promise<Page> => {
     const c = await chrome.newContext({ viewport: { width: w, height: h }, serviceWorkers: "block" });
-    await c.addCookies([{ name: SESSION_COOKIE, value: createSession(), url }]);
+    const session = createSession();
+    await c.addCookies([{ name: SESSION_COOKIE, value: session, url }]);
+    await c.addInitScript(`localStorage.setItem("plania.llave", ${JSON.stringify(JSON.stringify({ page: pageKey(session), view: viewKey(session) }))})`);
     const page = await c.newPage();
     await page.goto(url + to);
     // Every card with its content: the address was obeyed before that.

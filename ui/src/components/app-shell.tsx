@@ -138,7 +138,7 @@ function PushSwitch() {
 // The night look (board BarraMas): a floating sheet under the «…», icons in the soft ink, the theme as three pills.
 // PLA-I124-1 (canvas «Inicio, mejor», board «El menú Más»): a count is a chip with its words, the tokens have their key
 // again, and the notify row and the theme sit together with no heading.
-function MoreMenu({ onLogout, counts }: { onLogout: () => void; counts: NavCounts }) {
+function MoreMenu({ onLogout, counts }: { onLogout: (all?: boolean) => void; counts: NavCounts }) {
   const navigate = useNavigate();
   const w = words(SHELL);
   const nav = new Map(navItems().map((x) => [x.to, x.label]));
@@ -180,8 +180,12 @@ function MoreMenu({ onLogout, counts }: { onLogout: () => void; counts: NavCount
         <PushSwitch />
         <ThemeChoices pills />
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onLogout}>
+        <DropdownMenuItem onSelect={() => onLogout()}>
           <Ico name="undo" size={16} /> {w.logout}
+        </DropdownMenuItem>
+        {/* PLA-394: when a device was lost, or he does not know who has his session. */}
+        <DropdownMenuItem onSelect={() => onLogout(true)} data-menu="logout-all">
+          <Ico name="undo" size={16} /> {w.logoutAll}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -217,8 +221,8 @@ export function AppShell() {
   useAtajoPaleta(paleta, setPaleta, hayPaleta);
   useAbrirPaleta(setPaleta, hayPaleta);
 
-  async function logout() {
-    await api.logout();
+  async function logout(all = false) {
+    await (all ? api.logoutAll() : api.logout());
     queryClient.clear();
     forgetReads(); // PLA-74
     navigate("/login", { replace: true });
