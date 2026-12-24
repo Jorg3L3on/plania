@@ -380,6 +380,21 @@ describe("the rooms", { skip: needs({ posix: true }) }, () => {
     await assert.rejects(holdRoom(live.room.id, async () => undefined), /taken away/);
   });
 
+  test("PLA-I125-7: asked for by the live app while Plania's own test is in it, the room counts as used from then on", async () => {
+    const i = await initiative("salas", []);
+    const p = await project();
+    const tested = await prepareRoom(db, { project: p, initiative: i, commit: commits[0]!, clean: true }, deps());
+    assert.ok(tested.ok);
+    await holdRoom(tested.room.id, async () => {
+      const live = await prepareRoom(db, { project: p, initiative: i, commit: commits[0]! }, deps());
+      assert.ok(live.ok);
+      assert.equal(live.room.id, tested.room.id);
+    });
+    const again = await prepareRoom(db, { project: p, initiative: i, commit: commits[0]!, clean: true }, deps());
+    assert.ok(again.ok);
+    assert.notEqual(again.room.id, tested.room.id);
+  });
+
   test("PLA-I125-7: a room somebody starts using while the sweep looks at its branch is left alone", async () => {
     const i = await initiative("salas", [{ view: "a", path: "/a" }]);
     const r = await prepareRoom(db, { project: await project(), initiative: i, commit: commits[0]! }, deps());

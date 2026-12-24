@@ -167,7 +167,8 @@ async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [
     else if (r.commit !== commit) await expire(db, p, r, deps);
     else {
       if (!(own && isUsed(r.data)) && (await stillThat(git, r, own))) {
-        const now = !own && r.database && !isUsed(r.data) && !held.has(r.id) ? await save(db, p, r.id, { data: usedData(r.data) }) : r;
+        // Marked even while Plania's test is in it: that may end before the live app starts.
+        const now = !own && r.database && !isUsed(r.data) ? await save(db, p, r.id, { data: usedData(r.data) }) : r;
         return { ok: true, room: now as ReadyRoom, reused: true, env: (port) => roomEnv(p, now, port, deps) };
       }
       // The owner's live app leaves; anything else running there keeps it.
