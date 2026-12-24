@@ -109,7 +109,15 @@ server.get("*", (c) => {
 
 const http = serve({ fetch: server.fetch, port, hostname }, () => console.log(`plania on http://localhost:${port}`));
 // PLA-111 (F-39): a restart lets the requests in flight finish before the process exits.
-setHttpServer(http as never);
+// PLA-394: a browser tries ::1 before 127.0.0.1 for «localhost». Left free, any program of this machine (an app being
+// built) could listen there on Plania's port and be Plania to the owner's browser, with his password and his keys.
+const http6 = serve({ fetch: server.fetch, port, hostname: "::1" });
+http6.on("error", (e: NodeJS.ErrnoException) => {
+  // A machine without IPv6 has nothing to hold.
+  if (e.code === "EADDRNOTAVAIL" || e.code === "EAFNOSUPPORT") return;
+  console.error(e.code === "EADDRINUSE" ? `[server] another program already listens on [::1]:${port}: http://localhost:${port} may open that program and not Plania. Use http://127.0.0.1:${port} and stop it.` : `[server] not on [::1]:${port}: ${e.message}`);
+});
+setHttpServer(http as never, http6 as never);
 // PLA-I2-9: still up after a while: this commit (or version) is the one a failed restart goes back to.
 if (recordsGoodStart(port)) {
   setTimeout(() => {
