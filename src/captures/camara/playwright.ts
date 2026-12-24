@@ -228,6 +228,15 @@ class PlaywrightPage implements BrowserPage {
     }
   }
 
+  async beside(v: Viewport): Promise<{ page: BrowserPage; close(): Promise<void> }> {
+    const state = await this.context.storageState({ indexedDB: true }).catch(() => this.context.storageState());
+    const context = await this.open(v, state);
+    const page = await context.newPage();
+    const other = new PlaywrightPage(this.open, context, page, new Traffic(page));
+    other.size = v;
+    return { page: other, close: () => other.context.close() };
+  }
+
   watch(): (keep?: boolean) => number[] {
     const seen: number[] = [];
     const page = this.page;
