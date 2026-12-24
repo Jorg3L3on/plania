@@ -17,8 +17,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_PARTS = 3;
-/** Connections one part may need: its pool, the tests' own clients, and a server a test starts. */
-export const PART_CONNECTIONS = 16;
+/** The most connections one part was seen using in a whole run, with the pool below. */
+export const PART_CONNECTIONS = 20;
 const PART_POOL = 10;
 /** Left free for whatever else uses this Postgres (the service, a run's own database). */
 export const SPARE_CONNECTIONS = 8;
