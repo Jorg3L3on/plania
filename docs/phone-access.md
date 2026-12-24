@@ -42,7 +42,15 @@ tailscale serve --https=443 off
 those headers only because the server is bound to `127.0.0.1`: every request comes from this machine, either a
 local browser or `tailscaled`. Login marks the cookie `Secure` when the request is HTTPS (directly or per
 `X-Forwarded-Proto`) or comes to a loopback host (`localhost`, `127.0.0.1`), which browsers treat as secure.
-Cookies are per origin, so log in once on the tailnet URL even if you are logged in on `localhost:3737`.
+Cookies are per host name, so log in once on the tailnet URL even if you are logged in on `localhost:3737`. Over HTTPS
+the cookie is `__Host-plania_session`: no other page on that name can set or replace one. A session from before takes
+the new name by itself on the next visit.
+
+**A write counts only from Plania's own page (PLA-394).** A cookie goes by host name and not by port, so any page served
+on this machine sends the owner's session along with what it asks. Every write that carries the session must name
+Plania's own page (`Origin`, or `Sec-Fetch-Site` when there is none), else it is `403 FOREIGN_ORIGIN`. Whatever sits in
+front of Plania must therefore keep `Host` or send `X-Forwarded-Host`; `tailscale serve` does both. Requests with a
+Bearer token are not affected.
 
 ## 2. VAPID keys for push (once)
 
@@ -112,7 +120,8 @@ turn the switch on again there. On iPhone, if notifications stop, check Settings
 Plania serves it through a small proxy on a loopback port (never the LAN; any other peer gets 403). When the machine
 has Tailscale, Plania also runs `tailscale serve --bg --https=<that port> http://127.0.0.1:<that port>` so the
 phone opens it at `https://<mac-name>.<tailnet>.ts.net:<port>`, and turns that entry off when the copy stops
-(after 20 minutes unused, or when a newer delivery replaces it). Without Tailscale the card says so and the link
+(after 20 minutes unused, or when a newer delivery replaces it). On the machine it opens on the loopback name Plania's page
+is not on (next section). Without Tailscale the card says so and the link
 opens on the machine only. `PLANIA_TAILSCALE_BIN` points at the CLI when it is not in the usual places.
 
 ## The live app of a final review (PLA-I125-5)
@@ -122,9 +131,24 @@ own page, beside what was asked for. It runs in the initiative's room (`src/capt
 a database of its own) behind the same kind of proxy, so the phone reaches it through the tailnet the same way. What
 is different from the copy above:
 
-- Plania's own cookies (`plania_*`) are never forwarded to the app, and the app cannot set one. (Both proxies.)
-- It answers only as `localhost`, `127.0.0.1` or the machine's tailnet name, and only Plania's page may frame it:
-  `X-Frame-Options` and `frame-ancestors` are replaced in answers to that frame, and nowhere else.
+- **It is never on Plania's own host name on this machine** (both proxies): with Plania at `localhost:3737` it opens at
+  `127.0.0.1:<port>`, and the other way round. Browsers keep cookies by host name, so the owner's session does not go to
+  it and nothing it sets reaches Plania. It answers only to that name and to the machine's tailnet name. A room opens
+  only when the page that asks is Plania's own.
+- On the tailnet there is one name for both. There the proxy is what keeps them apart: Plania's cookies (`plania_*`) are
+  taken out of every request and out of every answer, live sockets included, and so are `Clear-Site-Data`,
+  `Strict-Transport-Security` and the headers that say who the owner is.
+- Only Plania's page may frame it: `X-Frame-Options` and `frame-ancestors` are replaced in answers to that frame, and
+  nowhere else. A live socket from any other page is refused.
+- In the frame the browser takes it for another site and keeps none of its cookies, so the proxy keeps them for it. A
+  cookie the app writes or reads from a script works only in a tab of its own.
 - HTML pages in the frame carry one script of Plania's (`src/captures/vivo-overlay.ts`) that scrolls to a part and says
   which element was pointed at. A page opened in a tab of its own, and anything that is not HTML, passes untouched.
-- One is on at a time. It stops after 20 minutes without use, and at once when Plania needs the room.
+- One is on at a time. It stops when the owner leaves the page, after 20 minutes without use, after 2 hours whatever it
+  does (turning it on again gives it two more), and at once when Plania needs the room.
+- What it says of a thing the owner pointed at (address, element, words) reaches the builder's note cut short, between
+  quotes and marked as the page's words, never the owner's.
+
+What this does not cover: the app's server runs as the owner's own user on this machine, like everything the builder
+runs, so it is not kept from the machine's files by any of this. And a tab the app opens by itself on Plania's host name and
+its own port still receives the cookie: only a host name just for Plania would end that.

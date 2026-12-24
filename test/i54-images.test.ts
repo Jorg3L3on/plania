@@ -196,7 +196,7 @@ test("I54-2 #2: list, serve and delete work, and every route needs the session c
   for (const [method, u] of calls) {
     const body = method === "POST" ? new Uint8Array(png(1, 1, "anon")) : undefined;
     assert.equal((await app.request(u, { method, body, headers: { "Content-Type": "image/png" } })).status, 401, `${method} ${u} without cookie`);
-    assert.equal((await app.request(u, { method, body, headers: { "Content-Type": "image/png", Cookie: cookie(), Authorization: "Bearer test-token" } })).status, 403, `${method} ${u} with a Bearer`);
+    assert.equal((await app.request(u, { method, body, headers: { ...(body ? { "Content-Type": "image/png" } : {}), Cookie: cookie(), Authorization: "Bearer test-token" } })).status, 403, `${method} ${u} with a Bearer`);
   }
   assert.equal(rows.length, 2, "nothing was written without the cookie");
 

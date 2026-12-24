@@ -40,6 +40,8 @@
 .sala-marcas .cor-marcas { margin: 0; }
 .sala-marcas .cor-marcas li { align-items: flex-start; }
 .sala-marcas .cor-marcas li > b { margin-top: 10px; }
+/* As wide as it is tall: a finger's size. */
+.sala-marcas .cor-marcas .cor-btn { min-width: 44px; min-height: 44px; }
 .sala-marca { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sala-marca .cor-input { flex: none; width: 100%; }
 .sala-marca-de { font-size: 12px; color: var(--cor-muted); overflow-wrap: anywhere; }

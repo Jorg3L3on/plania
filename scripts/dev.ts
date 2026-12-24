@@ -11,6 +11,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { app } from "../src/app.js";
+import { pagePolicy } from "../src/auth/origin.js";
 import { startJobs } from "../src/jobs/index.js";
 import { withDb } from "../src/db/client.js";
 import { loadOwnerName } from "../src/owner.js";
@@ -98,6 +99,11 @@ server.get("*", (c) => {
   if (c.req.path.startsWith("/api/") || c.req.path === "/mcp") return c.notFound();
   if (!existsSync(indexPath)) return c.text("UI not built. Run: pnpm build", 503);
   c.header("Cache-Control", "no-cache");
+  // PLA-394: who may frame Plania (nobody) and what it may frame.
+  c.header("Content-Security-Policy", pagePolicy(c.req.header("Host")));
+  c.header("X-Frame-Options", "DENY");
+  // A page that opens Plania in another window keeps no hold of it.
+  c.header("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   return c.html(readFileSync(indexPath, "utf8"));
 });
 

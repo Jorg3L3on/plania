@@ -106,7 +106,7 @@ const get = (url: string, headers: http.OutgoingHttpHeaders = {}) =>
 const framed = { "sec-fetch-dest": "iframe", "accept-encoding": "gzip, deflate, br, zstd" };
 async function withFront(fn: (url: string, uses: () => number) => Promise<void>): Promise<void> {
   let uses = 0;
-  const f = await vivo.openFront("prueba-i125-5", { target: upPort, cookies: [{ name: "sesion", value: "ana" }], used: () => { uses++; }, framed: { origins: () => [PLANIA], hosts: () => ["mac.tailnet.ts.net"] } });
+  const f = await vivo.openFront("prueba-i125-5", { target: upPort, cookies: [{ name: "sesion", value: "ana" }], used: () => { uses++; }, framed: { origins: () => [PLANIA] } });
   try {
     await fn(f.local_url, () => uses);
   } finally {
@@ -122,14 +122,14 @@ describe("the proxy", () => {
       await get(`${url}/x`, { cookie: COOKIE });
       assert.equal(seen.at(-1)!.cookie, "otra=1; mi_plania_=4; sesion=ana");
       await get(`${url}/x`, { cookie: "plania_session=secreta" });
-      assert.equal(seen.at(-1)!.cookie, "sesion=ana");
+      assert.equal(seen.at(-1)!.cookie, "sesion=ana; tienda=2", "its own come back to it (PLA-394)");
       const port = Number(new URL(url).port);
       await new Promise<void>((r) => {
-        const c = net.connect(port, "127.0.0.1", () => c.write(`GET /hmr HTTP/1.1\r\nHost: localhost:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nCookie: ${COOKIE}\r\n\r\n`));
+        const c = net.connect(port, "127.0.0.1", () => c.write(`GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nCookie: ${COOKIE}\r\n\r\n`));
         c.once("data", () => (c.destroy(), r()));
       });
       assert.equal(seen.at(-1)!.upgrade, "websocket");
-      assert.equal(seen.at(-1)!.cookie, "otra=1; mi_plania_=4; sesion=ana");
+      assert.equal(seen.at(-1)!.cookie, "otra=1; mi_plania_=4; sesion=ana; tienda=2");
       assert.doesNotMatch(JSON.stringify(seen), /secreta/);
     });
   });
@@ -145,13 +145,16 @@ describe("the proxy", () => {
   });
 
   test("it answers this machine and the tailnet's name, and no other name that points here", async () => {
+    vivo.setVivoDeps({ tailscale: { on: async (port) => `https://mac.tailnet.ts.net:${port}`, off: async () => undefined } });
     await withFront(async (url) => {
       const { port } = new URL(url);
-      for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `mac.tailnet.ts.net:${port}`]) assert.equal((await get(`${url}/x`, { host })).status, 200, host);
+      for (const host of [`127.0.0.1:${port}`, `mac.tailnet.ts.net:${port}`]) assert.equal((await get(`${url}/x`, { host })).status, 200, host);
       seen.length = 0;
-      assert.ok((await get(`${url}/x`, { host: `malo.example.com:${port}` })).status >= 400);
+      // PLA-394: nor the name of Plania's own page, whose cookies a browser would send here.
+      for (const host of [`malo.example.com:${port}`, `localhost:${port}`]) assert.equal((await get(`${url}/x`, { host })).status, 403, host);
       assert.equal(seen.length, 0, "the app never heard of it");
     });
+    vivo.setVivoDeps({ tailscale: null });
   });
 
   test("a framed page may be framed by Plania alone and carries one script; its own tab is the app's page untouched", async () => {
@@ -386,7 +389,7 @@ describe("the room", () => {
     const at = `/api/projects/tienda/sala/${i.key}`;
     assert.equal((await app.request(at)).status, 401);
     const token = createSession();
-    const call = (body?: Json) => app.request(at, { method: body ? "POST" : "GET", headers: { cookie: `${SESSION_COOKIE}=${token}`, origin: PLANIA, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const call = (body?: Json) => app.request(`${PLANIA}${at}`, { method: body ? "POST" : "GET", headers: { cookie: `${SESSION_COOKIE}=${token}`, origin: PLANIA, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     assert.equal(((await (await call()).json()) as Json).phase, "stopped");
     assert.equal((await call({ action: "abrir" })).status, 200);
     await until(i.key, "running");
@@ -518,6 +521,10 @@ describe("the pins", () => {
   test("what comes in is cleaned: another site's address, a path to a file, a size that is not one", () => {
     const [m] = cleanMarcas([{ ...PIN, route: "//malo.example.com", still: "../../x", box: { x: 1 }, commit: "zz", text: "a\n\nb" }]);
     assert.deepEqual([m!.route, m!.still, m!.box, m!.commit, m!.text], [undefined, undefined, undefined, undefined, "a b"]);
+    // PLA-394: sizes of a window and of a page there can be.
+    const [big] = cleanMarcas([{ ...PIN, viewport: { w: 999_999, h: 999_999 }, box: { x: -999_999, y: 999_999, w: -5, h: 999_999 } }]);
+    assert.deepEqual([big!.viewport, big!.box], [{ w: 3840, h: 4320 }, { x: -100_000, y: 100_000, w: 0, h: 100_000 }]);
+    assert.deepEqual(cleanMarcas([{ ...PIN, viewport: { w: 0, h: -4 } }])[0]!.viewport, { w: 240, h: 240 });
   });
 
   test("approving takes no live app, and is refused with something pointed at", async () => {

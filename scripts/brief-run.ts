@@ -20,7 +20,7 @@ if (!(values.pass! in PASSES)) {
   process.exit(2);
 }
 const base = process.env.PLANIA_URL?.replace(/\/$/, "") || `http://127.0.0.1:${values.port ?? process.env.PORT ?? "3737"}`;
-const headers = { Cookie: `${SESSION_COOKIE}=${createSession()}`, "Content-Type": "application/json" };
+const headers = { Cookie: `${SESSION_COOKIE}=${createSession()}`, "Content-Type": "application/json", Origin: new URL(base).origin };
 
 let res: Response;
 try {

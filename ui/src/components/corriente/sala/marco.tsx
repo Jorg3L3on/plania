@@ -3,7 +3,7 @@
 // framed never speaks: the frame says so and offers a tab.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { SalaRead } from "@/lib/api";
-import { encajar, lugarNota, oir, pasoHacia, salaWords, type Picked, type Width } from "@/lib/sala";
+import { encajar, leToca, lugarNota, oir, pasoHacia, salaWords, type Picked, type Width } from "@/lib/sala";
 import { CnIcon } from "../cn-icons";
 import { Nota } from "./nota";
 
@@ -83,7 +83,7 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
   useEffect(() => {
     const hear = (e: MessageEvent) => {
       const m = oir(e, { origin, window: frame.current?.contentWindow });
-      if (!m) return;
+      if (!m || !leToca(m, pointing)) return;
       route.current = m.route;
       if (m.type === "ready") {
         clearTimeout(wait.current);
@@ -161,7 +161,8 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
         )}
         {picked && !refused && (
           <Nota
-            key={`${picked.selector}${picked.box.x},${picked.box.y}`}
+            // Another thing is another note: what he wrote about one never goes with the next (PLA-394).
+            key={JSON.stringify(picked)}
             picked={picked}
             style={((at) => ({ "--x": `${at.left}px`, "--y": `${at.top}px` }) as React.CSSProperties)(lugarNota({ ...picked.seen, x: picked.seen.x + (space.w / fit.scale - fit.w) / 2 }, fit.scale, space, NOTE))}
             onSave={(note) => {

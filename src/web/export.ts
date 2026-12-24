@@ -1,8 +1,7 @@
 import { asc, eq } from "drizzle-orm";
-import { getCookie } from "hono/cookie";
 import { Hono, type Context } from "hono";
 import { resolveBearer } from "../auth/bearer.js";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb, type Db } from "../db/client.js";
 import { docs, envCommits, projects, tasks } from "../db/schema.js";
 import { listDecisions } from "../mcp/decisions.js";
@@ -72,7 +71,7 @@ export async function projectExport(db: Db, slug: string) {
 
 const allowed = async (c: Context): Promise<boolean> => {
   const auth = await withDb((db) => resolveBearer(db, c.req.header("Authorization")));
-  return verifySession(getCookie(c, SESSION_COOKIE)) || !!auth?.scopes.includes("read");
+  return hasSession(c) || !!auth?.scopes.includes("read");
 };
 
 exporter.get("/api/export/:file", async (c) => {

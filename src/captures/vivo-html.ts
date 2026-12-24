@@ -33,30 +33,74 @@ export function framedPolicy(csp: string | undefined, origins: string[]): { csp:
   return { csp: [...kept, [{ name: "frame-ancestors", values: origins.length ? origins : ["'none'"] }]].map((p) => p.map((d) => [d.name, ...d.values].join(" ")).join("; ")).join(", "), nonce };
 }
 
-// What may come before a page's first script, in order. The parser opens the head by itself where there is none.
-const LEAD = /^(?:\xEF\xBB\xBF)?(?:\s+|<!--[\s\S]*?-->|<!doctype[^>]*>|<(?:html|head)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>)*/i;
-/** Whether what follows could still become one of those once more of the page arrives. */
-const maybeMore = (rest: string): boolean => {
-  if (!rest) return true;
-  const t = rest.toLowerCase();
-  if (t.startsWith("<!--")) return true;
-  return ["\xef\xbb\xbf", "<!--", "<!doctype", "<html", "<head"].some((k) => (t.length < k.length ? k.startsWith(t) : t.startsWith(k) && (t.length === k.length || /[\s/>]/.test(t[k.length]!))));
-};
+// What may come before a page's first script: a byte-order mark, blanks, comments, the doctype, <html> and <head>, in any
+// order. The parser opens the head by itself where there is none.
+const LEADS = ["<!--", "<!doctype", "<html", "<head"];
+const BLANK = /[ \t\r\n\f]/;
 const MAX_LEAD = 64 * 1024;
+
+/** Reads a page's start one byte at a time, and each byte once however it is cut (PLA-394). feed answers whether more is
+ *  needed; end is where the last whole one of those ended. */
+function leadReader() {
+  let at = 0;
+  let end = 0;
+  let inside: "between" | "name" | "comment" | "tag" = "between";
+  let name = "";
+  let dashes = 0;
+  let quote = "";
+  const over = (): void => {
+    inside = "between";
+    end = at;
+  };
+  /** False once this byte says the page has begun. */
+  const byte = (ch: string): boolean => {
+    at += 1;
+    if (inside === "between") {
+      if (BLANK.test(ch) || (at <= 3 && ch === "\xEF\xBB\xBF"[at - 1])) end = at;
+      else if (ch === "<") [inside, name] = ["name", ch];
+      else return false;
+    } else if (inside === "name") {
+      if (name.length > 4 && LEADS.includes(name)) {
+        // <header> is not <head>, and a doctype needs no blank after it.
+        if (name !== "<!doctype" && !/[\s/>]/.test(ch)) return false;
+        [inside, quote] = ["tag", ""];
+        if (ch === ">") over();
+        return true;
+      }
+      name += ch.toLowerCase();
+      if (name === "<!--") [inside, dashes] = ["comment", 2];
+      else return LEADS.some((l) => l.startsWith(name));
+    } else if (inside === "comment") {
+      if (ch === ">" && dashes >= 2) over();
+      dashes = ch === "-" ? dashes + 1 : 0;
+    } else if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === ">") over();
+    else if ((ch === '"' || ch === "'") && name !== "<!doctype") quote = ch;
+    return true;
+  };
+  return {
+    feed: (b: Buffer): boolean => {
+      for (const n of b) if (!byte(String.fromCharCode(n))) return false;
+      return at < MAX_LEAD;
+    },
+    end: () => end,
+  };
+}
 
 /** Puts text at the start of a page's head as it passes. Nothing else waits: once it is in, every part goes straight on. */
 export function putFirst(text: string): Transform {
-  let held: Buffer | null = Buffer.alloc(0);
-  const place = (b: Buffer): Buffer => {
-    const at = LEAD.exec(b.toString("latin1"))![0].length;
-    return Buffer.concat([b.subarray(0, at), Buffer.from(text), b.subarray(at)]);
+  const lead = leadReader();
+  let held: Buffer[] | null = [];
+  const place = (parts: Buffer[]): Buffer => {
+    const b = Buffer.concat(parts);
+    return Buffer.concat([b.subarray(0, lead.end()), Buffer.from(text), b.subarray(lead.end())]);
   };
   return new Transform({
     transform(chunk: Buffer, _enc, done) {
       if (!held) return done(null, chunk);
-      held = Buffer.concat([held, chunk]);
-      const s = held.toString("latin1");
-      if (held.length < MAX_LEAD && maybeMore(s.slice(LEAD.exec(s)![0].length))) return done();
+      held.push(chunk);
+      if (lead.feed(chunk)) return done();
       const out = place(held);
       held = null;
       done(null, out);

@@ -15,10 +15,9 @@
 // Refusals carry a code and the owner's sentence (src/brand/words.ts).
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { getCookie } from "hono/cookie";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb } from "../db/client.js";
 import { projects, type Project } from "../db/schema.js";
 import { WEB_ACTOR } from "../mcp/tx.js";
@@ -42,7 +41,7 @@ const BASE = "/projects/:slug/logo";
 
 async function guard(c: Context, next: () => Promise<void>) {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "FORBIDDEN" }, 403);
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return next();
 }
 marcaRoutes.use(BASE, guard);

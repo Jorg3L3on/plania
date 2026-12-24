@@ -27,7 +27,18 @@ export const TEST_READ_TOKEN = "test-read-token";
 export const TEST_CI_TOKEN = "test-ci-token";
 
 // Must run before the app reads its env, so call it at module top level before importing src/.
+// PLA-394: a browser names the page behind every write, and the server refuses a signed-in write that names none. A test
+// that sends the owner's cookie and says nothing of the page is Plania's own screen; one about the page says so itself.
+class ScreenRequest extends Request {
+  constructor(input: ConstructorParameters<typeof Request>[0], init?: RequestInit) {
+    super(input, init);
+    const h = this.headers;
+    if (!/^(GET|HEAD)$/.test(this.method) && h.has("cookie") && !h.has("origin") && !h.has("sec-fetch-site")) h.set("origin", new URL(this.url).origin);
+  }
+}
+
 export function useTestEnv(): void {
+  globalThis.Request = ScreenRequest;
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   process.env.MCP_BEARER_TOKEN = TEST_BEARER;
   process.env.MCP_READ_TOKEN = TEST_READ_TOKEN;
