@@ -43,7 +43,7 @@ a one-line fix; CI no longer does it for you.
 | `ci.yml` · Canary (ubuntu-latest) | `test/canary.test.ts`, beside the job above | every pull request; required | 2 min |
 | `install.yml` | the real installer on clean Linux, macOS and Windows runners | pull requests that touch the installers, by hand, before a release | 6 min |
 | `full.yml` · Full suite | every test file | by hand (Actions → Full suite → Run workflow), before a release | 15 min |
-| this machine | `pnpm test`, every test file, including the macOS-only ones (`lsof`, keychain, file modes) | before a merge | 2 to 4 min, by how busy the machine is |
+| this machine | `pnpm test`, every test file, including the macOS-only ones (`lsof`, keychain, file modes) | before a merge | not measured on a quiet machine; 15 min with the processor and Postgres nearly full |
 
 The "Protect main" ruleset requires exactly two checks: `Build and tests (ubuntu-latest)` and `Canary (ubuntu-latest)`.
 
