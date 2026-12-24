@@ -236,7 +236,7 @@ export const ERRORS = {
   RESERVE_NOT_ALLOWED: [403, "reserve_sequence: without the ops scope you may reserve only name 'migration', for a ticket whose live claim is yours (detail: reason not_migration | not_your_ticket)"],
   // PLA-I82-24: two builds took the same migration number because neither reserved it.
   MIGRATION_NOT_RESERVED: [409, "finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again"],
-  MIGRATION_NUMBER_TAKEN: [409, "finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again"],
+  MIGRATION_NUMBER_TAKEN: [409, "finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): for a file this ticket added, reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again; a file that came from the holder's own branch is never renamed. A number a phase holds on the branch being finished is not refused"],
   STALE_VERSION: [409, "the task (or doc) changed since you read it (detail: current_version)"],
   // PLA-I67-4: the server's own fetch of an address (src/lib/safe-fetch.ts) and an agent's references
   // (src/references/store.ts). A refused fetch keeps the link with its code; the owner may retry it.

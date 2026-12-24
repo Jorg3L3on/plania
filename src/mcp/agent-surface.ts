@@ -610,8 +610,26 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
     }
     return false;
   };
+  // PLA-396: a ticket with no parent, built on an initiative's branch (a fix found while building it), was refused for
+  // the migrations that initiative's phases hold, though it added none. A number a phase holds on this very branch (its
+  // own, its workspace's or its initiative's) is that phase's. Two added files with one number are a real clash, on a
+  // shared branch too: neither rule above excuses them, so the holder's number is taken and both files are named.
+  const here = branch.replace(/^origin\//, "");
+  const onThisBranch = (n: number) =>
+    held.some(
+      (h) =>
+        h.value === n &&
+        h.taskId !== t.id &&
+        h.status !== ST.wontDo &&
+        !!h.parentId &&
+        [h.branch, (h.workspace as Workspace | null)?.branch, parentBranch.get(h.parentId)].some((b) => b?.trim().replace(/^origin\//, "") === here),
+    );
+  const twice = (n: number) => found.filter((m) => m.n === n).length > 1;
   const migrations: typeof found = [];
-  for (const m of found) if (!sibling(m.n) && !(await carried(m))) migrations.push(m);
+  for (const m of found) {
+    if (!twice(m.n) && (sibling(m.n) || onThisBranch(m.n))) continue;
+    if (!(await carried(m))) migrations.push(m);
+  }
   if (!migrations.length) return;
   const taken = migrations.flatMap((m) => {
     const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo);
@@ -622,7 +640,8 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
       key: t.key,
       files: taken.map((x) => x.file),
       held_by: taken.map((x) => ({ number: x.number, task_key: x.task_key })),
-      hint: "Another ticket holds that migration number. Call reserve_sequence {name: 'migration', task_key} for a new one, rename the file to it, push, then call finish again.",
+      // PLA-396: the old hint always said to renumber, which is wrong for a file the ticket did not add.
+      hint: "Another ticket holds that migration number. If this ticket added the file (when two files share the number, only the one it added): call reserve_sequence {name: 'migration', task_key} for a new number, rename the file to it, push, then call finish again. If this ticket did not add the file (it came from the holder's branch through a merge), do not rename it: fetch the holder's branch in the project's checkout so finish can see the file there, then call finish again.",
     });
   }
   const free = migrations.filter((m) => !held.some((h) => h.value === m.n && h.taskId === t.id));
