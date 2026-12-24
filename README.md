@@ -1253,6 +1253,10 @@ the UI refetches what changed.
 
 ### JSON API (cookie only)
 
+A write must come from Plania's own page and carry JSON (three routes take a file): otherwise `403 FOREIGN_ORIGIN` or
+`415 JSON_REQUIRED`, and a read another page asks for is `403` too (`src/auth/origin.ts`). A script that uses the session
+sends `Origin` with Plania's address.
+
 | Route | Purpose |
 |---|---|
 | `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session |

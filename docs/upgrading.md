@@ -18,6 +18,9 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
   does not send it and is refused: reload it. An answer about a version that has moved on is refused too.
 - A project with `settings.capture.database` never signs its test user in on its own database: without a copy's address the
   photo fails with «no se pudieron preparar los datos». Projects without that setting go on as before.
+- A write from the screen is accepted only from Plania's own page. `tailscale serve` needs no change; another proxy in front
+  of Plania must keep `Host` or send `X-Forwarded-Host`. A script that uses the session cookie sends `Origin`. The
+  live app opens on `127.0.0.1` when Plania is on `localhost` ([docs/phone-access.md](phone-access.md)).
 - The camera uses the Chrome already on the machine. `pnpm camera:install` downloads the exact Chromium it was made for;
   `pnpm camera:rehearse` says whether the camera works here.
 
