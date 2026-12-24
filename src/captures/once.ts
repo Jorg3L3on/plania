@@ -10,23 +10,19 @@
 //   closeWithLooks(tx, emit, ...)       finish: tick the open visual items with those photos, or refuse
 //   onceState(commit)                   the photo state such a step carries (nothing waits for photos)
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { captureStills, checks, events, results, type Project, type Task } from "../db/schema.js";
+import { checks, events, results, type Project, type Task } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import type { Ctx, Emit, Q } from "../mcp/tx.js";
 import { isVisualCheck } from "../mcp/visual-check.js";
 import { oneBranchOf, type OneBranch } from "../runner/one-branch.js";
 import type { Muestra } from "./muestra.js";
+import { looksOf } from "./store.js";
+import { sameCommit } from "./version.js";
 
 /** The initiative a step builds on one branch with: its builder looks at the initiative's copy. */
 export async function photosOnce(db: Q, t: Pick<Task, "id" | "parentId">): Promise<OneBranch | null> {
   return t.parentId ? oneBranchOf(db, t.id) : null;
 }
-
-const sameCommit = (a: string | null | undefined, b: string | null | undefined): boolean => {
-  if (!a || !b) return true; // unknown on one side: the still's ticket is the tie (as photoProof reads it)
-  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
-  return x.length <= y.length ? y.startsWith(x) : x.startsWith(y);
-};
 
 export type LookProof = {
   views: { key: string; label: string; path: string; ok: number; still_ids: string[] }[];
@@ -38,12 +34,7 @@ export type LookProof = {
 /** For each view of the muestra, the builder's own photos (look) that came out, of the delivered commit, taken with a
  * clean folder. A view is matched by its key, else by its path. */
 export async function stepLookProof(tx: Q, taskId: string, muestra: Pick<Muestra, "vistas">, commit: string | null | undefined): Promise<LookProof> {
-  const rows = await tx
-    .select({ id: captureStills.id, pageKey: captureStills.pageKey, path: captureStills.path, commit: captureStills.commit })
-    .from(captureStills)
-    .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira"), eq(captureStills.status, "ok"), eq(captureStills.dirty, false)))
-    .orderBy(desc(captureStills.takenAt));
-  const good = rows.filter((r) => !!r.commit && sameCommit(r.commit, commit));
+  const good = (await looksOf(tx, taskId, { clean: true })).filter((r) => sameCommit(r.commit, commit));
   const views = muestra.vistas.map((v) => {
     const mine = good.filter((r) => r.pageKey === v.key || r.path === v.path);
     return { key: v.key, label: v.label, path: v.path, ok: mine.length, still_ids: mine.map((r) => r.id) };
@@ -65,12 +56,7 @@ export type ChangePhotosProof = {
  *  came out, of the delivered commit, taken with nothing uncommitted, that found the view's part. A view is matched by
  *  its key, else by its path. */
 export async function changePhotosProof(tx: Q, taskId: string, muestra: Pick<Muestra, "vistas">, commit: string | null | undefined): Promise<ChangePhotosProof> {
-  const rows = await tx
-    .select({ pageKey: captureStills.pageKey, path: captureStills.path, commit: captureStills.commit, viewport: captureStills.viewport, part: captureStills.part })
-    .from(captureStills)
-    .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira"), eq(captureStills.status, "ok"), eq(captureStills.dirty, false)))
-    .orderBy(desc(captureStills.takenAt));
-  const good = rows.filter((r) => !!r.commit && sameCommit(r.commit, commit));
+  const good = (await looksOf(tx, taskId, { clean: true })).filter((r) => sameCommit(r.commit, commit));
   const missing: ChangePhotosProof["missing"] = [];
   const noPart: ChangePhotosProof["noPart"] = [];
   for (const v of muestra.vistas) {

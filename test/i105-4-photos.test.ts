@@ -19,6 +19,7 @@ const WT_ROOT = path.join(TMP, "worktrees");
 const { makeDb } = await import("../src/db/client.js");
 const writes = await import("../src/mcp/writes.js");
 const probador = await import("../src/captures/probador.js");
+const { sameCommit } = await import("../src/captures/version.js");
 const store = await import("../src/captures/store.js");
 const prueba = await import("../src/captures/prueba.js");
 const paso = (await import(new URL("../ui/src/lib/ficha-paso.ts", import.meta.url).href)) as Record<string, any>;
@@ -247,13 +248,13 @@ describe("PLA-I105-4: the builder's photos are on the step's read before finish"
 describe("PLA-I105-4: a look's commit and the delivered one", () => {
 
   test("a short commit on the still is the same commit by its prefix; seven characters at least", () => {
-    assert.equal(probador.sameSha(HEAD, HEAD), true);
-    assert.equal(probador.sameSha(HEAD.slice(0, 7), HEAD), true);
-    assert.equal(probador.sameSha(HEAD, HEAD.slice(0, 12)), true);
-    assert.equal(probador.sameSha(HEAD.slice(0, 6), HEAD), false);
-    assert.equal(probador.sameSha(OLDER, HEAD), false);
-    assert.equal(probador.sameSha(`${HEAD.slice(0, 39)}0`, HEAD), false, "whole names are compared whole");
-    assert.equal(probador.sameSha(null, HEAD), false);
+    assert.equal(sameCommit(HEAD, HEAD), true);
+    assert.equal(sameCommit(HEAD.slice(0, 7), HEAD), true);
+    assert.equal(sameCommit(HEAD, HEAD.slice(0, 12)), true);
+    assert.equal(sameCommit(HEAD.slice(0, 6), HEAD), false);
+    assert.equal(sameCommit(OLDER, HEAD), false);
+    assert.equal(sameCommit(`${HEAD.slice(0, 39)}0`, HEAD), false, "whole names are compared whole");
+    assert.equal(sameCommit(null, HEAD), false);
   });
 
 

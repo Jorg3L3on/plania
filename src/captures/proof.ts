@@ -1,0 +1,194 @@
+// PLA-I125-1: the one reader. What proof a card shows is decided here and nowhere else: for a step, for an initiative's
+// final review, for the release card and for Plania Light. Before, 18 queries in 10 files each chose their own photos,
+// none asked which commit they were of, and one final review drew six tabs from five commits
+// (test/i125-1-un-lector.test.ts fails when a file outside this one and the store reads the stills).
+//
+// The rule: a photo is current only when it is of the version being looked at: the head of the initiative's branch on
+// its final review, the step's delivered commit on a step. A photo of any other commit, or of no known commit, is never
+// in `fotos`; where it is all there is for a view, it comes in `trabajo`, marked work, with its commit and its time.
+//
+//   stepProof(db, slug, t)            a step's photos: Light's delivery card
+//   finalProof(db, slug, key, since)  an initiative's steps in order, each with its proof of the head commit
+//   closePhotos(db, slug, ini)        the close's own photos of the whole app at that commit
+//   stepLooks(db, slug, t, head)      every look of a step, each said current or not: the step's page
+//   reelPhoto(db, slug, t)            the release card's picture of a ticket
+//   pinnedStill(db, taskId, ...)      the photo the owner put a pin on
+import { and, asc, eq, inArray } from "drizzle-orm";
+import type { Db } from "../db/client.js";
+import { projects, tasks, type CaptureStill, type Task } from "../db/schema.js";
+import type { Q } from "../mcp/tx.js";
+import { ownCommitOf } from "../runner/one-branch.js";
+import { ST } from "../state/status.js";
+import type { Muestra } from "./muestra.js";
+import { imageUrl, stillsOfTasks } from "./store.js";
+import { initiativeHead, sameCommit, stepHead } from "./version.js";
+
+export type Part = { x: number; y: number; w: number; h: number };
+export type FotoCambio = {
+  id: string;
+  key: string;
+  label: string;
+  path: string;
+  viewport: string;
+  image_url: string;
+  width: number | null;
+  height: number | null;
+  part: Part | null;
+  commit: string | null;
+  taken_at: string;
+  /** current: of the version being looked at. work: of an earlier commit, taken while it was being built. */
+  proof: "current" | "work";
+  /** PLA-I121-1: taken before the owner last asked for changes on this initiative: he already saw it. */
+  old?: boolean;
+};
+export type PasoCambio = {
+  key: string;
+  title: string;
+  /** The muestra's sentence: what changes for the people who use the app. */
+  frase: string | null;
+  /** false: the step changes nothing on a screen (no photos are shown for it); null: nobody said. */
+  se_ve: boolean | null;
+  /** Proof of the version being looked at, only. */
+  fotos: FotoCambio[];
+  /** Work photos, for the views and sizes with no current proof. */
+  trabajo: FotoCambio[];
+};
+/** commit: the version every photo in `fotos` is of; null when nobody knows where the branch ends. */
+export type FotosDelCambio = { key: string; commit: string | null; pasos: PasoCambio[] };
+export type StepProof = { commit: string | null; fotos: FotoCambio[]; trabajo: FotoCambio[] };
+
+type View = Muestra["vistas"][number];
+const VP_ORDER = (vp: string) => (vp === "desktop" ? 0 : vp === "phone" ? 1 : 2);
+const matches = (v: Pick<View, "key" | "path">, r: Pick<CaptureStill, "pageKey" | "path">) => v.key === r.pageKey || v.path === r.path;
+/** A photo of the step's own: its builder's look, or one taken for it in a room. The crop around a pin, or a plain look at
+ *  the test copy tied to the ticket, is not. */
+const ofStep = (r: CaptureStill) => r.side === "mira" || !!r.roomId;
+/** A view that is just its address: a photo of the page as it opens shows it. One that follows a link, clicks, signs in
+ *  as somebody else or names a state is only shown by a photo taken that way. */
+const plain = (v: View) => !v.follow && !v.acciones?.length && !v.as && !v.estado;
+
+/** Does the owner see this step change on a screen: the plan's mark, else the kind of change finish stored. */
+export function seVeOf(t: Pick<Task, "seVe" | "cambio" | "muestra">): boolean | null {
+  if (typeof t.seVe === "boolean") return t.seVe;
+  if (t.cambio) return t.cambio === "se_ve";
+  return t.muestra ? true : null;
+}
+
+const fotoOf = (slug: string, r: CaptureStill, proof: FotoCambio["proof"], as?: View): FotoCambio => ({
+  id: r.id,
+  key: as?.key ?? r.pageKey,
+  label: as?.label ?? r.pageLabel,
+  path: r.path,
+  viewport: r.viewport,
+  image_url: imageUrl(slug, r.id),
+  width: r.width,
+  height: r.height,
+  part: r.part ?? null,
+  commit: r.commit,
+  taken_at: r.takenAt.toISOString(),
+  proof,
+});
+
+/** One photo per view and size: a room's before a look's, the newest first; then the work photos of what is missing. */
+function pick(slug: string, views: View[] | null, own: CaptureStill[], shared: CaptureStill[], current: (r: CaptureStill) => boolean): Pick<StepProof, "fotos" | "trabajo"> {
+  const slot = (key: string, vp: string) => `${key}\n${vp}`;
+  const taken = new Set<string>();
+  const fotos: FotoCambio[] = [];
+  const trabajo: FotoCambio[] = [];
+  const put = (list: FotoCambio[], f: FotoCambio) => {
+    if (taken.has(slot(f.key, f.viewport))) return;
+    taken.add(slot(f.key, f.viewport));
+    list.push(f);
+  };
+  const viewOf = (r: CaptureStill) => views?.find((v) => v.key === r.pageKey) ?? views?.find((v) => matches(v, r));
+  const mine = views ? own.filter((r) => viewOf(r)) : own;
+  const now = mine.filter(current);
+  for (const r of [...now.filter((x) => x.roomId), ...now.filter((x) => !x.roomId)]) put(fotos, fotoOf(slug, r, "current", viewOf(r)));
+  // The photos of the whole app at this version stand for a view that is only an address.
+  for (const v of views ?? []) if (plain(v)) for (const r of shared) if (r.path === v.path && current(r)) put(fotos, fotoOf(slug, r, "current", v));
+  for (const r of mine) if (!current(r)) put(trabajo, fotoOf(slug, r, "work", viewOf(r)));
+  const order = (k: string) => (views ? views.findIndex((v) => v.key === k) : 0);
+  const sort = (l: FotoCambio[]) => l.sort((a, b) => order(a.key) - order(b.key) || a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport));
+  return { fotos: sort(fotos), trabajo: sort(trabajo) };
+}
+
+/** Whether a commit is the step's delivered one. PLA-I109-1: after a join the head is the commit the join made on the
+ *  initiative's branch, and a look of the step's own commit is current for it: the merge adds its siblings' work. */
+async function currentFor(db: Q, taskId: string, head: string | null): Promise<(commit: string | null) => boolean> {
+  const own = head ? await ownCommitOf(db, taskId, head).catch(() => null) : null;
+  return (commit) => sameCommit(commit, head) || sameCommit(commit, own);
+}
+
+/** A step's proof: its photos of the commit it delivered, and the work photos of the views that have none. */
+export async function stepProof(db: Db, slug: string, t: Pick<Task, "id" | "muestra">): Promise<StepProof> {
+  const commit = await stepHead(db, t);
+  const is = await currentFor(db, t.id, commit);
+  const own = (await stillsOfTasks(db, [t.id], { clean: true })).filter(ofStep);
+  return { commit, ...pick(slug, t.muestra?.vistas ?? null, own, [], (r) => is(r.commit)) };
+}
+
+/** The initiative's steps in plan order, each with what the owner sees of it at the version he is asked about. Null when
+ * the initiative is unknown. since: when the owner last asked for changes (PLA-I121-1); a photo from before is old. */
+export async function finalProof(db: Db, slug: string, key: string, since: Date | null = null): Promise<FotosDelCambio | null> {
+  const [ini] = await db
+    .select({ id: tasks.id, key: tasks.key })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(and(eq(projects.slug, slug), eq(tasks.key, key), eq(tasks.kind, "initiative")))
+    .limit(1);
+  if (!ini) return null;
+  const steps = await db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.parentId, ini.id), eq(tasks.kind, "ticket"), inArray(tasks.status, [ST.inReview, ST.merged, ST.released, ST.done])))
+    .orderBy(asc(tasks.phase), asc(tasks.createdAt));
+  const commit = await initiativeHead(db, ini.id);
+  const all = await stillsOfTasks(db, [ini.id, ...steps.map((s) => s.id)], { clean: true });
+  const shared = all.filter((r) => r.taskId === ini.id);
+  const current = (r: CaptureStill) => sameCommit(r.commit, commit);
+  const dated = (f: FotoCambio): FotoCambio => ({ ...f, old: since !== null && new Date(f.taken_at) < since });
+  const pasos = steps.map((s): PasoCambio => {
+    const se_ve = seVeOf(s);
+    const got = se_ve === false ? { fotos: [], trabajo: [] } : pick(slug, s.muestra?.vistas ?? null, all.filter((r) => r.taskId === s.id && ofStep(r)), shared, current);
+    return { key: s.key, title: s.title, frase: s.muestra?.frase ?? null, se_ve, fotos: got.fotos.map(dated), trabajo: got.trabajo.map(dated) };
+  });
+  return { key: ini.key, commit, pasos };
+}
+
+/** The close's photos of the whole app at the version the owner is asked about. They used to be dropped, and the final
+ *  review showed older ones. */
+export async function closePhotos(db: Db, slug: string, initiativeId: string): Promise<FotoCambio[]> {
+  const commit = await initiativeHead(db, initiativeId);
+  if (!commit) return [];
+  return pick(slug, null, await stillsOfTasks(db, [initiativeId], { clean: true }), [], (r) => sameCommit(r.commit, commit)).fotos;
+}
+
+// PLA-I105-4: a photo the builder took of its own copy while building (a look), the newest per view and size.
+// current: taken with nothing uncommitted, at the step's last commit.
+export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; width: number | null; height: number | null; part: Part | null; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
+export async function stepLooks(db: Db, slug: string, taskId: string, head: (looks: number) => Promise<string | null>): Promise<MiraFoto[]> {
+  const rows = (await stillsOfTasks(db, [taskId]).catch(() => [])).filter(ofStep);
+  const is = await currentFor(db, taskId, await head(rows.length));
+  const seen = new Set<string>();
+  return rows
+    .filter((r) => {
+      const id = `${r.pageKey}\n${r.viewport}`;
+      return seen.has(id) ? false : !!seen.add(id);
+    })
+    .map((r) => {
+      const { proof: _proof, ...f } = fotoOf(slug, r, "current");
+      return { ...f, dirty: r.dirty, current: !r.dirty && is(r.commit) };
+    })
+    .sort((a, b) => a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport) || a.viewport.localeCompare(b.viewport, "en"));
+}
+
+/** PLA-I52-7: the release card's picture of a ticket: its first view with proof of what it delivered, at desktop. */
+export async function reelPhoto(db: Db, slug: string, t: Pick<Task, "id" | "muestra">): Promise<FotoCambio | null> {
+  if (!t.muestra) return null;
+  return (await stepProof(db, slug, t)).fotos.find((f) => f.viewport === "desktop") ?? null;
+}
+
+/** The photo a pin of the owner's sits on: the newest clean one of that view and size. */
+export async function pinnedStill(db: Q, taskId: string, view: string, viewport: string): Promise<CaptureStill | null> {
+  return (await stillsOfTasks(db, [taskId], { clean: true })).find((r) => ofStep(r) && r.pageKey === view && r.viewport === viewport) ?? null;
+}

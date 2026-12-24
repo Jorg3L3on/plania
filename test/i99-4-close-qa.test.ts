@@ -234,9 +234,9 @@ test("check 3: the module review card carries the findings, said in plain Spanis
     stills.push(
       (
         await raw.query(
-          `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, actor)
-           values ($1, $2, gen_random_uuid(), $3, $3, '/', $4, 390, 'ok', $5, '{"agent":"plania"}') returning id`,
-          [p.id, id, label, vp, `${"b".repeat(63)}${stills.length}.png`],
+          `insert into capture_stills (project_id, task_id, run_id, page_key, page_label, path, viewport, width, status, file, commit, actor)
+           values ($1, $2, gen_random_uuid(), $3, $3, '/', $4, 390, 'ok', $5, $6, '{"agent":"plania"}') returning id`,
+          [p.id, id, label, vp, `${"b".repeat(63)}${stills.length}.png`, HEAD],
         )
       ).rows[0].id,
     );
@@ -249,7 +249,7 @@ test("check 3: the module review card carries the findings, said in plain Spanis
   const qid = "33333333-3333-4333-8333-333333333333";
   await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'modulo.revision', '{"agent":"plania"}', $4)`, [p.id, id, i.key, JSON.stringify({ question_id: qid, steps: i.steps })]);
   const card = (await moduleCloses(db, [qid])).get(qid)!;
-  assert.deepEqual(card.photos, [], "PLA-I109-4: the close shows the owner no photos of the project's pages");
+  assert.deepEqual(card.photos.map((f) => [f.label, f.viewport, f.commit]), [["Agenda", "phone", HEAD], ["Inicio", "desktop", HEAD]], "PLA-I125-1: the close's photos of the version he is asked about reach the card's data");
   assert.equal(card.findings[0]!.step_title, "Paso 1 de la agenda " + n);
   const h = cierre.cierreHallazgos(card, "es");
   assert.deepEqual(h[0], { donde: `En «Paso 1 de la agenda ${n}»`, texto: "El título se corta en el teléfono", lugar: "Agenda, foto del teléfono", bloquea: false, etiqueta: "Nota" });

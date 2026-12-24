@@ -10,8 +10,8 @@
 import path from "node:path";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { captureStills, checks, events, projects, tasks } from "../db/schema.js";
-import { capturesDir } from "../captures/store.js";
+import { checks, events, projects, tasks } from "../db/schema.js";
+import { capturesDir, stillsById } from "../captures/store.js";
 import { ownerLanguage } from "./owner-language.js";
 import { CLOSE_EV } from "./close-ready.js";
 import { startBranchOf } from "./start-branch.js";
@@ -99,7 +99,7 @@ export async function closeQaBriefFor(db: Db, runId: string, cwd: string): Promi
     .orderBy(asc(tasks.phase), asc(tasks.key));
   const done = steps.length ? await db.select({ taskId: checks.taskId, n: checks.n, text: checks.text }).from(checks).where(inArray(checks.taskId, steps.map((s) => s.id))).orderBy(asc(checks.position)) : [];
   const ids = pl.still_ids ?? [];
-  const stills = ids.length ? await db.select().from(captureStills).where(inArray(captureStills.id, ids)) : [];
+  const stills = await stillsById(db, ids);
   const dir = path.join(capturesDir(), p.slug);
   const stepLines = steps.flatMap((s) => [
     `- ${s.key}: ${s.title}${s.summary ? ` (${s.summary})` : ""}`,

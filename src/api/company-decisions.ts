@@ -54,7 +54,7 @@ import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { releaseSteps, type ReleaseStep } from "../captures/release-steps.js";
 import { photoHoldOf } from "../runner/review-run.js";
 import { finalFotos, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
-import type { FotosDelCambio } from "../captures/fotos-cambio.js";
+import type { FotosDelCambio } from "../captures/proof.js";
 import { questionsWithPo } from "../asking/at-end.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";

@@ -1,0 +1,79 @@
+// PLA-I125-1: which exact version a proof is of, and which version is the one to look at now.
+//
+//   sameCommit(a, b)          two names of one commit; an unknown one matches nothing
+//   initiativeHead(db, ini)   the commit an initiative's branch ends at, as Plania's own records last saw it
+//   stepHead(db, t)           the commit a step delivered
+import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { branches, captureRooms, events, projects, pullRequests, results, tasks, type Task } from "../db/schema.js";
+import type { Q } from "../mcp/tx.js";
+import { CLOSE_EV } from "../runner/close-ready.js";
+import { STEP_COMMITS_EVENT, STEP_INTEGRATED_EVENT, stepRangeOf } from "../runner/one-branch.js";
+import { startBranchOf } from "../runner/start-branch.js";
+
+/** Two names of the same commit: equal, or the shorter (7 characters or more) is the start of the longer. Unknown on
+ *  either side is not a match: a photo nobody can date is never proof of a version. */
+export function sameCommit(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = (a ?? "").trim().toLowerCase();
+  const y = (b ?? "").trim().toLowerCase();
+  if (x.length < 7 || y.length < 7) return false;
+  return x.length <= y.length ? y.startsWith(x) : x.startsWith(y);
+}
+
+/** The commit an initiative's branch ends at. Several records see it, each at its moment (the poller's branch and pull
+ *  request, a step's delivery or join, the close, a room): the newest sighting wins. No git and no network, so a page
+ *  read never waits. Null: nobody has seen it, and then no photo is current. */
+export async function initiativeHead(db: Q, initiativeId: string): Promise<string | null> {
+  const [i] = await db
+    .select({ id: tasks.id, branch: tasks.branch, projectId: tasks.projectId, settings: projects.settings })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(eq(tasks.id, initiativeId))
+    .limit(1);
+  if (!i) return null;
+  // An initiative that names the start branch has none of its own: that branch moves with everybody's work.
+  const own = i.branch?.trim() || null;
+  const branch = own && own !== startBranchOf(i.settings) ? own : null;
+  const seen: { sha: string; at: Date }[] = [];
+  const add = (sha: unknown, at: Date | null | undefined) => {
+    if (typeof sha === "string" && sha.trim() && at) seen.push({ sha: sha.trim().toLowerCase(), at: new Date(at) });
+  };
+  if (branch) {
+    const [b] = await db.select({ sha: branches.headSha, at: branches.headAt }).from(branches).where(and(eq(branches.projectId, i.projectId), eq(branches.name, branch))).limit(1);
+    add(b?.sha, b?.at);
+    const prs = await db.select({ sha: pullRequests.headSha, gh: pullRequests.ghUpdatedAt, at: pullRequests.updatedAt }).from(pullRequests).where(and(eq(pullRequests.projectId, i.projectId), eq(pullRequests.headBranch, branch)));
+    for (const p of prs) add(p.sha, p.gh ?? p.at);
+  }
+  const [step] = await db
+    .select({ payload: events.payload, at: events.createdAt })
+    .from(events)
+    .innerJoin(tasks, eq(tasks.id, events.taskId))
+    .where(and(eq(tasks.parentId, i.id), inArray(events.type, [STEP_COMMITS_EVENT, STEP_INTEGRATED_EVENT])))
+    .orderBy(desc(events.id))
+    .limit(1);
+  const sp = step?.payload as { to?: string; commit?: string } | undefined;
+  add(sp?.to ?? sp?.commit, step?.at);
+  // The close's QA run ends long after the close read the branch: what it saw is as old as its first word of it.
+  const closed = await db
+    .select({ payload: events.payload, at: events.createdAt })
+    .from(events)
+    .where(and(eq(events.taskId, i.id), inArray(events.type, [CLOSE_EV.checked, CLOSE_EV.passed, CLOSE_EV.failed])))
+    .orderBy(events.id);
+  const closeCommit = (e: (typeof closed)[number] | undefined) => (e?.payload as { commit?: string } | undefined)?.commit;
+  const last = closeCommit(closed.at(-1));
+  if (last) add(last, closed.find((e) => closeCommit(e) === last)!.at);
+  const [room] = await db.select({ sha: captureRooms.commit, at: captureRooms.createdAt }).from(captureRooms).where(eq(captureRooms.taskId, i.id)).orderBy(desc(captureRooms.createdAt)).limit(1);
+  add(room?.sha, room?.at);
+  return seen.sort((a, b) => b.at.getTime() - a.at.getTime())[0]?.sha ?? null;
+}
+
+/** The commit a step delivered: the range finish recorded, else its pull request's head (the open one first), else the
+ *  commit its newest passing result names (a project with no pull requests). Null while nothing says. */
+export async function stepHead(db: Q, t: Pick<Task, "id">): Promise<string | null> {
+  const to = (await stepRangeOf(db, t.id))?.to;
+  if (to) return to;
+  const prs = await db.select({ head: pullRequests.headSha, state: pullRequests.state }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), isNotNull(pullRequests.headSha), or(eq(pullRequests.state, "open"), eq(pullRequests.state, "merged")))).orderBy(desc(pullRequests.updatedAt));
+  const pr = prs.find((p) => p.state === "open") ?? prs[0];
+  if (pr?.head) return pr.head;
+  const [r] = await db.select({ commit: results.commit }).from(results).where(and(eq(results.taskId, t.id), eq(results.verdict, "pass"), isNotNull(results.commit))).orderBy(desc(results.createdAt)).limit(1);
+  return r?.commit ?? null;
+}

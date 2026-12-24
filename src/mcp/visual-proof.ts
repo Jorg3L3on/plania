@@ -12,20 +12,16 @@
 //   - the photo pass settles them: a clean pass ticks them with a visual result of its stills; a pass that sends the
 //     step back leaves them open again (settleWaitingPhotos).
 // The owner, the QA lane, a QA seat and the server itself keep their own rules (mayWaiveVisual).
-import { and, eq, inArray, isNull } from "drizzle-orm";
-import { captureStills, checks, type Project, type Task } from "../db/schema.js";
+import { and, eq, isNull } from "drizzle-orm";
+import { checks, type Project, type Task } from "../db/schema.js";
+import { stillsById } from "../captures/store.js";
+import { sameCommit } from "../captures/version.js";
 import { isRunSession } from "../runner/run-session.js";
 import type { Ctx, Q } from "./tx.js";
 import { isVisualCheck, mayWaiveVisual } from "./visual-check.js";
 
 const STILL_LINK = /\/captures\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.png(?:[?#].*)?$/i;
 export const stillIdsOf = (attachments: readonly string[] | undefined): string[] => [...new Set((attachments ?? []).map((a) => STILL_LINK.exec(a.trim())?.[1]?.toLowerCase()).filter((x): x is string => !!x))];
-const sameCommit = (a: string | null | undefined, b: string | null | undefined) => {
-  if (!a || !b) return true; // unknown on one side: the still's ticket is the tie
-  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
-  return x.length <= y.length ? y.startsWith(x) : x.startsWith(y);
-};
-
 export const VISUAL_NEEDS_PHOTO_HINT =
   "a visual item is proven by photos: call look {views}, open the stills, then add_result kind visual with attachments (the stills' image_url) and check_ns. If you cannot look, call finish anyway: on a delivery with a muestra these items wait for the photo pass. Never ask the owner to accept them unseen";
 
@@ -43,11 +39,8 @@ export async function photoProof(tx: Q, t: Pick<Task, "id">, r: { kind: string; 
   if (r.kind !== "visual" && r.kind !== "live") return false;
   const ids = stillIdsOf(r.attachments);
   if (!ids.length) return false;
-  const rows = await tx
-    .select({ commit: captureStills.commit, dirty: captureStills.dirty })
-    .from(captureStills)
-    .where(and(eq(captureStills.taskId, t.id), inArray(captureStills.id, ids), eq(captureStills.status, "ok")));
-  return rows.some((s) => !s.dirty && sameCommit(s.commit, r.commit));
+  // PLA-I125-1: a still with no known commit proves nothing; a result that names none is tied by the still's ticket.
+  return (await stillsById(tx, ids)).some((s) => s.taskId === t.id && s.status === "ok" && !s.dirty && !!s.commit && (!r.commit || sameCommit(s.commit, r.commit)));
 }
 
 const openVisual = async (tx: Q, taskId: string) =>

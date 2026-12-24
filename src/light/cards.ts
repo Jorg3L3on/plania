@@ -15,7 +15,7 @@ import type { Db } from "../db/client.js";
 import { projects, tasks } from "../db/schema.js";
 import type { Decision, DecisionInput } from "../api/company-decisions.js";
 import { MODULE_REVIEW_WORDS, reviewRounds } from "../api/module-review.js";
-import { stepFotos, type FotoCambio } from "../captures/fotos-cambio.js";
+import { stepProof, type FotoCambio } from "../captures/proof.js";
 import { CARD_BODY_MAX, CARD_PHOTOS_MAX, CARD_TEXT_MAX, cardSchema, type Card, type CardAction, type PendingAnswer } from "../lib/light-contract.js";
 import { isOneBranch } from "../runner/one-branch.js";
 import { cleanBlock, cleanText, finalCheck } from "./clean.js";
@@ -90,7 +90,7 @@ async function cardOf(db: Db, d: Decision, project: { id: string; slug: string; 
   // ---- what changed, and its photos: every step of the initiative on its review; the ticket itself on a delivery
   let steps: { title: string; line: string | null; fotos: FotoCambio[] }[] = [];
   if (d.fotos) steps = d.fotos.pasos.map((p) => ({ title: p.title, line: p.frase, fotos: p.fotos }));
-  else if ((d.kind === "pr" || d.kind === "deliverable") && task?.kind === "ticket") steps = [{ title: task.title, line: task.muestra?.frase ?? null, fotos: await stepFotos(db, project.slug, task) }];
+  else if ((d.kind === "pr" || d.kind === "deliverable") && task?.kind === "ticket") steps = [{ title: task.title, line: task.muestra?.frase ?? null, fotos: (await stepProof(db, project.slug, task)).fotos }];
   const photos = new Map<string, PhotoSource>();
   const shown: Card["photos"] = [];
   if (project.photos) {

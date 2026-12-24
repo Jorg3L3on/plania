@@ -145,9 +145,12 @@ export const staleOf = (f: Foto, language: Language = getLanguage()): string | n
 /** PLA-I109-3: a release card's reel item as a photo of the change (desktop, current), so it is framed on its part. */
 export const reelFoto = (x: { key: string; label: string; image_url: string; part?: Parte | null; width?: number | null; height?: number | null }): Foto => ({ id: `${x.key}-${x.label}`, key: x.key, label: x.label, path: "", viewport: "desktop", image_url: x.image_url, width: x.width ?? null, height: x.height ?? null, part: x.part ?? null, current: true });
 
-/** PLA-I109-3: an initiative's steps as the server sends them (module review «fotos»). */
-export type PasoCambio = { key: string; title: string; frase: string | null; se_ve: boolean | null; fotos: (Omit<Foto, "current" | "step"> & { old?: boolean })[] };
-export type FotosDelCambio = { key: string; pasos: PasoCambio[] };
+/** PLA-I125-1: commit and taken_at say which version a photo is of; proof «work» is one of an earlier version. */
+type FotoDePaso = Omit<Foto, "current" | "step"> & { old?: boolean; commit?: string | null; taken_at?: string; proof?: "current" | "work" };
+/** PLA-I109-3: an initiative's steps as the server sends them (module review «fotos»).
+ * fotos: only of the version he is asked about. trabajo: earlier ones, where that version has none; nothing draws them yet. */
+export type PasoCambio = { key: string; title: string; frase: string | null; se_ve: boolean | null; fotos: FotoDePaso[]; trabajo?: FotoDePaso[] };
+export type FotosDelCambio = { key: string; commit?: string | null; pasos: PasoCambio[] };
 
 /** The initiative's one gallery: every step's photos, each carrying its step, in step order; and the steps that change
  * no screen, each said in one line (no photo frame). Null when there is nothing to show at all.
