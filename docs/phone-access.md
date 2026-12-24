@@ -179,7 +179,7 @@ What this does not cover:
   `localhost` and `127.0.0.1` are one place. A page of the app opened in a tab of its own can still make a browser send it
   the owner's cookie. With it the app's server can see Plania's pictures by their addresses (screenshots, logos,
   references), and nothing else, until that session ends.
-- On the tailnet there is one name for both, so a page there can push the owner's cookie out of the browser by writing many
-  of its own. He is signed out and signs in again; nothing is given away.
+- A page of the app on a name Plania is on (the tailnet's one name, or a tab of its own at `localhost`) can sign the owner
+  out, by clearing that name's cookies or pushing his out with many of its own. He signs in again; nothing is given away.
 - A program on this machine can send wrong passwords to the sign-in, and ten in a minute close it for that minute. A page in
   a browser cannot.
