@@ -117,4 +117,19 @@ describe("a link to a card ends on that card", { skip: browser ? false : "no bro
     assert.equal(await top(), moved);
     await page.context().close();
   });
+
+  test("a screen reader or a find in the page scrolls with none of those: it is theirs all the same", async () => {
+    const id = inis[4]!.decision;
+    const page = await open(1440, 900, `/te-toca?decision=${id}`);
+    const card = `document.querySelector('[data-revision="${id}"]')`;
+    await page.evaluate(`(() => { let n = ${card}.parentElement; while (n && !(n.scrollTop > 0)) n = n.parentElement; (n ?? document.scrollingElement).scrollTop -= 700; })()`);
+    await page.waitForTimeout(200);
+    const top = async () => (await seen(page, `[data-revision="${id}"]`)).top;
+    const moved = await top();
+    assert.ok(moved > 300, `it moved: ${moved}`);
+    await page.evaluate(`${card}.style.paddingBottom = "300px"`);
+    await page.waitForTimeout(200);
+    assert.equal(await top(), moved);
+    await page.context().close();
+  });
 });
