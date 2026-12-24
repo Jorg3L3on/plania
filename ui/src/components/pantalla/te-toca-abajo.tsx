@@ -17,12 +17,15 @@ import { listedProjects } from "@/lib/proyectos-visibles";
 import { redactSecrets } from "@/lib/redact";
 import { looseLightIdeas, newestAnswers } from "@/lib/te-toca-abajo";
 import { TETOCA_WORDS } from "@/lib/tetoca-words";
+import { useLive } from "@/lib/live";
+import { pollMs } from "@/lib/refresco";
 import { useLlegar } from "@/lib/use-llegar";
 
 export const TeTocaAbajo = ({ focus = null }: { focus?: string | null }) => {
   const w = words(TETOCA_WORDS);
   const acts = useCorrienteActs();
-  const company = useQuery({ queryKey: ["company"], queryFn: api.company, staleTime: 10_000, refetchInterval: 20_000 }).data;
+  const { connected } = useLive();
+  const company = useQuery({ queryKey: ["company"], queryFn: api.company, staleTime: 10_000, refetchInterval: pollMs(connected, 20_000) }).data;
   const projects = company?.projects ?? [];
   const live = projects.filter((p) => !p.paused);
   const reads = useQueries({ queries: live.map((p) => ({ queryKey: ["consultas", p.slug], queryFn: () => api.consultas(p.slug), staleTime: 30_000 })) });

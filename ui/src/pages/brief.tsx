@@ -10,6 +10,8 @@ import { ApiError, api, type OrgCompany } from "@/lib/api";
 import { CORRIENTE_PAGE } from "@/lib/corriente-page-words";
 import { words } from "@/lib/i18n";
 import { keepRead, lastRead } from "@/lib/last-read";
+import { useLive } from "@/lib/live";
+import { pollMs } from "@/lib/refresco";
 import { useMinute } from "@/lib/use-minute";
 
 const LAST_READ_MS = 30 * 60_000;
@@ -18,12 +20,13 @@ export const BriefPage = () => {
   const w = words(CORRIENTE_PAGE);
   const now = useMinute();
   const { refresh } = useCorrienteActs();
+  const { connected } = useLive();
   // The same read as Proyectos (one cache): the last one paints at once while the fresh one loads (PLA-74).
   const company = useQuery({
     queryKey: ["company"],
     queryFn: () => api.company().then((c) => (keepRead("company", c), c)),
     staleTime: 10_000,
-    refetchInterval: 20_000,
+    refetchInterval: pollMs(connected, 20_000),
     placeholderData: () => lastRead<OrgCompany>("company", LAST_READ_MS),
   }).data;
   const resume = useMutation({
