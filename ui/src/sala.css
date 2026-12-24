@@ -60,7 +60,7 @@
   .sala-top .cor-segbox { order: 5; }
   .sala-viva { order: 4; }
   .sala-cuerpo { flex: none; display: flex; flex-direction: column; }
-  .sala-app { padding: 12px 16px 0; }
+  .sala-app { padding: 12px 16px 0; scroll-margin-top: 49px; }
   .sala-marco { flex: none; height: min(76svh, 720px); }
   .sala-lado { overflow: visible; padding: 20px 16px 96px; }
   .sala-nota { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(var(--bi-nav, 0px) + 12px + env(safe-area-inset-bottom)); width: auto; max-width: none; z-index: 30; }

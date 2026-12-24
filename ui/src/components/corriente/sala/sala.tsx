@@ -40,6 +40,11 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
   const [refused, setRefused] = useState(false);
   const [part, setPart] = useState<{ id: string; state: "going" | "here" | "missing" } | null>(null);
   const marco = useRef<MarcoRef>(null);
+  // On a narrow screen the list is under the app: what he chose there shows up there.
+  const app = useRef<HTMLDivElement>(null);
+  const seeApp = () => {
+    if (window.matchMedia(NARROW).matches) app.current?.scrollIntoView({ block: "start" });
+  };
 
   const list = s?.asked ?? [];
   const at = Math.max(0, list.findIndex((x) => x.id === chosen));
@@ -55,6 +60,7 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
     const id = `${p.id}/${to.view}`;
     setPart({ id, state: "going" });
     marco.current?.show(to, id);
+    seeApp();
   };
   const onPart = useCallback((id: string, ok: boolean) => setPart((p) => (!p || p.id === id ? { id, state: ok ? "here" : "missing" } : p)), []);
   const onUsed = useCallback(() => void api.salaUsar(slug, initiative).catch(() => undefined), [slug, initiative]);
@@ -98,7 +104,7 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
         </Btn>
       </header>
       <div className="sala-cuerpo">
-        <div className="sala-app">
+        <div className="sala-app" ref={app}>
           {live && s?.newer && (
             <div className="sala-linea" role="status">
               <span>{w.newer}</span>
@@ -164,7 +170,10 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
           )}
           {live && url && !refused && (
             <div className="sala-senalar">
-              <Btn kind={pointing ? "amber" : "secondary"} aria-pressed={pointing} onClick={() => setPointing((x) => !x)} data-control="senalar">
+              <Btn kind={pointing ? "amber" : "secondary"} aria-pressed={pointing} onClick={() => {
+                  if (!pointing) seeApp();
+                  setPointing(!pointing);
+                }} data-control="senalar">
                 {pointing ? w.pointing : w.point}
               </Btn>
               {!pointing && <span>{w.pointHint}</span>}
