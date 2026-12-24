@@ -26,6 +26,7 @@ import {
   type Project,
   type Task,
 } from "../db/schema.js";
+import { lastRehearsal } from "../jobs/ensayo.js";
 import { inboxFor } from "../mcp/inbox.js";
 import { initiativeState } from "../mcp/initiative-state.js";
 import { prOf, type PrShape } from "../mcp/queries.js";
@@ -188,6 +189,9 @@ export type Facts = {
   company_thread: FactsThread;
   previous_brief: { generated_at: string; items: { id: string; app: string; status: Status | string; title: string; ref: string | null; checked: boolean }[]; ideas: { code: string; app: string; title: string }[] } | null;
   source_errors: FactsSourceError[];
+  // PLA-I125-2: last night's rehearsal of the camera (src/jobs/ensayo.ts): how many cases ran and the ones that failed.
+  // error: it did not run to the end. Null when it never ran here.
+  camera_rehearsal?: { at: string; cases: number; failed: { key: string; name: string; reason: string | null; detail: string | null }[]; error: string | null } | null;
 };
 
 function prFact(slug: string, pr: typeof pullRequests.$inferSelect, ticket: string | null, openedAt: Date | null, now: Date): FactsPr {
@@ -497,6 +501,11 @@ async function previousBrief(db: Q, w: FactsWindow, left: ReadonlySet<string>): 
   };
 }
 
+async function cameraRehearsal(db: Q): Promise<Facts["camera_rehearsal"]> {
+  const r = await lastRehearsal(db);
+  return r && { at: r.at, cases: r.cases.length, failed: r.cases.filter((c) => !c.ok).map(({ key, name, reason, detail }) => ({ key, name, reason, detail })), error: r.error };
+}
+
 // ---- Redaction guard
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -559,6 +568,7 @@ export async function buildFacts(db: Q, window: FactsWindow, opts: BuildFactsOpt
     company_thread: await threadFacts(db, ct?.id ?? null, ct?.readAt ?? null, window),
     previous_brief: await previousBrief(db, window, left),
     source_errors: errors,
+    camera_rehearsal: await cameraRehearsal(db),
   };
   return redactFacts(facts, env);
 }
