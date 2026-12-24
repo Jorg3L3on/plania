@@ -2003,11 +2003,14 @@ export const ownerProfile = pgTable(
     displayName: text("display_name"),
     // PLA-I86-11 (migration 0091): which screen the owner uses; null is «nueva» since PLA-374 (src/screen/setting.ts).
     screen: text("screen").$type<"compania" | "nueva">(),
+    // PLA-I125-4 (migration 0114): how they go over a finished initiative; null is «wrong» (src/screen/review-mode.ts).
+    review: text("review").$type<"wrong" | "all" | "live">(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("owner_profile_singleton", sql`${t.id} = 1`),
     check("owner_profile_name_check", sql`${t.displayName} is null or char_length(${t.displayName}) between 1 and 80`),
+    check("owner_profile_review_check", sql`${t.review} is null or ${t.review} in ('wrong', 'all', 'live')`),
     check("owner_profile_screen_check", sql`${t.screen} is null or ${t.screen} in ('compania', 'nueva')`),
   ],
 );

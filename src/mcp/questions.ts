@@ -1,3 +1,4 @@
+import { isFinalReview } from "../runner/review-marks.js";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { LEGACY_ASK_FIELD } from "../db/legacy-names.js";
@@ -228,6 +229,8 @@ export async function answerInTx(
   if (delegation) {
     // answer_delegated closes one human_only question that has named options.
     const named = q.options.length > 0 && q.humanOnly;
+    // PLA-I125-4: a final review is answered looking at one exact version, which a quote does not name.
+    if (await isFinalReview(tx, q.id)) throw new ToolError("NOT_DELEGABLE", { question_id: q.id, hint: "an initiative's final review is answered on the owner's screen" });
     if (!named) throw new ToolError("NOT_DELEGABLE", { question_id: q.id, hint: "a named human_only option, or the screen" });
     if (!q.options.includes(input.answer)) throw new ToolError("INVALID_QUESTION", { field: "option" });
     const [prior] = await tx.select({ id: delegatedAnswers.id }).from(delegatedAnswers).where(eq(delegatedAnswers.questionId, q.id)).limit(1);

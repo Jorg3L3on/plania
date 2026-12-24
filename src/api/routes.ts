@@ -1,3 +1,4 @@
+import { answerReviewHere } from "./company-decisions.js";
 import { Hono, type Context } from "hono";
 import { alcanceOf } from "../captures/codigo-real.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -656,6 +657,13 @@ api.post("/projects/:slug/questions/:id/answer", async (c) => {
   const parsed = z.object({ answer: z.string().trim().min(1), decision_text: z.string().trim().optional() }).strict().safeParse(raw);
   if (!parsed.success) return c.json({ error: "INVALID_BODY" }, 400);
   try {
+    // PLA-I125-4: a final review is answered about one version, whatever door the answer comes by.
+    const review = await withDb((db) => answerReviewHere(db, c.req.param("id"), parsed.data.answer));
+    if (review) {
+      if (!("error" in review)) return c.json(review);
+      const { status, ...rest } = review;
+      return c.json(rest, status);
+    }
     const result = await withDb((db) =>
       answer(
         db,

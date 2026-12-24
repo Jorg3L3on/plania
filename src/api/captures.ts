@@ -13,6 +13,7 @@
 //   POST /api/projects/:slug/entrega/apagar        turn it off
 // PLA-I125-5: the live app of a final review (src/captures/sala-viva.ts):
 //   GET  /api/projects/:slug/sala/:key             its state, its address and what the owner asked for
+//   GET  /api/projects/:slug/resultado/:key        PLA-I125-4: what Plania found when it tested the version under review
 //   POST /api/projects/:slug/sala/:key             {action}: abrir, usar, cerrar, or marcar with a pin on the live app
 // PLA-I74-6: «Revisar proyecto» (src/captures/revision.ts):
 //   GET  /api/projects/:slug/revision              the last check-up, the one running, the measured waits
@@ -25,6 +26,7 @@ import { warmEntrega } from "../captures/entrega.js";
 import { assertKey, probadorRead } from "../captures/probador.js";
 import { startVivo, vivoRead } from "../captures/vivo.js";
 import { preguntar } from "../captures/preguntas.js";
+import { finalResult } from "../captures/proof.js";
 import { abrirSala, cerrarSala, leerSala, marcarSala, usarSala } from "../captures/sala-viva.js";
 import { imagenBytes, imagenesRead } from "../captures/imagenes.js";
 import { latestStills, stillFile } from "../captures/store.js";
@@ -116,6 +118,14 @@ captureRoutes.post("/:slug/entrega/apagar", async (c) => {
   }
 });
 
+captureRoutes.get("/:slug/resultado/:key", async (c) => {
+  try {
+    const r = await withDb((db) => finalResult(db, c.req.param("slug"), assertKey(c.req.param("key"))));
+    return r ? c.json(r) : c.json({ error: "TASK_NOT_FOUND" }, 404);
+  } catch (e) {
+    return fail(c, e);
+  }
+});
 captureRoutes.get("/:slug/sala/:key", async (c) => {
   try {
     return c.json(await withDb((db) => leerSala(db, c.req.param("slug"), assertKey(c.req.param("key")))));

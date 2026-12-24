@@ -13,12 +13,16 @@ export const countOf = (items: Pick<Item, "state">[]) => {
 };
 
 /** The last verdict of one version of an initiative. */
-export async function verdictAt(db: Db, initiativeId: string, commit: string | null): Promise<Verdict | null> {
+export const verdictAt = async (db: Db, initiativeId: string, commit: string | null): Promise<Verdict | null> => (await verdictSeen(db, initiativeId, commit))?.verdict ?? null;
+
+/** The same, with when it was reached. */
+export async function verdictSeen(db: Db, initiativeId: string, commit: string | null): Promise<{ verdict: Verdict; at: Date } | null> {
   if (!commit) return null;
   const rows = await db
-    .select({ payload: events.payload })
+    .select({ payload: events.payload, at: events.createdAt })
     .from(events)
     .where(and(eq(events.taskId, initiativeId), eq(events.type, VERDICT_EV)))
     .orderBy(desc(events.createdAt), desc(events.id));
-  return (rows.find((r) => sameCommit((r.payload as Verdict).commit, commit))?.payload as Verdict | undefined) ?? null;
+  const row = rows.find((r) => sameCommit((r.payload as Verdict).commit, commit));
+  return row ? { verdict: row.payload as Verdict, at: row.at } : null;
 }

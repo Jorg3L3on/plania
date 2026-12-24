@@ -54,6 +54,7 @@ export const PREGUNTAS_WORDS = defineWords({
     noNote: "(sin nota)",
     photo: " · foto: ",
     title: "Marcas en El Probador:",
+    found: "Lo que Plania encontró en esa versión:",
     live: "En la app en vivo",
     window: (w: number, h: number) => `ventana de ${w}×${h}`,
     element: (selector: string, text: string) => ` · elemento: ${selector}${text ? ` · dice: «${text}»` : ""}`,
@@ -73,6 +74,7 @@ export const PREGUNTAS_WORDS = defineWords({
     noNote: "(no note)",
     photo: " · picture: ",
     title: "Pins in El Probador:",
+    found: "What Plania found in that version:",
     live: "In the live app",
     window: (w: number, h: number) => `${w}×${h} window`,
     element: (selector: string, text: string) => ` · element: ${selector}${text ? ` · says: «${text}»` : ""}`,
@@ -133,12 +135,15 @@ export function cleanMarcas(v: unknown): Marca[] {
     }));
 }
 
-/** PLA-I125-5: what the owner wrote, without the pins' part: that one is for whoever builds (selectors, files on this
+/** PLA-I125-5: what the owner wrote, without the pins' part or what Plania found: those are for whoever builds (selectors, files on this
  *  machine), and never goes back to his screen or to Light. */
 export function sinMarcas(text: string): string {
-  const cut = [PREGUNTAS_WORDS.es.title, PREGUNTAS_WORDS.en.title].map((t) => (text.startsWith(`${t}\n`) ? 0 : text.indexOf(`\n\n${t}\n`))).filter((i) => i >= 0);
+  const cut = [PREGUNTAS_WORDS.es, PREGUNTAS_WORDS.en].flatMap((w) => [w.title, w.found]).map((t) => (text.startsWith(`${t}\n`) ? 0 : text.indexOf(`\n\n${t}\n`))).filter((i) => i >= 0);
   return cut.length ? text.slice(0, Math.min(...cut)).trim() : text;
 }
+
+/** PLA-I125-4: the part of an answer that carries what Plania found, for whoever decides next. sinMarcas takes it off. */
+export const foundText = (lines: string[]): string => (lines.length ? `${say(PREGUNTAS_WORDS).found}\n${lines.join("\n")}` : "");
 
 // The return note's part for the pins, and a crop of each (about a third of the picture, centred on the pin).
 export async function marcasText(db: Db, slug: string, key: string, marcas: Marca[]): Promise<{ text: string; crops: string[] }> {

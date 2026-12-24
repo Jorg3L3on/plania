@@ -26,6 +26,9 @@ import { autoView } from "@/lib/aprobar-sola";
 import { cierreHallazgos, cierreQaLinea, type CierreCard } from "@/lib/cierre";
 import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, pieFijo, type FinalCard } from "@/lib/al-final";
 import { FotosFinal } from "./fotos-final";
+import { CardResultado } from "./resultado";
+import { cuandoProbo, encabezado, resultadoDe, resultadoWords } from "@/lib/resultado";
+import { useReviewMode } from "./revision-modo";
 import { marcasDe, paraMandar, useMarcas } from "@/lib/marcas-revision";
 import { salaWords } from "@/lib/sala";
 import type { CorrienteActs } from "./acts";
@@ -522,9 +525,13 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   const failed = delivery && d.actions.includes("verificar") && !!d.hold && !d.verify;
   // PLA-I82-8 (guided test 4): the owner reads the work by its title; ticket keys stay off the card (CLAUDE.md rule 9).
   // PLA-297: a question reads whole (its title is the first 200 characters of it).
-  const title = d.kind === "question" && d.body?.trim() ? d.body.trim() : d.title;
+  // PLA-I125-4: a finished initiative says first what Plania found when it tested it; its own words go under it.
+  const res = resultadoDe(d);
+  const modo = useReviewMode(!!res);
+  const lead = res ? encabezado(res, modo.mode ?? "wrong") : null;
+  const title = lead?.title ?? (d.kind === "question" && d.body?.trim() ? d.body.trim() : d.title);
   const w = words(PENDIENTE_WORDS);
-  const why = delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
+  const why = lead ? lead.text : delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
   return (
     <article className={`cor-pend ${big ? "big" : ""} ${d.state ? "done" : ""}`} data-pendiente={d.id} data-kind={d.kind} aria-label={`${kindWord(d)}: ${d.title}`}>
       <div className="cor-pend-top">
@@ -535,7 +542,8 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
             {p.title}
           </Link>
         )}
-        <Label tone="amber">{kindWord(d)}</Label>
+        <Label tone="amber">{res ? resultadoWords().kicker : kindWord(d)}</Label>
+        {res?.state === "ready" && res.at && <span className="res-chip">{resultadoWords().tested(cuandoProbo(res.at))}</span>}
       </div>
       <div className="cor-pend-main">
         <div className="cor-pend-text">
@@ -582,13 +590,25 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}
+              {res && modo.mode && (
+                <CardResultado key={modo.mode + (res.commit ?? "")} d={d} r={res} mode={modo.mode} acts={acts} publicar={d.final ? links.publicar(d) : null}>
+                  {d.body && <p className="cor-text">{d.body}</p>}
+                  {d.cierre && <Cierre c={d.cierre} />}
+                  {d.final && <Asumido f={d.final} />}
+                </CardResultado>
+              )}
+              {res && !modo.mode && (
+                <p className="cor-cap" role="status">
+                  {resultadoWords().loading}
+                </p>
+              )}
               {/* PLA-I109-3: a module review shows every step's photos of the change before its options. */}
-              {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} slug={d.project ?? ""} />}
+              {!res && d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} slug={d.project ?? ""} />}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
-              {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
+              {!res && d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
               {/* PLA-I108-6: and what was decided for him while it was built. */}
-              {d.kind === "question" && d.final && <Asumido f={d.final} />}
-              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} publicar={d.final ? links.publicar(d) : null} pie={pieFijo(d)} />}
+              {!res && d.kind === "question" && d.final && <Asumido f={d.final} />}
+              {!res && (d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} publicar={d.final ? links.publicar(d) : null} pie={pieFijo(d)} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
                 <>

@@ -28,7 +28,7 @@ const Img = ({ src, alt, style, width, height }: { src: string; alt: string; sty
 };
 
 /** One thumbnail: the window of the whole photo around the part, the part outlined, pins on it. */
-const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: number, y: number) => void }) => {
+export const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: number, y: number) => void }) => {
   const v = ventanaOf(f);
   const W = f.width ?? 1;
   const tall = Math.max(1, v.y1 - v.y0);
@@ -72,7 +72,9 @@ export const FotoMini = ({ f }: { f: Foto }) => <Recorte f={f} pins={[]} />;
 /** Publicar's sheet: the large view can step through several photos (arrows, and ← → on the keyboard). */
 export type GrandeNav = { at: string; prev: string; next: string; onPrev: () => void; onNext: () => void };
 /** The large view: the whole page, scrolled to the part, the part outlined. */
-export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: FotoPin[]; onClose: () => void; nav?: GrandeNav; caption?: string | null }) => {
+// PLA-I125-4: onPin: pointing at something on the photo while it is large; its button turns it on (labels: off, on).
+export const Grande = ({ f, pins, onClose, nav, caption, onPin, pinWords }: { f: Foto; pins: FotoPin[]; onClose: () => void; nav?: GrandeNav; caption?: string | null; onPin?: (x: number, y: number) => void; pinWords?: [string, string] }) => {
+  const [pinning, setPinning] = useState(false);
   const w = fotosCambioWords();
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
@@ -120,12 +122,29 @@ export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: Foto
               </Btn>
             </span>
           )}
+          {onPin && pinWords && (
+            <Btn kind={pinning ? "amber" : "secondary"} small aria-pressed={pinning} onClick={() => setPinning((x) => !x)} data-control="senalar-grande">
+              {pinWords[pinning ? 1 : 0]}
+            </Btn>
+          )}
           <Btn kind="secondary" small onClick={onClose} data-control="fotos-cerrar">
             {w.cerrar}
           </Btn>
         </div>
         <div className="fc-grande-scroll" ref={box} tabIndex={0} role="group" aria-label={altOf(f)} data-width={f.viewport}>
-          <div className="fc-grande-fit">
+          <div
+            className="fc-grande-fit"
+            data-pinning={pinning || undefined}
+            onClick={
+              onPin && pinning
+                ? (e) => {
+                    const b = e.currentTarget.getBoundingClientRect();
+                    onPin(Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)));
+                    setPinning(false);
+                  }
+                : undefined
+            }
+          >
             <img ref={img} src={f.image_url} alt={altOf(f)} onLoad={scroll} />
             {f.part && H > 0 && <i className="fc-parte" aria-hidden style={{ left: `${(f.part.x / W) * 100}%`, top: `${(f.part.y / H) * 100}%`, width: `${(f.part.w / W) * 100}%`, height: `${(f.part.h / H) * 100}%` }} />}
             {pins.map((p) => (

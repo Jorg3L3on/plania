@@ -16,6 +16,7 @@ import {
   antesCard,
   deleteConfirmed,
   deshacerCard,
+  isReview,
   listoCard,
   peekOf,
   placeOf,
@@ -584,11 +585,14 @@ export const TeTocaPlace = ({ read, focus = null }: { read: ScreenRead; focus?: 
         )}
       </div>
     );
+  // PLA-I125-4: a finished initiative is not one question more in a pile: it goes first, whole (te-toca-revisiones.tsx).
+  const piled = read.cards.filter((c) => !isReview(c));
+  if (!piled.length) return null;
   return (
     <div className="pan-tetoca" data-te-toca>
       <div className="pan-piles">
         {(["antes", "listo", "siempre"] as const).map((place) => (
-          <Pile key={`${place}:${focus ?? ""}`} place={place} cards={read.cards.filter((c) => placeOf(c) === place)} now={now} focus={focus} />
+          <Pile key={`${place}:${focus ?? ""}`} place={place} cards={piled.filter((c) => placeOf(c) === place)} now={now} focus={focus} />
         ))}
       </div>
     </div>

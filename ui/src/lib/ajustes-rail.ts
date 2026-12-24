@@ -9,9 +9,10 @@ import { AVANZADO_WORDS } from "./ajustes-avanzado.js";
 import { AJUSTES_OPCIONALES_WORDS, porHacer, type Opcional } from "./ajustes-opcionales.js";
 import { DOCS_WORDS } from "./docs-proyecto.js";
 import { CUANDO_WORDS } from "./cuando-pregunta.js";
+import { resultadoWords } from "./resultado.js";
 
 /** The door's sections, in the rail's order. Borrar goes apart, at the end. */
-export const SECCIONES_AJUSTES = ["opcionales", "contexto", "pruebas", "vista", "pregunta", "arranque", "avanzado", "borrar"] as const;
+export const SECCIONES_AJUSTES = ["opcionales", "contexto", "pruebas", "vista", "pregunta", "revisar", "arranque", "avanzado", "borrar"] as const;
 export type SeccionAjustes = (typeof SECCIONES_AJUSTES)[number];
 
 export const AJUSTES_RAIL_WORDS = defineWords({
@@ -59,6 +60,7 @@ export const ajustesRailWords = (language: Language = getLanguage()) => words(AJ
 export function tituloSeccion(sec: SeccionAjustes, language: Language = getLanguage()): string {
   if (sec === "opcionales") return words(AJUSTES_OPCIONALES_WORDS, language).titulo;
   if (sec === "contexto") return words(DOCS_WORDS, language).titulo;
+  if (sec === "revisar") return resultadoWords(language).modeTitle;
   if (sec === "arranque") return words(AVANZADO_WORDS, language).arranque.titulo;
   if (sec === "avanzado") return words(AVANZADO_WORDS, language).seccion.titulo;
   return words(AJUSTES_WORDS, language).secciones[sec].titulo;

@@ -25,13 +25,14 @@ import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-ready.js";
 import { closeShownOf } from "../runner/close-qa.js";
 import { isOneBranch } from "../runner/one-branch.js";
+import { MODULE_REVIEW } from "../runner/review-marks.js";
 import { anyAtEnd } from "../asking/levels.js";
 import { mismatchedOf, ownerLooks } from "../asking/at-end.js";
 import type { Assumed } from "../asking/assumed.js";
 import { sinMarcas } from "../captures/preguntas.js";
 import { closePhotos, finalProof, type FotoCambio, type FotosDelCambio } from "../captures/proof.js";
 
-export const MODULE_REVIEW = "modulo.revision";
+export { MODULE_REVIEW };
 // PLA-I99-12: the landing (src/api/landing.ts) asks the same question before it asks this review.
 export { closeCleared };
 

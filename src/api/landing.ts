@@ -32,6 +32,9 @@ import { startBranchOf } from "../runner/start-branch.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { refreshAfterMerge } from "../captures/prueba.js";
 import { defineWords, say } from "../words.js";
+import { initiativeHead, sameCommit } from "../captures/version.js";
+import { approvedCommit } from "../runner/review-marks.js";
+import { deliverFixes } from "./review-answer.js";
 import { askModuleReview, closeCleared, MODULE_REVIEW, MODULE_REVIEW_WORDS, withdrawReview } from "./module-review.js";
 import { CONFLICT_NOTE_KIND, mergedNow, mergePr } from "./thread-actions.js";
 import { BY_PO, mismatchedOf, ownerLooks } from "../asking/at-end.js";
@@ -121,7 +124,7 @@ export function landingDecision(f: LandingFacts): LandingDecision {
 type Ini = Pick<Task, "id" | "key" | "title" | "prUrl" | "status">;
 
 /** The module review asked after the newest delivery of these steps, and how it was answered. */
-async function reviewOf(db: Db, ini: Ini, steps: LandStep[]): Promise<{ state: LandingFacts["review"]; questionId: string | null; stale: string[] }> {
+async function reviewOf(db: Db, ini: Ini, steps: LandStep[]): Promise<{ state: LandingFacts["review"]; questionId: string | null; stale: string[]; only?: string | null; moved?: string }> {
   const last = Math.max(0, ...steps.map((s) => s.deliveredAt?.getTime() ?? 0));
   const asked = await db.select({ at: events.createdAt, payload: events.payload }).from(events).where(and(eq(events.taskId, ini.id), eq(events.type, MODULE_REVIEW))).orderBy(desc(events.id));
   const ids = asked.map((a) => (a.payload as { question_id?: unknown }).question_id).filter((x): x is string => typeof x === "string");
@@ -136,7 +139,13 @@ async function reviewOf(db: Db, ini: Ini, steps: LandStep[]): Promise<{ state: L
   }
   if (!current) return { state: "none", questionId: null, stale };
   if (!current.answeredAt) return { state: "open", questionId: current.id, stale };
-  return { state: OK_ANSWERS.includes(String(current.answer ?? "").trim()) ? "ok" : "other", questionId: current.id, stale };
+  if (!OK_ANSWERS.includes(String(current.answer ?? "").trim())) return { state: "other", questionId: current.id, stale };
+  // PLA-I125-4: an approval is of one version. The branch moved on after it (a push with no delivery): what they said yes
+  // to is not what would land, so they are asked about the version there is now.
+  const only = await approvedCommit(db, current.id);
+  const head = only ? await initiativeHead(db, ini.id) : null;
+  if (only && head && !sameCommit(only, head)) return { state: "none", questionId: null, stale, moved: head };
+  return { state: "ok", questionId: current.id, stale, only };
 }
 
 /** PLA-I111-5: every step is internal and none carries a route mismatch. */
@@ -184,7 +193,7 @@ export type Landed = { key: string; outcome: "landed" | "asked" | "conflict" | "
 
 /** Lands the initiative's pull request into the start branch and moves its steps to Merged. by and review say whose
  *  landing it is. A clash sends the newest step back; any other refusal is recorded once and tried again next pass. */
-export async function landInitiative(db: Db, p: Project, ini: Ini, steps: LandStep[], by: "screen" | "auto", reviewId: string | null): Promise<Landed> {
+export async function landInitiative(db: Db, p: Project, ini: Ini, steps: LandStep[], by: "screen" | "auto", reviewId: string | null, only: string | null = null): Promise<Landed> {
   const url = prUrlOf(ini, steps)!;
   const last = Math.max(0, ...steps.map((s) => s.deliveredAt?.getTime() ?? 0));
   const held = async (error: string, detail: Record<string, unknown>): Promise<Landed> => {
@@ -193,7 +202,7 @@ export async function landInitiative(db: Db, p: Project, ini: Ini, steps: LandSt
   };
   let m: Awaited<ReturnType<typeof mergePr>>;
   try {
-    m = await mergePr(db, p, url);
+    m = await mergePr(db, p, url, only);
   } catch (e) {
     if (e instanceof ToolError && e.code === "RELEASE_MERGE_FAILED") return held("MERGE_FAILED", { ...(e.detail as Record<string, unknown> | undefined) });
     throw e;
@@ -257,6 +266,8 @@ export async function sweepLandings(db: Db): Promise<Landed[]> {
       const review = await reviewOf(db, ini, steps);
       // A review asked before a later delivery no longer describes the module: it is closed, and a new one follows.
       for (const qid of review.stale) await withdrawReview(db, p, ini, qid, say(LANDING_WORDS).stale).catch(() => false);
+      // PLA-I125-4: fixes a stop left between the answer and their tickets.
+      if (review.state === "other" && review.questionId) await deliverFixes(db, p, review.questionId);
       if (!readyToLand(steps)) continue;
       const url = prUrlOf(ini, steps);
       const [pr] = url ? await db.select({ ci: pullRequests.ciState, state: pullRequests.state }).from(pullRequests).where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.url, url))).limit(1) : [];
@@ -287,12 +298,12 @@ export async function sweepLandings(db: Db): Promise<Landed[]> {
           db,
           p,
           { id: ini.id, key: ini.key, title: ini.title, steps: steps.map((s) => ({ id: s.id, key: s.key, title: s.title, status: s.status, sinFoto: blind.some((b) => b.id === s.id) })) },
-          { onPhotos: waiting.filter((s) => s.accepted?.by === "auto").length, byPo: waiting.filter((s) => s.accepted?.by === BY_PO).length, oneBranch: true, round: String(last) },
+          { onPhotos: waiting.filter((s) => s.accepted?.by === "auto").length, byPo: waiting.filter((s) => s.accepted?.by === BY_PO).length, oneBranch: true, round: review.moved ? `${last}:${review.moved.slice(0, 12)}` : String(last) },
         );
         out.push({ key: ini.key, outcome: "asked" });
         continue;
       }
-      const landed = await landInitiative(db, p, ini, steps, d.by, review.state === "ok" ? review.questionId : null);
+      const landed = await landInitiative(db, p, ini, steps, d.by, review.state === "ok" ? review.questionId : null, review.only);
       // PLA-I108-6: a review still open when the owner's own accepts landed it asks for a second look: it is closed.
       if (landed.outcome === "landed" && review.state === "open" && review.questionId) await withdrawReview(db, p, ini, review.questionId, say(LANDING_WORDS).accepted).catch(() => false);
       out.push(landed);

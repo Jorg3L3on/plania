@@ -45,12 +45,17 @@ export type Finding = {
 /** One page as it was photographed and read. */
 export type Reading = { step: string; view: string; path: string; viewport: string; still: string | null; page: PageRead };
 
+export type Shot = { still: string; part: Box | null };
+
 export type Item = Pick<Asked, "key" | "step" | "name" | "words" | "checks"> & {
   state: State;
   /** One plain sentence of what is wrong; null when it is there. */
   sentence: string | null;
   findings: Finding[];
-  proof: { still: string; part: Box | null } | null;
+  proof: Shot | null;
+  /** PLA-I125-4: the same thing on each size it was photographed at, for the view of all the photos. A verdict stored
+   *  before has none. */
+  shots?: Shot[];
 };
 
 /** A page that could not be opened: whose failure it is comes with it (src/captures/reasons.ts). */
@@ -81,7 +86,7 @@ export type Verdict = {
 
 /** What the final review's card reads (finalResult, src/captures/proof.ts). */
 export type ResultFinding = { kind: FindingKind; sentence: string; viewports: string[]; photo: FotoCambio | null };
-export type ResultItem = { key: string; step: string; name: string; words: string; state: State; sentence: string | null; photo: FotoCambio | null; findings: ResultFinding[] };
+export type ResultItem = { key: string; step: string; name: string; words: string; state: State; sentence: string | null; photo: FotoCambio | null; /** One per size, the computer's first. */ photos: FotoCambio[]; findings: ResultFinding[] };
 export type Result = {
   key: string;
   /** ready: the verdict of the version being looked at. failed: that version could not be tested (error says why).
@@ -89,6 +94,8 @@ export type Result = {
   state: "ready" | "failed" | "waiting";
   /** The version being looked at: the head of the initiative's branch. */
   commit: string | null;
+  /** When it was tested; null while waiting. */
+  at: string | null;
   /** The room it was tested in, and the version that room holds (always commit). open: the owner can still enter it. */
   room: { id: string; commit: string; open: boolean } | null;
   count: { total: number; there: number; half: number; missing: number };

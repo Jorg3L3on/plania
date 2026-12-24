@@ -6,7 +6,7 @@
 import { defineWords, say } from "../../words.js";
 import type { Box, Fact, Section } from "./pagina.js";
 import { flat } from "./texto.js";
-import type { Asked, Finding, FindingKind, Item, Proposal, Reading, Unopened } from "./tipos.js";
+import type { Asked, Finding, FindingKind, Item, Proposal, Reading, Shot, Unopened } from "./tipos.js";
 
 export const VERDICT_WORDS = defineWords({
   es: {
@@ -137,6 +137,22 @@ function merge(raws: Raw[], sizes: string[]): Finding[] {
 
 const ORDER: FindingKind[] = ["missing", "unopened", "disagree", "repeated", "leftover", "covered", "overlap"];
 
+/** One photo per size: the proof itself on its own size, and on the others the thing where that size shows it, on the
+ *  proof's page first; where it does not show, its step's page whole. */
+function shotsOf(a: Asked, proof: Shot | null, places: { r: Reading; at: Found }[], pages: Reading[], sizes: string[]): Shot[] {
+  const of = proof && pages.find((r) => r.still === proof.still);
+  const near = (r: Reading) => !!of && r.path === of.path && r.view === of.view;
+  return sizes.flatMap((v): Shot[] => {
+    if (of && of.viewport === v) return [proof];
+    const here = places.filter((x) => x.r.still && x.r.viewport === v);
+    const place = here.find((x) => near(x.r)) ?? here[0];
+    if (place) return [{ still: place.r.still!, part: place.at.box }];
+    const own = pages.filter((r) => r.still && r.viewport === v && r.step === a.step);
+    const page = own.find(near) ?? own[0];
+    return page ? [{ still: page.still!, part: null }] : [];
+  });
+}
+
 /** Each asked thing against every page that was read. extra: what the reviewer proposed and the page confirmed. */
 export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = [], unopened: Unopened[] = []): Item[] {
   const w = say(VERDICT_WORDS);
@@ -155,7 +171,8 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
     }
     if (!places.length && (a.visible || a.selector)) {
       const f: Finding = { kind: "missing", asked: a.key, id: `missing|${a.key}|`, sentence: upper(w.missing(a.name)), viewports: sizes, still: own?.still ?? null, part: null, by: "page" };
-      return { ...base, state: "missing", sentence: f.sentence, findings: [f], proof: own?.still ? { still: own.still, part: null } : null };
+      const proof = own?.still ? { still: own.still, part: null } : null;
+      return { ...base, state: "missing", sentence: f.sentence, findings: [f], proof, shots: shotsOf(a, proof, [], pages, sizes) };
     }
     const raws = places.flatMap(({ r, at }) => wrongWith(a, r, at));
     // On one size and not on the other, on the very same page.
@@ -166,12 +183,14 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
     const findings = [...merge(raws, sizes), ...extra.filter((f) => f.asked === a.key)].filter((f, i, all) => all.findIndex((x) => x.id === f.id) === i).sort((x, y) => ORDER.indexOf(x.kind) - ORDER.indexOf(y.kind));
     const best = places.find((x) => x.r.still && x.r.viewport === "desktop") ?? places.find((x) => x.r.still);
     const shown = findings.find((f) => f.still);
+    const proof = shown ? { still: shown.still!, part: shown.part } : best ? { still: best.r.still!, part: best.at.box } : own?.still ? { still: own.still, part: null } : null;
     return {
       ...base,
       state: findings.length ? "half" : "there",
       sentence: findings[0]?.sentence ?? null,
       findings,
-      proof: shown ? { still: shown.still!, part: shown.part } : best ? { still: best.r.still!, part: best.at.box } : own?.still ? { still: own.still, part: null } : null,
+      proof,
+      shots: shotsOf(a, proof, places, pages, sizes),
     };
   });
   // Two asked things that say the same, or disagree, are told once: on the later one, the one that came to repeat.

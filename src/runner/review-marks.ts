@@ -1,0 +1,33 @@
+// PLA-I125-4: which question is a final review, what its answer leaves on the initiative, and who reads that
+// (src/api/review-answer.ts writes them): the landing and the loop.
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { events } from "../db/schema.js";
+import type { Q } from "../mcp/tx.js";
+
+export const REVIEW_EV = {
+  // The version a review was approved at.
+  approved: "review.approved",
+  // One per thing: the owner said it stays as it is, in this version.
+  waived: "review.waived",
+  // What goes back to be fixed, by step. While it exists, the answer wakes nobody but the builder.
+  fixes: "review.fixes",
+} as const;
+
+/** The marker of an initiative's final review: which question it is (src/api/module-review.ts writes it). */
+export const MODULE_REVIEW = "modulo.revision";
+
+/** Whether a question is the final review of an initiative. */
+export async function isFinalReview(db: Q, questionId: string): Promise<boolean> {
+  const [e] = await db.select({ id: events.id }).from(events).where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questionId}`)).limit(1);
+  return !!e;
+}
+
+/** The version a review was approved at; null for one approved before versions were kept, or with no result. */
+export async function approvedCommit(db: Q, questionId: string): Promise<string | null> {
+  const [e] = await db.select({ payload: events.payload }).from(events).where(and(eq(events.type, REVIEW_EV.approved), sql`${events.payload}->>'question_id' = ${questionId}`)).orderBy(desc(events.id)).limit(1);
+  return (e?.payload as { commit?: string } | undefined)?.commit ?? null;
+}
+
+/** Whether a question's answer already went to whoever builds, as a column of a query on questions. */
+export const sentToFix = (question: { id: SQL.Aliased | unknown; taskId: unknown }): SQL<boolean> =>
+  sql<boolean>`exists (select 1 from events e where e.task_id = ${question.taskId} and e.type = ${REVIEW_EV.fixes} and e.payload->>'question_id' = ${question.id}::text)`;

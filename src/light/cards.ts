@@ -18,6 +18,8 @@ import { MODULE_REVIEW_WORDS, reviewRounds } from "../api/module-review.js";
 import { stepProof, type FotoCambio } from "../captures/proof.js";
 import { CARD_BODY_MAX, CARD_PHOTOS_MAX, CARD_TEXT_MAX, cardSchema, type Card, type CardAction, type PendingAnswer } from "../lib/light-contract.js";
 import { isOneBranch } from "../runner/one-branch.js";
+import { installLanguage } from "../language.js";
+import { comprobado, encabezado, noQuedo, notaRevisor, resultadoDe, resultadoWords } from "../../ui/src/lib/resultado.js";
 import { cleanBlock, cleanText, finalCheck } from "./clean.js";
 
 /** A UUID (version 8) made from a text: the same text always gives the same one, and it says nothing about it. */
@@ -50,16 +52,19 @@ export function cardActions(d: Decision): CardAction[] {
   return [];
 }
 
+/** PLA-I125-4: the version a final review's card shows: its answer is about that one and no other. */
+const seen = (d: Decision): { commit?: string } => (d.resultado?.commit ? { commit: d.resultado.commit } : {});
+
 /** An answer from Light as the screen's own input for this decision. */
 export function inputOf(d: Decision, a: Exclude<PendingAnswer, { action: "comment" }>): DecisionInput {
   if (a.action === "choose") return { action: "elegir", option: a.option };
   if (a.action === "reply") return { action: "responder", text: a.text };
   if (a.action === "approve") {
-    if (d.kind === "question") return { action: "elegir", option: 1 };
+    if (d.kind === "question") return { action: "elegir", option: 1, ...seen(d) };
     if (d.kind === "plan") return { action: "empezar" };
     return { action: d.actions.includes("fusionar") ? "fusionar" : "aceptar" };
   }
-  if (d.kind === "question") return { action: "responder", text: `${d.options![1]!.label}: ${a.text}` };
+  if (d.kind === "question") return { action: "responder", text: `${d.options![1]!.label}: ${a.text}`, ...seen(d) };
   if (d.kind === "plan") return { action: "cambiar", text: a.text };
   return { action: "cambios", text: a.text };
 }
@@ -91,6 +96,12 @@ async function cardOf(db: Db, d: Decision, project: { id: string; slug: string; 
   let steps: { title: string; line: string | null; fotos: FotoCambio[] }[] = [];
   if (d.fotos) steps = d.fotos.pasos.map((p) => ({ title: p.title, line: p.frase, fotos: p.fotos }));
   else if ((d.kind === "pr" || d.kind === "deliverable") && task?.kind === "ticket") steps = [{ title: task.title, line: task.muestra?.frase ?? null, fotos: (await stepProof(db, project.slug, task)).fotos }];
+  // PLA-I125-4: a finished initiative carries what the screen's card says: Plania tested it, how many things are not
+  // right, each one with its sentence, and its photos first.
+  const lang = installLanguage();
+  const res = resultadoDe(d);
+  const wrong = res ? noQuedo(res) : [];
+  if (res?.state === "ready") steps = [...wrong.map((i) => ({ title: i.name, line: null, fotos: i.photos as FotoCambio[] })), ...steps];
   const photos = new Map<string, PhotoSource>();
   const shown: Card["photos"] = [];
   if (project.photos) {
@@ -106,19 +117,22 @@ async function cardOf(db: Db, d: Decision, project: { id: string; slug: string; 
 
   const plan = d.plan ? [d.plan.understood, ...d.plan.steps.map((s, i) => `${i + 1}. ${s.title}${s.done_when ? ` (${s.done_when})` : ""}`), d.plan.cost].filter(Boolean).join("\n") : null;
   const rounds = review ? await reviewRounds(db, d.id.slice(2)) : null;
+  const head = res ? encabezado(res, "wrong", lang) : null;
+  const tested = res && head ? [head.title, head.text, notaRevisor(res, lang), d.body].filter(Boolean).join("\n\n") : null;
+  const found = res?.state === "ready" ? wrong.map((i) => `${resultadoWords(lang).itemTitle(i.name, i.state)}: ${comprobado(i, lang)}`) : (d.cierre?.findings ?? []).map((f) => (f.step_title ? `${f.step_title}: ${f.what}` : f.what));
   const says = {
-    body: cleanBlock(plan ?? d.body ?? d.detail ?? "", CARD_BODY_MAX, known),
+    body: cleanBlock(plan ?? tested ?? d.body ?? d.detail ?? "", CARD_BODY_MAX, known),
     options: review ? [] : (d.options ?? []).slice(0, 12).map((o) => ({ n: o.n, label: cleanText(o.label, 200, known) || "…", recommended: o.recommended, effect: text(o.effect) || null, cost: text(o.cost) || null })),
     effect: !allowed.includes("approve") ? null : d.kind === "plan" ? ("start" as const) : d.actions.includes("fusionar") || (review && task && (await isOneBranch(db, task.id))) ? ("test_copy" as const) : ("accept" as const),
-    changed: steps.slice(0, 30).map((s) => ({ title: cleanText(s.title, 200, known) || "…", line: text(s.line) || null })),
+    changed: (d.fotos?.pasos.map((p) => ({ title: p.title, line: p.frase })) ?? steps).slice(0, 30).map((s) => ({ title: cleanText(s.title, 200, known) || "…", line: text(s.line) || null })),
     assumed: (d.final?.assumed ?? []).map((a) => text(`${a.question} ${a.answer}`)).filter(Boolean).slice(0, 20),
-    findings: (d.cierre?.findings ?? []).map((f) => text(f.step_title ? `${f.step_title}: ${f.what}` : f.what)).filter(Boolean).slice(0, 20),
+    findings: found.map(text).filter(Boolean).slice(0, 20),
     photos: shown,
   };
   const card: Card = {
     id: uuidOf("card", d.id),
     // What he read. Not the hold or the offered answers: the tests turning green change nothing he saw.
-    rev: uuidOf("rev", JSON.stringify([d.id, cleanText(d.title, 200, known), says])),
+    rev: uuidOf("rev", JSON.stringify([d.id, cleanText(d.title, 200, known), says, ...(d.resultado?.commit ? [d.resultado.commit] : [])])),
     ...says,
     actions: d.hold ? allowed.filter((a) => a !== "approve") : allowed,
     hold: d.hold && allowed.includes("approve") ? text(d.hold) || null : null,

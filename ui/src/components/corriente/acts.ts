@@ -79,6 +79,8 @@ export function useCorrienteActs() {
             ? decisionRefusalText(e.code, e.detail, w)
             : w.sleepy,
       }));
+      // PLA-I125-4: the version under review moved on: the card reads the new one, with the reason still under it.
+      if (e instanceof ApiError && e.code === "REVIEW_VERSION_CHANGED") refresh();
     },
     onSettled: () => setBusy(null),
   });

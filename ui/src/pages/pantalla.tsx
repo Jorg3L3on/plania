@@ -10,6 +10,7 @@ import { teTocaHead, watchLine } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { ScreenHeader, SCREEN_QUERY } from "@/components/pantalla/header";
 import { TeTocaPlace } from "@/components/pantalla/te-toca";
+import { TeTocaRevisiones } from "@/components/pantalla/te-toca-revisiones";
 import { TeTocaAbajo } from "@/components/pantalla/te-toca-abajo";
 import { Btn } from "@/components/corriente/parts";
 
@@ -43,6 +44,7 @@ export function TeTocaPage() {
     <Frame place="te-toca" title={w.teTocaTitle} sub={q.data?.waiting ? teTocaHead(q.data.waiting) : null}>
       {q.data ? (
         <>
+          <TeTocaRevisiones read={q.data} focus={focus} />
           <TeTocaPlace read={q.data} focus={focus} />
           <TeTocaAbajo focus={focus} />
         </>

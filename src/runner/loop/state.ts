@@ -16,6 +16,7 @@ import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../s
 import { parentsOf } from "../../state/started.js";
 import { crewOf, functionDefs, functionOf } from "../functions.js";
 import { roleOf } from "../limits.js";
+import { sentToFix } from "../review-marks.js";
 import { runPrefixOf } from "../run-session.js";
 import { noProgressOf } from "../../state/no-progress.js";
 import { failReason } from "../start-failures.js";
@@ -314,8 +315,9 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   }
 
   // 12. Questions still open, and the ones answered recently enough to be waiting for their asker.
+  // PLA-I125-4 (sent): a review answered with fixes already woke whoever builds them; its asker has nothing to decide.
   const questionRows = await q
-    .select({ id: questionsTable.id, projectId: questionsTable.projectId, key: tasks.key, askedBy: questionsTable.askedBy, humanOnly: questionsTable.humanOnly, answer: questionsTable.answer, askedAt: questionsTable.askedAt, answeredAt: questionsTable.answeredAt })
+    .select({ id: questionsTable.id, projectId: questionsTable.projectId, key: tasks.key, askedBy: questionsTable.askedBy, humanOnly: questionsTable.humanOnly, answer: questionsTable.answer, askedAt: questionsTable.askedAt, answeredAt: questionsTable.answeredAt, sent: sentToFix(questionsTable) })
     .from(questionsTable)
     .innerJoin(tasks, eq(tasks.id, questionsTable.taskId))
     .where(or(isNull(questionsTable.answeredAt), gt(questionsTable.answeredAt, since)));
@@ -325,7 +327,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     taskKey: x.key,
     askedBy: agentOfActor(x.askedBy),
     humanOnly: x.humanOnly,
-    state: x.answeredAt == null ? "open" : x.answer === DISMISSED_ANSWER ? "dismissed" : "answered",
+    state: x.answeredAt == null ? "open" : x.answer === DISMISSED_ANSWER || x.sent ? "dismissed" : "answered",
     askedAt: x.askedAt.getTime(),
     answeredAt: ms(x.answeredAt),
   }));

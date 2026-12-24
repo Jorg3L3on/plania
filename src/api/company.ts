@@ -428,7 +428,7 @@ companyRoutes.get("/projects/:slug/hecho", async (c) => {
 // PLA-I35-1 (src/api/company-decisions.ts): act on one Te toca row.
 const DecisionBody = z
   .object({
-    action: z.enum(["elegir", "responder", "hecho", "aplazar", "aceptar", "fusionar", "cambios", "empezar", "cambiar", "cancelar", "despues", "aplicar", "verificar", "aprobar", "once", "rechazar", "descartar", "forma"]), // PLA-I67-3: a lesson. Plania Light: forma, «Darle forma»
+    action: z.enum(["elegir", "responder", "hecho", "aplazar", "aceptar", "fusionar", "cambios", "empezar", "cambiar", "cancelar", "despues", "aplicar", "verificar", "aprobar", "once", "rechazar", "descartar", "forma", "arreglar"]), // PLA-I125-4: arreglar, a final review's fixes. PLA-I67-3: a lesson. Plania Light: forma, «Darle forma»
     option: z.union([z.number().int().min(1).max(20), z.array(z.number().int().min(1).max(20)).min(1).max(5)]).optional(),
     text: z.string().trim().min(1).max(2000).optional(),
     // PLA-I52-6, Devolver a Taller: the pins the owner put on the pictures. PLA-I109-3: on the photos of the change
@@ -441,6 +441,10 @@ const DecisionBody = z
         account: z.string().max(120).optional(), commit: z.string().max(40).optional(), still: z.string().max(36).optional() }).strict())
       .max(12)
       .optional(),
+    // PLA-I125-4, a final review: the version he looked at, and which of the things not right are fixed and which stay.
+    commit: z.string().regex(/^[0-9a-f]{7,40}$/).optional(),
+    fix: z.array(z.string().max(80)).max(60).optional(),
+    bien: z.array(z.string().max(80)).max(60).optional(),
     // aplicar: the file and the lines the owner reviewed (a file step).
     path: z.string().trim().min(1).max(300).optional(),
     lines: z.string().min(1).max(20000).optional(),

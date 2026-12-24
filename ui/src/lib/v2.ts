@@ -85,6 +85,7 @@ export function stateText(s: DecisionState, language: Language = getLanguage()):
       const label = str(r.label) || str(r.answer);
       return [w.chose(option), label, WAKE[str(r.wake)] ?? ""].filter(Boolean).join(" · ");
     }
+    case "arreglar": // PLA-I125-4: its answer says what is fixed and what is fine
     case "responder":
       return [w.answered, str(r.text) || str(r.answer), WAKE[str(r.wake)] ?? ""].filter(Boolean).join(" · ");
     case "hecho":

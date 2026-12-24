@@ -25,8 +25,8 @@ import { say } from "../src/words.js";
 
 const ctx = (id: string, doc_id: string | null) => ({ id, title: "", doc_id, version: null, markdown: "", template: "", updated_at: null });
 
-test("the rail: eight sections in the canvas' order, each titled as its own heading", () => {
-  assert.deepEqual([...SECCIONES_AJUSTES], ["opcionales", "contexto", "pruebas", "vista", "pregunta", "arranque", "avanzado", "borrar"]);
+test("the rail: nine sections in the canvas' order, each titled as its own heading", () => {
+  assert.deepEqual([...SECCIONES_AJUSTES], ["opcionales", "contexto", "pruebas", "vista", "pregunta", "revisar", "arranque", "avanzado", "borrar"]);
   assert.equal(tituloSeccion("contexto", "es"), "Docs del proyecto");
   for (const s of SECCIONES_AJUSTES) assert.ok(tituloSeccion(s, "es") && tituloSeccion(s, "en"), s);
 });

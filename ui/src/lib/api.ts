@@ -5,6 +5,7 @@ import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
 import type { MachineLoadView } from "./maquina-lenta";
+import type { ReviewMode } from "./resultado";
 import type { Marca, SalaRead } from "./sala-types";
 import type { CodigoBody } from "./nuevo-proyecto";
 import type { CaminoRead } from "./camino-types";
@@ -195,6 +196,9 @@ export const api = {
   vivoEstado: (slug: string) => request<{ vivo: VivoRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega/vivo`),
   // PLA-I125-5: the live app of a final review (src/captures/sala-viva.ts).
   sala: (slug: string, key: string) => request<SalaRead>("GET", salaRoute(slug, key)),
+  // PLA-I125-4: how the owner reviews, kept with them (src/screen/review-mode.ts).
+  reviewMode: () => request<{ review: ReviewMode }>("GET", "/screen/review"),
+  setReviewMode: (review: ReviewMode) => request<{ review: ReviewMode }>("PUT", "/screen/review", { review }),
   salaAbrir: (slug: string, key: string) => request<SalaRead>("POST", salaRoute(slug, key), { action: "abrir" }),
   salaUsar: (slug: string, key: string) => request<{ ok: true }>("POST", salaRoute(slug, key), { action: "usar" }),
   salaMarcar: (slug: string, key: string, marca: Marca) => request<{ marca: Marca }>("POST", salaRoute(slug, key), { action: "marcar", marca }),
@@ -1013,7 +1017,7 @@ export type DecisionChecks = { open: number; ci: "pending" | "success" | "failur
 // PLA-I109-2: the builder's newest clean desktop photo of a ticket's change, with the part that changed.
 export type ReelItem = { key: string; title: string; label: string; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
 export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; steps?: { key: string; frase: string | null; where: string[]; se_ve: boolean | null; tests: { pass: number; total: number } | null }[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean; deploy_host?: { provider: string; project: string | null; url: string | null } | null; deploy_host_unread?: { provider: string; project: string | null; url: string | null } | null; extra?: { title: string; reviewed: boolean }[] };
-export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma";
+export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma" | "arreglar";
 // PLA-I46-9/10: GET /api/projects/:slug/qa/:key (src/runner/qa.ts qaEvidence).
 export type QaState = "off" | "none" | "waiting" | "checking" | "reviewing" | "pass" | "fail" | "returned" | "error";
 export type QaAxisRead = { verdict: "pass" | "fail"; notes: string };
@@ -1066,6 +1070,7 @@ export type Decision = {
   // steps the product owner approved (lib/al-final.ts).
   final?: FinalCard;
   fotos?: import("./fotos-cambio").FotosDelCambio; // PLA-I109-3: the initiative's photos of the change
+  resultado?: import("./resultado").Resultado; // PLA-I125-4: what Plania found when it tested it
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   // PLA-359: a hold of payments, deleting data, sign-in or releases: the owner's question (lib/parada.ts).
@@ -1092,7 +1097,7 @@ export type Decision = {
 };
 export type DecisionAsker = { agent: string; role: string };
 
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string; commit?: string; fix?: string[]; bien?: string[] };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
 export type OrgCompany = {

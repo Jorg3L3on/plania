@@ -23,8 +23,8 @@ import { ownCommitOf } from "../runner/one-branch.js";
 import { ST } from "../state/status.js";
 import type { Muestra } from "./muestra.js";
 import { imageUrl, stillsById, stillsOfTasks } from "./store.js";
-import { countOf, verdictAt } from "./veredicto/leer.js";
-import type { Result, ResultFinding } from "./veredicto/tipos.js";
+import { countOf, verdictAt, verdictSeen } from "./veredicto/leer.js";
+import type { Result, ResultFinding, ResultItem } from "./veredicto/tipos.js";
 import { initiativeHead, sameCommit, stepHead } from "./version.js";
 
 export type Part = { x: number; y: number; w: number; h: number };
@@ -164,7 +164,7 @@ export async function finalProof(db: Db, slug: string, key: string, since: Date 
 
 /** PLA-I125-3: the result of testing the version the owner is asked about. Null when the initiative is unknown. A result
  *  of an earlier version is never given: state waiting says this one has not been tested yet. The final review's card
- *  reads it (PLA-I125-4). @public */
+ *  reads it, on the decision it draws (src/api/company-decisions.ts) and at GET /api/projects/:slug/resultado/:key. */
 export async function finalResult(db: Db, slug: string, key: string): Promise<Result | null> {
   const [ini] = await db
     .select({ id: tasks.id, key: tasks.key })
@@ -174,26 +174,36 @@ export async function finalResult(db: Db, slug: string, key: string): Promise<Re
     .limit(1);
   if (!ini) return null;
   const commit = await initiativeHead(db, ini.id);
-  const v = await verdictAt(db, ini.id, commit);
-  if (!v) return { key: ini.key, state: "waiting", commit, room: null, count: countOf([]), items: [], reviewer: null, dropped: 0, error: null };
+  const seen = await verdictSeen(db, ini.id, commit);
+  const v = seen?.verdict;
+  if (!v) return { key: ini.key, state: "waiting", commit, at: null, room: null, count: countOf([]), items: [], reviewer: null, dropped: 0, error: null };
   const [room] = v.room ? await db.select({ id: captureRooms.id, commit: captureRooms.commit, state: captureRooms.state }).from(captureRooms).where(eq(captureRooms.id, v.room)).limit(1) : [];
-  const ids = [...new Set(v.items.flatMap((i) => [i.proof?.still, ...i.findings.map((f) => f.still)]).filter((x): x is string => !!x))];
+  const ids = [...new Set(v.items.flatMap((i) => [i.proof?.still, ...(i.shots ?? []).map((s) => s.still), ...i.findings.map((f) => f.still)]).filter((x): x is string => !!x))];
   const stills = new Map((ids.length ? await stillsById(db, ids) : []).filter((r) => r.status === "ok" && sameCommit(r.commit, commit)).map((r) => [r.id, r]));
   const photo = (still: string | null | undefined, part: Part | null) => {
     const r = still ? stills.get(still) : undefined;
     return r ? { ...fotoOf(slug, r, "current"), part } : null;
   };
+  const photosOf = (i: (typeof v.items)[number]) =>
+    (i.shots ?? (i.proof ? [i.proof] : [])).flatMap((s) => photo(s.still, s.part) ?? []).sort((x, y) => VP_ORDER(x.viewport) - VP_ORDER(y.viewport));
   return {
     key: ini.key,
     state: v.error ? "failed" : "ready",
     commit,
+    at: seen.at.toISOString(),
     room: room ? { id: room.id, commit: room.commit, open: room.state === "ready" } : null,
     count: countOf(v.items),
-    items: v.items.map((i) => ({ key: i.key, step: i.step, name: i.name, words: i.words, state: i.state, sentence: i.sentence, photo: photo(i.proof?.still, i.proof?.part ?? null), findings: i.findings.map((f): ResultFinding => ({ kind: f.kind, sentence: f.sentence, viewports: f.viewports, photo: photo(f.still, f.part) })) })),
+    items: v.items.map((i) => ({ key: i.key, step: i.step, name: i.name, words: i.words, state: i.state, sentence: i.sentence, photo: photo(i.proof?.still, i.proof?.part ?? null), photos: photosOf(i), findings: i.findings.map((f): ResultFinding => ({ kind: f.kind, sentence: f.sentence, viewports: f.viewports, photo: photo(f.still, f.part) })) })),
     reviewer: v.reviewer,
     dropped: v.dropped,
     error: v.error,
   };
+}
+
+/** PLA-I125-4: the asked things of the version being looked at, for the live app's list; null while nobody tested it. */
+export async function resultItems(db: Db, initiativeId: string): Promise<Pick<ResultItem, "key" | "step" | "name" | "words" | "state" | "sentence">[] | null> {
+  const v = await verdictAt(db, initiativeId, await initiativeHead(db, initiativeId));
+  return v && !v.error && v.items.length ? v.items : null;
 }
 
 /** The close's photos of the whole app at the version the owner is asked about. They used to be dropped, and the final
