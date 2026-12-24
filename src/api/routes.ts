@@ -1,7 +1,6 @@
 import { answerReviewHere } from "./company-decisions.js";
 import { Hono, type Context } from "hono";
 import { alcanceOf } from "../captures/codigo-real.js";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
 import { asc, desc, eq, sql } from "drizzle-orm";
@@ -15,7 +14,7 @@ import { clearLightSettings, lightSettingsView, saveLightSettings, testLight } f
 import { clearFailures, noteFailure, waitSeconds } from "../auth/login-limit.js";
 import { storedPasswordHash } from "../install-state.js";
 import { LANGUAGES, installLanguage, languageChosen, saveLanguage } from "../language.js";
-import { SESSION_COOKIE, createSession, sessionCookieOptions, verifySession } from "../auth/session.js";
+import { endSession, hasSession, startSession } from "../auth/session.js";
 import { issueToken, listTokens, revokeToken, TOKEN_SCOPES } from "../auth/tokens.js";
 import { withDb, type Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
@@ -146,7 +145,7 @@ api.post("/login", async (c) => {
     return c.json({ error: "INVALID_PASSWORD" }, 401);
   }
   clearFailures(LOGIN_DOOR);
-  setCookie(c, SESSION_COOKIE, createSession(), sessionCookieOptions(c.req.raw));
+  startSession(c);
   return c.body(null, 204);
 });
 
@@ -172,7 +171,7 @@ api.post("/first-start", async (c) => {
     const { status, ...rest } = out;
     return c.json(rest, status);
   }
-  setCookie(c, SESSION_COOKIE, createSession(), sessionCookieOptions(c.req.raw));
+  startSession(c);
   return c.json(out, 201);
 });
 
@@ -186,7 +185,7 @@ api.use("/first-start/machine-check", async (c, next) => {
 api.route("/first-start/machine-check", machineCheckRoutes());
 
 api.post("/logout", (c) => {
-  deleteCookie(c, SESSION_COOKIE, { path: "/", secure: sessionCookieOptions(c.req.raw).secure });
+  endSession(c);
   return c.body(null, 204);
 });
 
@@ -196,7 +195,7 @@ function delegationAuth(c: Context): Response | null {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) {
     return c.json({ error: "FORBIDDEN", hint: "the kill switch is the screen only" }, 403);
   }
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return null;
 }
 
@@ -249,7 +248,7 @@ api.get("/language", (c) => c.json({ language: installLanguage(), chosen: langua
 
 // Everything below needs a valid session.
 api.use("*", async (c, next) => {
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return next();
 });
 

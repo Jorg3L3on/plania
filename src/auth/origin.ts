@@ -1,0 +1,78 @@
+// PLA-394: which page is asking. A cookie belongs to a host and not to a port, and SameSite takes every port of a host as
+// the same site, so a page of a product app running on this machine sends the owner's session with whatever it asks of
+// Plania. Its code is written by agents: it must not be able to act as him. One middleware, before every route:
+//   a write with the session    only from Plania's own page: Origin, or Sec-Fetch-Site when there is none, says so. A
+//                               browser always sends one of the two and a page cannot forge either; neither is refused;
+//   a write with a body         and it is JSON (three routes take a file's bytes): a type that needs the browser to ask first;
+//   a read of /api with it      refused when the browser says another page is asking.
+// A request without the session (agents, MCP, hooks, workers: a Bearer token) is not looked at.
+import type { MiddlewareHandler } from "hono";
+import { isSecureRequest, SECURE_SESSION_COOKIE, sessionIn, startSession } from "./session.js";
+
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** The routes whose body is a file: a picture of a request, a logo, a seat's reference. */
+const TAKES_A_FILE = /^\/api\/company\/projects\/[^/]+\/(tasks\/[^/]+\/images|logo\/upload|team\/[^/]+\/references\/file)$/;
+
+/** The hosts (name and port) this request came to: its own, and the one a proxy on this machine says it was sent to
+ *  (tailscale serve). A page cannot set either header on a request to another origin. */
+function hostsOf(req: Request): string[] {
+  const forwarded = req.headers.get("X-Forwarded-Host")?.split(",")[0]?.trim();
+  return [req.headers.get("Host") ?? new URL(req.url).host, ...(forwarded ? [forwarded] : [])].map((h) => h.toLowerCase());
+}
+
+/** The origin of the page asking when it is Plania's own, else null. */
+export function ownPage(req: Request): string | null {
+  const origin = req.headers.get("Origin");
+  const hosts = hostsOf(req);
+  if (origin === null) return req.headers.get("Sec-Fetch-Site") === "same-origin" ? `${isSecureRequest(req) ? "https" : "http"}://${hosts.at(-1)}` : null;
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return null; // "null": a sandboxed frame, a file
+  }
+  if (u.protocol !== "https:" && (u.protocol !== "http:" || isSecureRequest(req))) return null;
+  return hosts.includes(u.host) ? u.origin : null;
+}
+
+const hasBody = (h: Headers): boolean => {
+  const length = h.get("Content-Length");
+  return h.has("Transfer-Encoding") || (length === null ? h.has("Content-Type") : Number(length) > 0);
+};
+
+export const ownPageOnly: MiddlewareHandler = async (c, next) => {
+  const session = sessionIn(c.req.header("Cookie"));
+  if (!session) return next();
+  const h = c.req.raw.headers;
+  if (READS.has(c.req.method)) {
+    const site = h.get("Sec-Fetch-Site");
+    if (c.req.path.startsWith("/api/") && (site === "same-site" || site === "cross-site")) return c.json({ error: "FOREIGN_ORIGIN" }, 403);
+  } else {
+    if (!ownPage(c.req.raw)) return c.json({ error: "FOREIGN_ORIGIN" }, 403);
+    if (hasBody(h) && !/^application\/json\s*(;|$)/i.test(h.get("Content-Type") ?? "") && !TAKES_A_FILE.test(c.req.path)) return c.json({ error: "JSON_REQUIRED" }, 415);
+  }
+  await next();
+  // Signed in over HTTPS before the cookie took its safer name: it takes it now, with no new sign-in.
+  if (session.name !== SECURE_SESSION_COOKIE && isSecureRequest(c.req.raw) && !c.res.headers.has("Set-Cookie")) startSession(c, session.value);
+};
+
+/** On every answer of the API: it is data for Plania's own page. Opened as a page of its own (a drawing an agent made is
+ *  a document that can carry a script) it runs nothing, and no other page may frame it or load it. */
+export const dataOnly: MiddlewareHandler = async (c, next) => {
+  await next();
+  const h = c.res.headers;
+  const add = (name: string, value: string) => void (h.has(name) || c.header(name, value));
+  add("X-Content-Type-Options", "nosniff");
+  add("Cross-Origin-Resource-Policy", "same-origin");
+  add("X-Frame-Options", "DENY");
+  add("Content-Security-Policy", `default-src 'none'; frame-ancestors 'none'${/^\s*attachment/i.test(h.get("Content-Disposition") ?? "") ? "" : "; sandbox"}`);
+};
+
+/** The policy of Plania's own page. Nobody frames it: a page on top of it could make the owner press what he does not see.
+ *  And it frames no address of its own host: the live app (src/captures/sala-viva.ts) is shown on the other loopback name,
+ *  and may not take its frame to a port where the owner's cookie would go along. */
+export function pagePolicy(host: string | undefined): string {
+  const name = (host ?? "").toLowerCase().replace(/:\d+$/, "");
+  const live = name === "localhost" ? "http://127.0.0.1:* " : name === "127.0.0.1" ? "http://localhost:* " : "";
+  return `frame-ancestors 'none'; frame-src ${live}https:; object-src 'none'; base-uri 'self'`;
+}

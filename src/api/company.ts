@@ -47,9 +47,8 @@ import { entregarPr } from "./entrega-rota.js";
 import { pedirArreglo } from "./deploy-fix.js";
 import { caminoRoutes } from "./company-camino.js";
 import { Hono, type Context } from "hono";
-import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb } from "../db/client.js";
 import { boundedReader } from "../lib/bounded-read.js";
 import { machineLoadNow } from "../runner/admission.js";
@@ -121,7 +120,7 @@ companyRoutes.use("*", async (c, next) => {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) {
     return c.json({ error: "FORBIDDEN", hint: "the runner's settings and kill switches are the owner's screen only" }, 403);
   }
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return next();
 });
 

@@ -9,8 +9,7 @@
 // Mounted at /api/company before the company routes (src/api/routes.ts).
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { getCookie } from "hono/cookie";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb } from "../db/client.js";
 import { WEB_ACTOR } from "../mcp/tx.js";
 import { ImageError, MAX_IMAGE_BYTES, addTaskImage, deleteTaskImage, imageErrors, listTaskImages, taskImageBytes } from "../pedidos/images.js";
@@ -41,7 +40,7 @@ async function guard(c: Context, next: () => Promise<void>) {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) {
     return c.json({ error: "FORBIDDEN", message: say(PEDIDO_IMAGE_WORDS).screenOnly }, 403);
   }
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED", message: say(PEDIDO_IMAGE_WORDS).signIn }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED", message: say(PEDIDO_IMAGE_WORDS).signIn }, 401);
   return next();
 }
 
