@@ -58,7 +58,7 @@ before(async () => {
   releaseGh.run = async (args: string[]) => {
     const json = args[args.indexOf("--json") + 1] ?? "";
     const url = `https://github.com/acme/tienda/pull/${args[2]}`;
-    if (args[1] === "view" && json.startsWith("baseRefName")) return { ok: true, stdout: JSON.stringify({ baseRefName: prBase, state: "OPEN", headRefOid: sha("9"), url }), stderr: "" };
+    if (args[1] === "view" && json.startsWith("baseRefName")) return { ok: true, stdout: JSON.stringify({ baseRefName: prBase, state: "OPEN", headRefOid: sha("1"), url }), stderr: "" };
     if (args[1] === "view" && json.startsWith("mergeable")) return { ok: true, stdout: JSON.stringify({ mergeable: "MERGEABLE" }), stderr: "" };
     if (args[1] === "view" && json.startsWith("mergeCommit")) return { ok: true, stdout: JSON.stringify({ mergeCommit: { oid: sha("f") }, url }), stderr: "" };
     if (args[1] === "merge") {
@@ -90,7 +90,7 @@ async function finished(title: string, pr: number) {
   await ev(key, one.ONE_BRANCH_EVENT, { branch: `plania/t-${pr}`, from: null, step_id: null });
   await raw.query(
     `insert into pull_requests (project_id, repo, number, url, title, task_id, state, ci_state, head_sha, head_branch, base_branch, changed_files) select project_id, 'acme/tienda', $2, $3, 'pr', id, 'open', 'success', $4, $5, 'sandbox', 3 from tasks where key = $1`,
-    [key, pr, url, sha("9"), `plania/t-${pr}`],
+    [key, pr, url, sha("1"), `plania/t-${pr}`],
   );
   await raw.query(`update tasks set status = 'In review', pr_url = $2, branch = $3, cambio = 'se_ve', muestra = $4::jsonb where key = $1`, [step, url, `plania/t-${pr}`, JSON.stringify({ frase: "El carrito enseña el total con envío." })]);
   await raw.query(`update checks set done = true, done_at = now() where task_id = (select id from tasks where key = $1)`, [step]);
