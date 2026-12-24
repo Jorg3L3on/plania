@@ -471,7 +471,8 @@ it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per deliv
 - **The result** (PLA-I125-3, `src/captures/veredicto/`): in the same room, with the app still up, each step's own pages are
   opened at desktop and phone and read. `pedido.ts` keeps one list per initiative of what was asked (event
   `initiative.asked`), from the plan's steps and promises; `comprobar.ts` says of each thing there, half done, missing
-  or could not check (nobody located it: PLA-I125-7).
+  or could not check (nobody located it, or the page of its step did not open for a reason that is not the change's:
+  PLA-I125-7).
   The QA run then proposes (`propose_findings`) and the page decides: what no check confirms is dropped and counted.
   A finding in its report needs one real `file:line` of a file the change touches, whatever words stand around it; the rest
   is dropped too. It goes back to the step whose commits touched the file, named or not. When git cannot say what changed,
@@ -519,7 +520,7 @@ browser held to this machine.
 | The run proves a visual item | `add_result` kind `visual` with the stills' links ticks it; any other result leaves it open | `src/mcp/visual-proof.ts` |
 | `look` cannot start | `LOOK_FAILED` names the step, the reason and whose failure it is (`src/captures/reasons.ts`), a `look.failed` event is written; the run goes on to `finish` | `src/captures/look.ts` |
 | `finish` with visual items open | Those that only ask for a thing to be there wait for the initiative's test (`checks.waiting_photos_at`); any other is the run's to prove | `src/mcp/agent-surface.ts` |
-| The close ends | The waiting items are ticked by the verdict's item about them, or stay open | `src/captures/veredicto/ronda.ts` |
+| The close ends | The waiting items are ticked by the verdict's item about them, or stay open; one about a thing nobody could check is settled by the owner's answer on the final review (PLA-I125-7) | `src/captures/veredicto/ronda.ts` |
 | The run ends, or 20 idle minutes pass | The copy's process, port footprint and database are removed | `endLooks`, `sweepLooks` |
 | The server starts | Copies left by a server that died are removed | `reapLooks`, `scripts/dev.ts` |
 

@@ -40,10 +40,11 @@ reason and that it is the owner's to look at. It counts neither as right nor as 
 
 **Which version** (PLA-I125-7). Only `src/captures/of-version.ts` makes the kind of photo that can prove something or stand
 for the final version, and it asks for a commit: unknown matches none. The head of a branch is its newest sighting; what a
-close reports is as old as that close's start, and a room that failed says nothing. An answer always carries the commit the
+close reports is as old as its fetch of the branch (an older close: as its start), and a room that failed says nothing. An answer always carries the commit the
 card showed; one with none, or of another head, lands nothing and is asked again.
 
-**A room handed back** (PLA-I125-7). Only while its folder is still at its commit with that commit's files. Once the live app
+**A room handed back** (PLA-I125-7). Only while its folder is still at its commit with that commit's files and
+what its setup made; what the app added since is taken away. Once the live app
 has run there its data is what the owner left: their next visit finds it so, and Plania's own test gets a new room.
 
 **What proves nothing.** A picture a builder hands in (`look` with `from_file`) must be the size of the screen it names, is
