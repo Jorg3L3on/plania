@@ -69,7 +69,7 @@ export const ERRORS = {
   INVALID_BATCH_OP: [400, "batch: an op is not set_task, set_check, add_result, add_decision, create_task or note"],
   ACTOR_REQUIRED: [400, "actor.agent is missing and no agent token identifies the caller"],
   INVALID_APPROVAL: [400, "a waiver needs a non-empty reason. The old approval action list is no longer a tool"],
-  WAIVE_VISUAL_FORBIDDEN: [403, "waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry"],
+  WAIVE_VISUAL_FORBIDDEN: [403, "waive_check: a check that names what was asked for on a screen is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry"],
   PARENT_MUST_BE_INITIATIVE: [400, "parent_key names a ticket"],
   RESERVED_ACTOR: [400, "actor.agent is owner: only the screen writes as the owner"],
   MUESTRA_REQUIRED: [400, "finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos}. Where the app map was read, the screens the diff reaches decide: a step planned to show nothing that reaches one needs it too (detail: ui_files, screens, planned when the plan missed, views when none opens a reached screen, hint)"],
@@ -216,11 +216,11 @@ export const ERRORS = {
   // PLA-212: open_pr, the server opening a build's PR (src/mcp/open-pr.ts).
   OPEN_PR_REFUSED: [409, "open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base)"],
   // PLA-I105-3: visual items close with photos (src/mcp/visual-proof.ts).
-  VISUAL_NEEDS_PHOTO: [409, "set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open"],
-  ASK_VISUAL_UNSEEN: [409, "ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: the item waits for the photo pass, and the owner sees the photos with the delivery"],
+  VISUAL_NEEDS_PHOTO: [409, "set_check: a builder's run cannot tick by hand an item about what was asked for on a screen, on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills, or leave it open when the hint says the initiative's test closes it. add_result says the same as a warning and leaves the item open"],
+  ASK_VISUAL_UNSEEN: [409, "ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: what was asked for on a screen is tested by Plania when the initiative closes"],
   // PLA-I105-1: the builder's look (src/captures/look.ts).
   LOOK_REFUSED: [409, "look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | datos_failed: the datos did not load into the copy's database | migration_failed: the worktree's migrations did not apply to the copy, hint)"],
-  LOOK_FAILED: [409, "look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed"],
+  LOOK_FAILED: [409, "look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start; reason and owner from the closed list: camera_not_ready (camera), setup_failed (setup), data_failed (data); error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed (what was asked for on a screen is tested by Plania when the initiative closes)"],
   OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded"],
   RELEASE_MERGE_FAILED: [409, "release/ship: a gh call failed (detail: step token | list | edit | create | merge | view, output); nothing was recorded"],
   NOT_OWNER: [409, "another session holds a live lease on this task (detail: owner, lease_until)"],
@@ -282,6 +282,11 @@ export const ERRORS = {
   // PLA-I110-5: the app map's part names (name_map_parts, «Renombrar partes»).
   MAP_NOT_READ: [409, "app_map or name_map_parts: the project's app map has not been read from its code yet; it is read on the next merge into the start branch"],
   MAP_PART_UNKNOWN: [400, "name_map_parts: a part key the project's current map does not have; nothing was named (detail: part, parts)"],
+  // PLA-I125-3: the close's reviewer proposes what is wrong on a screen (propose_findings); the page decides.
+  REVIEWER_ONLY: [403, "propose_findings: only the QA run this initiative's close queued may propose (detail: key); nothing was recorded"],
+  VERDICT_NOT_OPEN: [409, "propose_findings: this initiative has no tested version waiting for its reviewer: none was tested, the test failed, or the round already ended (detail: key); write your report and finish"],
+  ASKED_NOT_FOUND: [400, "propose_findings: a proposal names something that is not on the initiative's list of what was asked; nothing was recorded (detail: asked, known: the keys and names)"],
+  TOO_MANY_PROPOSALS: [409, "propose_findings: more proposals than one round takes; nothing from this call was recorded (detail: max, made)"],
   MAP_PART_NAME: [400, "name_map_parts: a name is empty or longer than the limit, or null from an agent (only the owner gives a part back its read name); nothing was named (detail: part, max)"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;
 

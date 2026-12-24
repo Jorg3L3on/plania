@@ -1,4 +1,4 @@
-// PLA-346: the three things the kept session asks of the real browser (src/captures/chrome.ts), on a tiny local app:
+// PLA-346: the three things the kept session asks of the real browser (src/captures/camara/playwright.ts), on a tiny local app:
 // a page's signed-in state is read whole, another browser given it is signed in, and a 429 answer is seen.
 // Skips where this system has no Chrome.
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 
-const { launchChrome } = await import("../src/captures/chrome.js");
+const { launchCamera } = await import("../src/captures/camara/playwright.js");
 const { supported } = await import("../src/lib/system-support.js");
 const skip = !supported("stills") && "no Chrome on this system";
 
@@ -24,7 +24,7 @@ before(async () => {
 after(() => void server?.close());
 
 test("PLA-346: one browser's session, given to a new browser, is signed in there; a 429 answer is seen", { skip }, async () => {
-  const one = await launchChrome();
+  const one = await launchCamera();
   let state: Awaited<ReturnType<NonNullable<typeof one.page.session>>>;
   try {
     await one.page.goto(`${base}/entrar`);
@@ -37,7 +37,7 @@ test("PLA-346: one browser's session, given to a new browser, is signed in there
   } finally {
     await one.close();
   }
-  const two = await launchChrome();
+  const two = await launchCamera();
   try {
     await two.page.goto(`${base}/quien`);
     assert.equal(await two.page.evaluate<string>("document.getElementById('who').textContent"), "nadie");

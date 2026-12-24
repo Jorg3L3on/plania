@@ -7,8 +7,7 @@
 // A click with no project in its path lands on the one its reply names, else on the home project, else nowhere.
 import { and, eq } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
-import { getCookie } from "hono/cookie";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb } from "../db/client.js";
 import { projects, tasks } from "../db/schema.js";
 import { webCtx, writeTx } from "../mcp/tx.js";
@@ -134,7 +133,7 @@ export const ownerClicks: MiddlewareHandler = async (c: Context, next) => {
   try {
     if (!WRITES.has(c.req.method) || c.res.status >= 400) return;
     if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return;
-    if (!verifySession(getCookie(c, SESSION_COOKIE))) return;
+    if (!hasSession(c)) return;
     const json = (c.req.header("Content-Type") ?? "").startsWith("application/json");
     const body = json ? await jsonOf(() => c.req.json()) : null;
     const reply = (c.res.headers.get("Content-Type") ?? "").includes("json") ? await jsonOf(() => c.res.clone().json()) : null;

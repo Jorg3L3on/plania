@@ -1,5 +1,6 @@
 // AUDIT-5: Calidad. The shapes GET /api/scoreboard answers (src/api/scoreboard.ts) and the plain words the page
 // shows for them. No React here, so the wording is testable on its own.
+import { pedir } from "@/lib/llave";
 import { arranqueLine } from "./arranque";
 import { reasonKey, reasonWord } from "./run-reason.js";
 import { ApiError } from "@/lib/api";
@@ -60,7 +61,7 @@ export const parseDays = (v: string | null): number => {
 export async function fetchScoreboard(input: { by: GroupBy; days: number; project?: string }): Promise<Scoreboard> {
   const q = new URLSearchParams({ by: input.by, days: String(input.days) });
   if (input.project) q.set("project", input.project);
-  const res = await fetch(`/api/scoreboard?${q}`, { credentials: "same-origin" });
+  const res = await pedir(`/api/scoreboard?${q}`, { credentials: "same-origin" });
   if (!res.ok) {
     const { error, ...detail } = (await res.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
     throw new ApiError(res.status, error ?? `HTTP_${res.status}`, detail);

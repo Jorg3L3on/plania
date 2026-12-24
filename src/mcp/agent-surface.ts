@@ -15,9 +15,8 @@ import { planStepFor } from "./plan-step.js";
 import { ToolError, findProject, requireTask } from "./queries.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { recordEvent, writeTx, type Ctx } from "./tx.js";
-import { isVisualCheck } from "./visual-check.js";
-import { photoRuleApplies } from "./visual-proof.js";
-import { closeWithLooks, onceState, requireChangePhotos } from "../captures/once.js";
+import { photoRuleApplies, screenChecks } from "./visual-proof.js";
+import { onceState, requireChangePhotos, waitForVerdict } from "../captures/once.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
@@ -645,11 +644,11 @@ async function checksLeftOpen(db: Db, p: Awaited<ReturnType<typeof findProject>>
   const t = await requireTask(db, p.id, input.key);
   if (t.kind !== "ticket" || t.status === ST.inReview) return;
   const ticks = new Set(input.result.verdict === "pass" ? (input.result.check_ns ?? []) : []);
-  // PLA-I105-3: on a builder's run, a visual item is not what stops a finish: with a muestra it waits for the photo
-  // pass (marked in the write below); without one the move to In review still refuses it there.
-  const photos = await photoRuleApplies(db, p, ctx);
+  // PLA-I125-3: an item only the initiative's verdict closes does not stop a finish: it waits for it.
+  const given = parseMuestra(input.muestra);
+  const byVerdict = (await photoRuleApplies(db, p, ctx)) ? (await screenChecks(db, p, t, given.ok ? given.muestra : null)).byVerdict : new Set<number>();
   const open = (await db.select({ n: checks.n, text: checks.text }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt))).orderBy(checks.n)).filter(
-    (c) => !ticks.has(c.n) && !(photos && isVisualCheck(c.text)),
+    (c) => !ticks.has(c.n) && !byVerdict.has(c.n),
   );
   if (open.length) throw new ToolError("CHECKS_OPEN", { open: open.map((c) => c.n), checks: open, hint: "set_check done (or add_result check_ns), or waive_check with a reason" });
 }
@@ -745,7 +744,7 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
   const sample = await muestraCheck(db, p, input, deps);
   await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);
   // PLA-I108-4: a view behind the login that the test account could not open at the builder's last look is said now.
-  // PLA-346: the builder's photos are of its own commit (before the join), as closeWithLooks reads them.
+  // PLA-346: the builder's photos are of its own commit (before the join).
   await muestraAccessCheck(db, p, input, sample.muestra, join?.joined.own ?? input.result?.commit);
   if (p.settings?.capture && sample.seVe !== false) muestraPartCheck(sample.muestra);
   const checked = await verifyCheck(db, p, input, ctx, deps);
@@ -785,9 +784,11 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
     }
     const finalMuestra = internal ? null : sample.muestra;
     const finalCambio = internal && sample.mapped ? behaviourOf(sample.mapped.files) : sample.cambio;
-    const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: !willPhoto });
-    const byLooks = willPhoto ? await closeWithLooks(tx, emit, p, t, photoMuestra, own, ctx) : [];
-    const waitingPhotos: number[] = [];
+    // PLA-I125-3: the photos are there (requireChangePhotos), so an item the builder names is proven by them; the ones that
+    // only ask for a thing to be there are the verdict's, and wait for it.
+    const byVerdict = willPhoto ? (await screenChecks(tx, p, t, photoMuestra)).byVerdict : new Set<number>();
+    const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: true, byVerdict });
+    const waitingPhotos = await waitForVerdict(tx, emit, t, byVerdict);
     // add_result does not bump the version, so the one the caller read (or the current one) still holds.
     const moved = await setTaskInTx(
       tx,
@@ -796,8 +797,8 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
       { project: p.slug, key: t.key, status: "In review", version: input.version ?? t.version, ...(branch ? { branch } : {}), ...(input.pr_url?.trim() ? { pr_url: input.pr_url.trim() } : {}) },
       ctx,
     );
-    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length || byLooks.length ? ["checks"] : []), ...moved.changed])];
-    // PLA-I109-2: nothing waits for photos after finish (the card, the automatic accept, the QA lane).
+    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length ? ["checks"] : []), ...moved.changed])];
+    // PLA-I109-2: the step waits for no photo pass after finish (the card, the automatic accept, the QA lane).
     if (willPhoto) await tx.update(tasks).set({ probador: onceState(input.result?.commit?.trim() || null) }).where(eq(tasks.id, t.id));
     // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
     // last delivery on it ended to the commit its result names.

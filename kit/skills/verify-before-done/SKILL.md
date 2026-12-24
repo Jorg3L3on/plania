@@ -43,10 +43,10 @@ run, at the commit you deliver, whose output you read. Anything else is a hope.
    `look {key, views}`: `dirty` must be false and `commit` the one you deliver. Open each still's file
    and check the item against it, at every size it names. Then `add_result` kind `visual`, verdict
    `pass`, `commit`, `attachments` the stills' `image_url`, `check_ns` the items those stills prove,
-   and a `cite` that says what each still shows. A unit test or a type check never ticks a visual item
-   (`VISUAL_NEEDS_PHOTO`). Never start the app or make a database by hand to look.
-   If `look` fails (`LOOK_FAILED`), do not stop and do not ask the owner: call `finish`. The visual
-   items wait for Plania's photos of the delivery, which tick them or send the step back.
+   and a `cite` that says what each still shows. A unit test or a type check never ticks an item
+   that names what you put on the screen (`VISUAL_NEEDS_PHOTO`). Never start the app or make a database
+   by hand to look. On a step of an initiative, an item that only asks for the thing to be there is not
+   yours to tick: leave it open and `finish`. Plania tests the whole initiative on its page and closes it.
 7. **Call `finish`** with `result: {kind, verdict: "pass", cite, commit, command, exit_code, counts,
    check_ns}`, plus `pr_url`, `branch`, and `muestra` when the change touches the screen. `cite` says
    what you ran and what it showed, with the real numbers: the related tests and the type check, never
@@ -75,7 +75,7 @@ do not repair unrelated breakage inside this ticket: `create_task` for it.
 | Error | Meaning | What to do |
 |---|---|---|
 | `CHECKS_OPEN` | Done when items still open, listed by `n` | Prove them (`check_ns`), or `waive_check` with a reason |
-| `VISUAL_NEEDS_PHOTO` | Visual items are open and this run never called `look` | Call `look`, tick them with a `visual` result that carries the stills; if `look` fails, call `finish` again and they wait for Plania's photos |
+| `VISUAL_NEEDS_PHOTO` | You ticked an item about the screen without its photos, or one only the initiative's test closes (the hint says which) | Call `look` and tick it with a `visual` result that carries the stills; leave the second kind open |
 | `EVIDENCE_STALE` | Your pass names a commit that is no longer the branch head | Run the checks again at the head |
 | `VERIFY_FAILED` | Only where the project keeps its checks inside `finish`: Plania ran the verify list in your worktree and one failed | Read the failing lines, fix, commit, call `finish` again |
 | `REVIEW_CHECK_CAUGHT` | One of the owner's own checks, run after the verify list, caught something (`caught [{name, message, lines}]`) | Do what each `message` says, commit, call `finish` again. Never skip it. A catch that is plainly a false alarm: say so with `catch_not_useful {catch}`; the check still has to pass |

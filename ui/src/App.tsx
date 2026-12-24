@@ -23,6 +23,8 @@ import { CeoPage, CorrienteRedirect } from "@/pages/ceo";
 import { CalidadPage } from "@/pages/calidad";
 import { BriefPage } from "@/pages/brief";
 import { TeTocaPage } from "@/pages/pantalla";
+import { SalaPage } from "@/pages/sala";
+import { SALA_PATH } from "@/lib/sala";
 import { SCREEN_PATHS } from "@/lib/pantalla";
 import { LEGACY_REDIRECTS } from "@/lib/compania";
 import { BRIEF_PATH, oldProjectHref } from "@/lib/corriente";
@@ -103,6 +105,8 @@ export function App() {
         <Route path="/progreso/proyecto/:slug" element={<ProgressProjectPage />} />
         <Route path="/progreso/:slug/:key" element={<ProgressItemPage />} />
         <Route path="/ceo" element={<CeoPage />} />
+        {/* PLA-I125-5: the live app of a final review. */}
+        <Route path={SALA_PATH} element={<SalaPage />} />
         {/* PLA-I62-9: La corriente was built at /corriente; it is Compañía now. */}
         <Route path="/corriente" element={<CorrienteRedirect />} />
         {/* PLA-I123-3: the brief has its own page; /ceo?v=brief (saved links, notices) lands here (pages/ceo.tsx). */}

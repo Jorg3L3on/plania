@@ -1,3 +1,4 @@
+import { conVer } from "@/lib/llave";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createLiveStream, type LiveStatus } from "./live-stream";
@@ -58,7 +59,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     // PLA-273: the stream's life (lib/live-stream.ts): it opens again when it closes or goes silent, and says when
     // the screen has been without it long enough that what it shows may be old.
     const stream = createLiveStream({
-      open: () => new EventSource("/api/events"),
+      open: () => new EventSource(conVer("/api/events")),
       now: () => Date.now(),
       timer: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
       onStatus: (s) => setStatus((prev) => (prev.live === s.live && prev.stale === s.stale ? prev : s)),

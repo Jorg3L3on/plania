@@ -64,7 +64,7 @@ async function applyOne(db: Db, a: PendingAnswer, known: string[], again: boolea
   if (!built.card.actions.includes(a.action)) return refused("held");
   const out = await actOnDecision(db, d.id, inputOf(d, a));
   if (!("error" in out)) return { status: "applied" };
-  return refused(out.error === "ALREADY_ACTED" ? "late" : out.error === "DECISION_NOT_FOUND" ? "gone" : "failed");
+  return refused(out.error === "ALREADY_ACTED" ? "late" : out.error === "REVIEW_VERSION_CHANGED" ? "changed" : out.error === "DECISION_NOT_FOUND" ? "gone" : "failed");
 }
 
 /** Whether this process already looked for answers an earlier one left in the middle. */

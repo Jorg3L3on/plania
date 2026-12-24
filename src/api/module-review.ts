@@ -12,7 +12,7 @@
 //   It is not asked when every step is already Released or Done, and an open one is withdrawn (closed as answered by
 //   the system) once its initiative closes or every step is published: five such cards on closed, live initiatives
 //   kept Te toca's count at 7 when one thing waited.
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { events, projects, questions, tasks, type Project } from "../db/schema.js";
 import { LANDED, OPEN_INITIATIVE, ST, TERMINAL } from "../state/status.js";
@@ -25,12 +25,14 @@ import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-ready.js";
 import { closeShownOf } from "../runner/close-qa.js";
 import { isOneBranch } from "../runner/one-branch.js";
+import { MODULE_REVIEW, ownerReviews, REVIEW_OK } from "../runner/review-marks.js";
 import { anyAtEnd } from "../asking/levels.js";
 import { mismatchedOf, ownerLooks } from "../asking/at-end.js";
 import type { Assumed } from "../asking/assumed.js";
-import { fotosDelCambio, type FotosDelCambio } from "../captures/fotos-cambio.js";
+import { sinMarcas } from "../captures/preguntas.js";
+import { closePhotos, finalProof, type FotoCambio, type FotosDelCambio } from "../captures/proof.js";
 
-export const MODULE_REVIEW = "modulo.revision";
+export { MODULE_REVIEW };
 // PLA-I99-12: the landing (src/api/landing.ts) asks the same question before it asks this review.
 export { closeCleared };
 
@@ -45,7 +47,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
     // PLA-I108-6: «Al final». The product owner approved the steps; this is the owner's one card for the initiative.
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
       `«${title}» está terminada: PO aprobó ${byPo === n ? (n === 1 ? "su paso" : `sus ${n} pasos`) : `${byPo} de sus ${n} pasos`} con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. ${landed ? "Ya está en la copia de prueba; publicar sigue siendo tuyo." : "Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo."}`,
-    ok: "Se ve bien",
+    ok: REVIEW_OK.es.ok,
     changes: "Quiero cambios",
     // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
     sinFoto: (titles: string[]) => ` Sin foto del cambio (míralos en la copia de prueba): ${titles.map((t) => `«${t}»`).join(", ")}.`,
@@ -61,7 +63,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
       `«${title}» is complete: ${n === 1 ? "its step is approved" : `its ${n} steps are approved`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module: with «Looks good» it goes into the test copy whole.`,
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
       `«${title}» is finished: the product owner approved ${byPo === n ? (n === 1 ? "its step" : `its ${n} steps`) : `${byPo} of its ${n} steps`} on green checks, without asking you anything. Look at the pictures of the change and at what was assumed. ${landed ? "It is already in the test copy; publishing is still yours." : "With «Looks good» it goes into the test copy whole; publishing is still yours."}`,
-    ok: "Looks good",
+    ok: REVIEW_OK.en.ok,
     changes: "I want changes",
     sinFoto: (titles: string[]) => ` No photo of the change (look at them in the test copy): ${titles.map((t) => `«${t}»`).join(", ")}.`,
     sinComprobar: (items: string) => ` Points the team left unchecked: ${items}.`,
@@ -247,9 +249,10 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
 }
 
 /** PLA-I99-4: what the module review card shows from the initiative's close: QA's findings, each with the title of the
- *  step it names. PLA-I109-2: photos stays empty (the regression set is not shown). */
+ *  step it names, and its photos of the whole app at the version he is asked about (PLA-I125-1: they were dropped here,
+ *  so a final review showed older ones). The screen draws none of them on its own yet. */
 export type CloseCard = {
-  photos: { label: string; path: string; viewport: string; image_url: string }[];
+  photos: Pick<FotoCambio, "label" | "path" | "viewport" | "image_url" | "commit" | "taken_at">[];
   findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
   notes: string | null;
   qa: boolean;
@@ -265,12 +268,13 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
   for (const r of rows) {
     if (!r.taskId) continue;
     const shown = await closeShownOf(db, r.taskId);
-    // PLA-I109-2: the close's own pages are no longer shown (no regression gallery): what QA found is.
-    if (!shown?.qa) continue;
+    if (!shown) continue;
+    const photos = await closePhotos(db, r.slug, r.taskId);
+    if (!shown.qa && !photos.length) continue;
     const keys = [...new Set(shown.findings.map((f) => f.step).filter((k): k is string => !!k))];
     const titled = keys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, r.projectId!), inArray(tasks.key, keys))) : [];
     out.set((r.payload as { question_id: string }).question_id, {
-      photos: [],
+      photos: photos.map(({ label, path, viewport, image_url, commit, taken_at }) => ({ label, path, viewport, image_url, commit, taken_at })),
       findings: shown.findings.map((f) => ({ ...f, step_title: titled.find((t) => t.key === f.step)?.title ?? null })),
       notes: shown.notes,
       qa: shown.qa,
@@ -284,7 +288,7 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
 /**
  * PLA-I109-2: «Fotos del cambio» for the owner's final card, by review question id: every step of the initiative in
  * order, with its builder's own photos of the change (framed on the part that changed), and the steps that change no
- * screen said as such (src/captures/fotos-cambio.ts), and the close's findings. No before, no pass after the close, no
+ * screen said as such (src/captures/proof.ts, only of the version he is asked about), and the close's findings. No before, no pass after the close, no
  * regression gallery.
  */
 export async function finalFotos(db: Db, questionIds: string[]): Promise<{ closes: Map<string, CloseCard>; fotos: Map<string, FotosDelCambio> }> {
@@ -300,14 +304,7 @@ export async function finalFotos(db: Db, questionIds: string[]): Promise<{ close
 async function changesAskedAt(db: Db, taskId: string, questionId: string): Promise<Date | null> {
   const [q] = await db.select({ askedAt: questions.askedAt }).from(questions).where(eq(questions.id, questionId)).limit(1);
   if (!q) return null;
-  const answered = await db
-    .select({ answer: questions.answer, by: questions.answeredBy, at: questions.answeredAt })
-    .from(questions)
-    .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
-    .where(and(eq(questions.taskId, taskId), ne(questions.id, questionId), isNotNull(questions.answeredAt), sql`${questions.askedAt} < ${q.askedAt.toISOString()}::timestamptz`))
-    .orderBy(desc(questions.answeredAt));
-  const ok: string[] = [MODULE_REVIEW_WORDS.es.ok, MODULE_REVIEW_WORDS.en.ok];
-  return answered.find((a) => a.by?.agent !== SYSTEM_ACTOR.agent && !ok.includes(String(a.answer ?? "").trim()))?.at ?? null;
+  return (await ownerReviews(db, taskId, q.askedAt)).find((a) => a.id !== questionId && !a.approved)?.at ?? null;
 }
 
 /**
@@ -317,13 +314,10 @@ async function changesAskedAt(db: Db, taskId: string, questionId: string): Promi
 export async function reviewRounds(db: Db, questionId: string): Promise<{ round: number; said: { n: number; at: Date; answer: string }[] }> {
   const [q] = await db.select({ taskId: questions.taskId, askedAt: questions.askedAt }).from(questions).where(eq(questions.id, questionId)).limit(1);
   if (!q) return { round: 1, said: [] };
-  const rows = await db
-    .select({ answer: questions.answer, by: questions.answeredBy, at: questions.answeredAt })
-    .from(questions)
-    .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
-    .where(and(eq(questions.taskId, q.taskId), ne(questions.id, questionId), isNotNull(questions.answeredAt), sql`${questions.askedAt} < ${q.askedAt.toISOString()}::timestamptz`))
-    .orderBy(questions.answeredAt);
-  const said = rows.filter((r) => r.by?.agent !== SYSTEM_ACTOR.agent && r.answer && r.at).map((r, i) => ({ n: i + 1, at: r.at!, answer: r.answer! }));
+  const said = (await ownerReviews(db, q.taskId, q.askedAt))
+    .filter((r) => r.id !== questionId)
+    .reverse()
+    .map((r, i) => ({ n: i + 1, at: r.at, answer: sinMarcas(r.answer) }));
   return { round: said.length + 1, said: said.reverse() };
 }
 
@@ -339,7 +333,7 @@ async function initiativeFotos(db: Db, questionIds: string[]): Promise<Map<strin
   for (const r of rows) {
     if (!r.taskId || !r.taskKey) continue;
     const { question_id } = r.payload as { question_id: string };
-    const read = await fotosDelCambio(db, r.slug, r.taskKey, await changesAskedAt(db, r.taskId, question_id));
+    const read = await finalProof(db, r.slug, r.taskKey, await changesAskedAt(db, r.taskId, question_id));
     if (read?.pasos.length) out.set(question_id, read);
   }
   return out;

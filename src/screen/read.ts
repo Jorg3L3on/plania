@@ -86,7 +86,7 @@ export async function screenRead(db: Db, now = new Date()) {
     if (d.kind === "question" && d.actions.length) {
       const qid = d.id.replace(/^q-/, "");
       const [q] = /^[0-9a-f-]{36}$/.test(qid) ? await db.select({ question: questions.question }).from(questions).where(eq(questions.id, qid)).limit(1) : [];
-      cards.push({ kind: "pregunta", id: d.id, ...base, key: d.ref ?? "", question: q?.question ?? d.title, options: d.options?.map((o) => ({ n: o.n, label: o.label })) ?? [] });
+      cards.push({ kind: "pregunta", id: d.id, ...base, key: d.ref ?? "", question: q?.question ?? d.title, options: d.options?.map((o) => ({ n: o.n, label: o.label })) ?? [], ...(d.resultado ? { review: true } : {}) });
       continue;
     }
     elsewhere += 1;

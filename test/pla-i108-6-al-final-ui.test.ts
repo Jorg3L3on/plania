@@ -44,7 +44,7 @@ test("check 2: «Lo que asumí» lists what was decided for the owner, and the c
   assert.match(card, /data-action="aprobar-publicar"/);
   assert.match(card, /<Asumido f=\{d\.final\} \/>/);
   // Publishing stays his: the button answers the review and opens the release sheet; it never publishes.
-  assert.match(card, /decide\(d, \{ action: "elegir", option: OK_OPTION \}, "aprobar-publicar"\);\s*void navigate\(publicar\);/);
+  assert.match(card, /decide\(d, \{ action: "elegir", option: OK_OPTION, \.\.\.version \}, "aprobar-publicar"\);\s*void navigate\(publicar\);/);
 });
 
 test("check 7: a step's page shows why the automatic accept stopped, the newest reason first", () => {

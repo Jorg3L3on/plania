@@ -3,6 +3,46 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## One room per version (PLA-I125)
+
+- Apply migration `0113_capture_rooms.sql` before starting the new server (backup first): it adds the `capture_rooms`
+  table and `room_id`, `reason` and `proof` on `capture_stills`. Additive, and safe to run twice. Going back needs nothing: an earlier version
+  reads and writes the stills without the new columns.
+- The final review's photos are taken in a room: `<worktrees>/<project>/_sala_<id>` and a database `<db>_sala_<id>`, both
+  registered as footprints. They go by themselves when the branch moves on or the initiative closes.
+- Protocol 2.42: a new tool, `propose_findings`, for the QA run of a close. Nothing to migrate: what was asked and each
+  verdict are events, and an initiative closed before this has no result until it closes again.
+- Apply migration `0114_owner_review.sql`: `owner_profile.review`, what a finished initiative opens with («Cómo revisas»
+  in Ajustes). Empty reads as «Solo lo que no quedó». Additive, and safe to run twice.
+- An answer to a final review now names the version it was given for. A page left open since before this version
+  does not send it and is refused: reload it. An answer about a version that has moved on is refused too. An approval given
+  before this with no version is asked once more before it lands (PLA-I125-7).
+- Protocol 2.43: `add_result` with kind `visual` closes a check about a screen only when it names its `commit`, and only
+  with photos of that commit. A check the initiative's test could not settle is the owner's, on the final review: it is
+  waived in their name when they take the thing as it is (PLA-I125-7).
+- `propose_findings` answers only to the run the runner named on the connection (`X-Plania-Run`), not to a session id.
+- Deleting a project removes its rooms, folders and databases, before its rows.
+- A project with `settings.capture.database` never signs its test user in on its own database: without a copy's address the
+  photo fails with «no se pudieron preparar los datos». Projects without that setting go on as before.
+- A write from the screen is accepted only from Plania's own page. `tailscale serve` needs no change; another proxy in front
+  of Plania must keep `Host` or send `X-Forwarded-Host`. The
+  live app opens on `en-vivo.localhost`, a name Plania itself does not answer on ([docs/phone-access.md](phone-access.md)).
+- **Every device signs in once more.** A session now has a second half that only Plania's page keeps, and the ones from before
+  do not have it. A script that made its own cookie sends `Origin` and `X-Plania-Page` too (`scripts/brief-run.ts` shows how).
+- Plania also listens on `[::1]`. If another program holds that address on Plania's port, the log says so at start.
+- The camera uses the Chrome already on the machine. `pnpm camera:install` downloads the exact Chromium it was made for;
+  `pnpm camera:rehearse` says whether the camera works here.
+
+**In order.** Every step is the owner's, with no run live:
+
+1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-i125-$(date +%Y%m%d-%H%M).dump`.
+2. **Update the code**, then `pnpm install --frozen-lockfile` (new package: `playwright-core`) and `pnpm build`.
+3. **Migrate**: `pnpm db:migrate` applies `0113_capture_rooms` and `0114_owner_review` and nothing else.
+4. **Restart**: `pnpm server:restart`. Reload any Plania page that was open.
+
+**Going back.** Return to the earlier code, `pnpm install`, `pnpm build` and restart. The database can stay as it is: the
+earlier version ignores the new table and columns. Rooms left behind are the `_sala_*` folders and databases.
+
 ## Machine trouble in sight (PLA-I100)
 
 - Apply migration `0101_run_env_failures.sql` before starting the new server: every run's end writes

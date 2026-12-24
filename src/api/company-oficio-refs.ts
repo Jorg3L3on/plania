@@ -18,10 +18,9 @@
 // company routes (src/api/routes.ts).
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { getCookie } from "hono/cookie";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { SESSION_COOKIE, verifySession } from "../auth/session.js";
+import { hasSession } from "../auth/session.js";
 import { withDb, type Db } from "../db/client.js";
 import { WEB_ACTOR } from "../mcp/tx.js";
 import { PEDIDO_IMAGE_WORDS } from "./pedido-images.js";
@@ -43,7 +42,7 @@ oficioRefRoutes.use(`${BASE}/*`, guard);
 
 async function guard(c: Context, next: () => Promise<void>) {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "FORBIDDEN", message: say(PEDIDO_IMAGE_WORDS).screenOnly }, 403);
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED", message: say(PEDIDO_IMAGE_WORDS).signIn }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED", message: say(PEDIDO_IMAGE_WORDS).signIn }, 401);
   return next();
 }
 

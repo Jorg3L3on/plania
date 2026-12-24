@@ -52,7 +52,7 @@ beforeEach(async () => {
 
 const get = (url: string, headers: Record<string, string> = {}) =>
   new Promise<{ status: number; body: string; location?: string }>((resolve, reject) => {
-    http.get(url, { headers }, (r) => {
+    http.get(url, { host: "127.0.0.1", headers: { host: new URL(url).host, ...headers } }, (r) => {
       let body = "";
       r.on("data", (d) => (body += d));
       r.on("end", () => resolve({ status: r.statusCode ?? 0, body, location: r.headers.location }));
@@ -68,11 +68,13 @@ describe("the helpers", () => {
     assert.equal(vivo.localLocation("http://localhost:4100/panel?x=1", 4100), "/panel?x=1");
     assert.equal(vivo.localLocation("https://example.com/a", 4100), "https://example.com/a");
     // PLA-91: the proxy's Origin and Referer become the copy's, so Server Actions accept form posts.
-    assert.equal(vivo.toCopyOrigin("http://localhost:58243", 58243, 3001), "http://localhost:3001");
-    assert.equal(vivo.toCopyOrigin("http://localhost:58243/panel/sucursales/x?y=1", 58243, 3001), "http://localhost:3001/panel/sucursales/x?y=1");
-    assert.equal(vivo.toCopyOrigin("http://mac.tail1234.ts.net:58243/panel", 58243, 3001), "http://localhost:3001/panel");
-    assert.equal(vivo.toCopyOrigin("https://example.com", 58243, 3001), "https://example.com", "another origin is left alone");
-    assert.equal(vivo.toCopyOrigin(undefined, 58243, 3001), undefined);
+    assert.equal(vivo.toCopyOrigin("http://localhost:58243", 58243, 3001, ["localhost", "mac.tail1234.ts.net"]), "http://localhost:3001");
+    assert.equal(vivo.toCopyOrigin("http://localhost:58243/panel/sucursales/x?y=1", 58243, 3001, ["localhost", "mac.tail1234.ts.net"]), "http://localhost:3001/panel/sucursales/x?y=1");
+    assert.equal(vivo.toCopyOrigin("http://mac.tail1234.ts.net:58243/panel", 58243, 3001, ["localhost", "mac.tail1234.ts.net"]), "http://localhost:3001/panel");
+    assert.equal(vivo.toCopyOrigin("https://example.com", 58243, 3001, ["localhost", "mac.tail1234.ts.net"]), "https://example.com", "another origin is left alone");
+    // PLA-394: the port alone does not make it ours.
+    assert.equal(vivo.toCopyOrigin("https://malo.example.com:58243", 58243, 3001, ["localhost"]), "https://malo.example.com:58243");
+    assert.equal(vivo.toCopyOrigin(undefined, 58243, 3001, ["localhost", "mac.tail1234.ts.net"]), undefined);
   });
 });
 
@@ -83,7 +85,7 @@ describe("En vivo", () => {
     assert.equal(r.signed_in, true);
     assert.equal(r.tailnet, false);
     assert.match(r.hint!, /Tailscale/);
-    assert.match(r.url!, /^http:\/\/localhost:\d+$/);
+    assert.match(r.url!, /^http:\/\/en-vivo\.localhost:\d+$/);
     const page = await get(`${r.local_url}/panel/sucursales`, { cookie: "otra=1" });
     assert.equal(page.status, 200);
     assert.equal(page.body, "ok /panel/sucursales");
@@ -127,7 +129,7 @@ describe("En vivo", () => {
       const tab = connect(Number(new URL(r.local_url!).port), "127.0.0.1");
       const switched = new Promise<void>((resolve) => tab.once("data", () => resolve()));
       tab.on("error", () => undefined);
-      tab.write("GET /_next/webpack-hmr HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+      tab.write("GET /_next/webpack-hmr HTTP/1.1\r\nHost: en-vivo.localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
       await switched;
       const devClosed = new Promise<boolean>((resolve) => {
         devSide!.once("end", () => resolve(true));

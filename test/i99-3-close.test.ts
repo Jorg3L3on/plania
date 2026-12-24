@@ -157,6 +157,10 @@ test("the close prefers the initiative's integration branch and takes the whole 
     if (supported("stills")) {
       assert.equal(captures.length, 1);
       assert.equal(captures[0]!.task_key, i.key);
+      // PLA-I125-1: in the commit's own room, never in the folder the steps were built in.
+      const [room] = (await raw.query("select id, state, commit, path from capture_rooms where task_id = $1", [id])).rows;
+      assert.deepEqual([room.state, room.commit, captures[0]!.commit, captures[0]!.checkout], ["ready", HEAD, HEAD, room.path]);
+      assert.match(room.path, /_sala_[0-9a-f]{7}$/);
       assert.equal(captures[0]!.pages, undefined, "every page, not only the ones a step changed");
       const passed = (await eventsOf(i.key, "close.passed"))[0]!;
       assert.deepEqual(passed.photos.still_ids, ["still-1", "still-2", "still-3"]);

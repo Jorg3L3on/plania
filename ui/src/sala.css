@@ -1,0 +1,71 @@
+/* PLA-I125-5: the live app of a final review (canvas «Fotos V2», boards Sala, Señalar and SinVivo): the app in its own
+   window on the left, what was asked for on the right. On a narrow screen one goes over the other and the page scrolls. */
+.sala { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sala h1, .sala h2, .sala p { margin: 0; }
+.sala-top { flex: none; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 24px; border-bottom: 1px solid var(--cor-line); }
+.sala-top h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 500; }
+.sala-viva { flex: none; margin-right: auto; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--cor-line-strong); font-size: 12px; color: var(--cor-body); }
+.sala-viva[data-on] { border-color: rgba(110, 231, 160, 0.4); color: var(--cor-green); }
+.sala-cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
+.sala-app { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 20px 0 20px 24px; }
+.sala-linea { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; border-radius: 10px; background: var(--cor-raised); font-size: 13px; color: var(--cor-body); }
+.sala-marco { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 14px; border: 1px solid var(--cor-line-strong); overflow: hidden; background: var(--cor-surface); }
+.sala-barra { flex: none; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-bottom: 1px solid var(--cor-line); }
+.sala-barra i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+.sala-barra span { margin-left: 10px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--cor-mono); font-size: 12px; color: var(--cor-muted); }
+.sala-hueco { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.sala-hueco iframe { position: absolute; top: 0; left: 50%; transform-origin: top center; border: 0; background: #fff; }
+.sala-aviso { flex: 1; min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; border-radius: 14px; border: 1px solid var(--cor-line); background: var(--cor-surface); text-align: center; }
+.sala-hueco .sala-aviso { position: absolute; inset: 0; border: 0; border-radius: 0; }
+.sala-aviso h2 { max-width: 30ch; font-size: 22px; font-weight: 500; line-height: 1.25; text-wrap: balance; }
+.sala-aviso p { max-width: 52ch; color: var(--cor-body); }
+.sala-aviso .sala-chips { justify-content: center; margin-top: 8px; }
+.sala-lado { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; padding: 24px 24px 96px; }
+.sala-lado > section { display: flex; flex-direction: column; gap: 10px; }
+.sala-lado h2 { font-size: 22px; font-weight: 500; line-height: 1.25; letter-spacing: -0.01em; text-wrap: balance; }
+.sala-lado p { color: var(--cor-body); line-height: 1.5; }
+.sala-lado .sala-aqui { padding: 10px 14px; border-radius: 10px; background: var(--cor-raised); font-size: 13px; }
+.sala .sala-nota-pie { font-size: 12.5px; color: var(--cor-muted); }
+.sala-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sala-senalar { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--cor-body); }
+.sala-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.sala-lista button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--cor-body); font-size: 14px; line-height: 1.35; text-align: left; }
+.sala-lista button:hover { background: rgba(255, 255, 255, 0.04); }
+.sala-lista button[aria-current] { background: var(--cor-raised); color: var(--cor-text); }
+.sala-lista i { flex: none; width: 18px; font-style: normal; text-align: center; color: var(--cor-muted); }
+.sala-lista i[data-state="ok"] { color: var(--cor-green); }
+.sala-lista i[data-state="half"] { color: var(--cor-amber); }
+.sala-lista i[data-state="missing"] { color: var(--cor-red); }
+.sala-marcas { display: flex; flex-direction: column; gap: 10px; }
+.sala-marcas .cor-marcas { margin: 0; }
+.sala-marcas .cor-marcas li { align-items: flex-start; }
+.sala-marcas .cor-marcas li > b { margin-top: 10px; }
+/* As wide as it is tall: a finger's size. */
+.sala-marcas .cor-marcas .cor-btn { min-width: 44px; min-height: 44px; }
+.sala-marca { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sala-marca .cor-input { flex: none; width: 100%; }
+.sala-marca-de { font-size: 12px; color: var(--cor-muted); overflow-wrap: anywhere; }
+.sala-nota { position: absolute; z-index: 5; left: var(--x); top: var(--y); width: 340px; max-width: calc(100% - 24px); display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; border: 1px solid var(--cor-line-strong); background: var(--cn-float); box-shadow: var(--cn-float-shadow); }
+.sala-nota-que { font-size: 15px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.sala-nota .cor-opt { font-size: 13px; }
+.sala-nota-acts { display: flex; gap: 8px; }
+/* The review's card: the way in, and what was pointed at. */
+.sala-entrada { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+@media (max-width: 1100px) {
+  .sala-cuerpo { grid-template-columns: minmax(0, 1fr) 320px; }
+}
+@media (max-width: 760px) {
+  .sala { overflow-y: auto; }
+  .sala-top { flex-wrap: wrap; padding: 10px 16px; }
+  .sala-top h1 { flex: 1 1 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+  .sala-top .cor-segbox { order: 5; }
+  .sala-viva { order: 4; }
+  .sala-cuerpo { flex: none; display: flex; flex-direction: column; }
+  .sala-app { padding: 12px 16px 0; scroll-margin-top: 49px; }
+  .sala-marco { flex: none; height: min(76svh, 720px); }
+  .sala-lado { overflow: visible; padding: 20px 16px 96px; }
+  .sala-nota { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(var(--bi-nav, 0px) + 12px + env(safe-area-inset-bottom)); width: auto; max-width: none; z-index: 30; }
+  /* The way to ask for something else waits while he says what to change. */
+  body:has(.sala-nota) .bi-flota { visibility: hidden; }
+}

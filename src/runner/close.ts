@@ -3,10 +3,12 @@
 // step In review or landed, at least one not published yet), Plania closes it once, on its branch:
 //   1. the verify entries marked close (settings.qa.verify[].when, PLA-I99-2), run in a working copy of the branch, in
 //      the heavy lane;
-//   2. the project's whole photo set (every page of settings.capture, not only the screens one step changed), on a
-//      throwaway copy of the app's database, like the QA lane's photos;
+//   2. the project's whole photo set (every page of settings.capture, not only the screens one step changed), in the room
+//      of that exact commit (PLA-I125-1, src/captures/rooms.ts);
 //   3. one result on the initiative (kind verify), and the close's events on it (close.started, close.passed or
 //      close.failed);
+//      and, in that same room, what was asked is tested on its pages: each thing there, half done or missing
+//      (PLA-I125-3, src/captures/veredicto/). It runs with or without a QA agent, and the result says which;
 //   4. only then the owner is asked: the module review waits for a passed close (closeCleared, src/api/module-review.ts).
 // A failing close entry names the step most likely responsible, by the files each step's commits touched against the
 // failing lines, and sends that one step back to the builder with the failing output (In review → Ready). The owner is
@@ -23,12 +25,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, projects, tasks, type Actor, type Agent, type Project, type Task } from "../db/schema.js";
 import { checkoutEnv, runCapture, shellExec, type CaptureSummary } from "../captures/run.js";
-import { makeCopyDatabase, PRUEBA_WORDS, syncEnvFile, type CopyDb } from "../captures/prueba.js";
+import { holdRoom, prepareRoom, sweepRooms } from "../captures/rooms.js";
+import { tieToRoom } from "../captures/store.js";
+import { initiativeHead } from "../captures/version.js";
+import { settleVerdict, testInRoom, verdictLine, type RoundDeps } from "../captures/veredicto/ronda.js";
 import { measuredWaits } from "../captures/waits.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
-import { isOneBranch } from "./one-branch.js";
-import { warmCopyOf } from "../captures/look.js";
+import { isOneBranch, stepRangesOf } from "./one-branch.js";
 import { addResult } from "../mcp/evidence.js";
 import { ToolError } from "../mcp/errors.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
@@ -70,6 +74,7 @@ export const CLOSE_WORDS = defineWords({
     finding: (what: string, where: string) => `- ${what}${where ? ` (${where})` : ""}`,
     qaCite: (verdict: "pass" | "fail", n: number) => `QA de la iniciativa completa: ${verdict === "pass" ? "pasó" : "falló"}${n ? `, ${n === 1 ? "1 hallazgo" : `${n} hallazgos`}` : ", sin hallazgos"}.`,
     qaNoReport: "QA no dejó su informe; el dueño revisa con las fotos.",
+    qaUnchecked: "No se pudo comprobar que lo que señaló QA esté en este cambio; se deja todo a la vista.",
   },
   en: {
     returned: (initiative: string, checks: string, output: string) =>
@@ -88,6 +93,7 @@ export const CLOSE_WORDS = defineWords({
     finding: (what: string, where: string) => `- ${what}${where ? ` (${where})` : ""}`,
     qaCite: (verdict: "pass" | "fail", n: number) => `QA of the whole initiative: ${verdict === "pass" ? "passed" : "failed"}${n ? `, ${n === 1 ? "1 finding" : `${n} findings`}` : ", no findings"}.`,
     qaNoReport: "QA left no report; the owner reviews with the photos.",
+    qaUnchecked: "Whether what QA pointed at is part of this change could not be checked; all of it is kept.",
   },
 });
 
@@ -95,10 +101,11 @@ export const CLOSE_WORDS = defineWords({
 // queueQa and runResult (PLA-I99-4): how the close's one QA run is queued and read back; the runner's by default.
 export type CloseDeps = QaDeps & {
   wait?: boolean;
-  // PLA-I108-10: the initiative's warm copy, when it is up (src/captures/look.ts).
-  warmCopy?: typeof warmCopyOf;
   queueQa?: (input: { qa: Agent; project: Project; key: string; now: Date }) => Promise<{ runId: string } | { held: string }>;
   runResult?: (runId: string) => Promise<{ status: string; text: string | null } | null>;
+  // PLA-I125-3: the round that tests what was asked, in the same room and on the same running app.
+  testRound?: typeof testInRoom;
+  loadDatos?: RoundDeps["loadDatos"];
 };
 type Initiative = { id: string; key: string; title: string; branch: string | null };
 export type CloseCheck = { name: string; command: string; ok: boolean; exit_code: number | null; pass: number | null; fail: number | null; duration_s: number; tail: string; flaky?: boolean };
@@ -118,6 +125,8 @@ export type CloseSweep = { started: number; held: number; qa_queued: number };
 export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}): Promise<CloseSweep> {
   const out: CloseSweep = { started: 0, held: 0, qa_queued: 0 };
   const env = deps.env ?? process.env;
+  // PLA-I125-1: the rooms of a version that is no longer the head go first, paused or not: they hold a folder and a database.
+  await sweepRooms(db, { env, ...(deps.git ? { git: deps.git } : {}), ...(deps.worktreeRoot ? { worktreeRoot: deps.worktreeRoot } : {}) }).catch((e) => closeLog(`rooms: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   const settings = await loadSettings(db);
   if (settings.companyPaused) return out;
   const inits = await db
@@ -247,7 +256,6 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   const start = startBranchOf(p.settings);
   const branch = closeBranchOf(i, steps, delivered, start);
   if (!branch) return machineFail(db, p, i, tries, w.noWorktree("no branch"), "worktree", null);
-  await emitOn(db, p, i, CLOSE_EV.started, { branch, try: tries + 1 });
   closeLog(`${i.key} start on ${branch}${tries ? ` (try ${tries + 1})` : ""}`);
   // The folder: the initiative's own when it builds on one branch. A step's branch is already checked out in that
   // step's folder, and git refuses a second copy of a checked-out branch (every close failed at «worktree add»): the
@@ -258,11 +266,18 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   if (!made.ok) return machineFail(db, p, i, tries, w.noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree", null);
   const cwd = made.path;
   // The branch may have moved since the copy was made: catch up, fast-forward only (never rewrites anything).
+  let readAt = new Date();
   await git(["fetch", "origin", made.branch], cwd);
   await git(["merge", "--ff-only", "FETCH_HEAD"], cwd);
   const rev = await git(["rev-parse", "HEAD"], cwd);
   const head = rev.code === 0 ? rev.stdout.trim() || null : null;
   if (!head) return machineFail(db, p, i, tries, w.noCommit, "commit", null);
+  // PLA-I125-7: what was read is as old as the fetch, not as the close: preparing the folder takes long enough for a push,
+  // and dated before it this very commit read as the old one (its room was swept away). What was heard of while fetching
+  // is older still when this read is on top of it.
+  const heard = await initiativeHead(db, i.id);
+  if (heard && heard !== head && (await git(["merge-base", "--is-ancestor", heard, head], cwd)).code === 0) readAt = new Date();
+  await emitOn(db, p, i, CLOSE_EV.started, { branch, try: tries + 1, commit: head, read_at: readAt.toISOString() });
 
   // 1. The close entries, in the heavy lane, with the app's env values like the QA lane's checks (PLA-I87-23).
   let app: Map<string, string> = new Map();
@@ -321,37 +336,40 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     return;
   }
 
-  // 2. The whole photo set: every page, on a throwaway copy of the app's database. Photos never send anything back.
-  let shot: CaptureSummary | null = null;
+  // 2. The whole photo set: every page, in the commit's own room. Photos never send anything back.
+  let shot = null as CaptureSummary | null;
   let photoError: string | null = null;
+  let tested: { stills: string[]; error: string | null } | null = null;
   const cs = p.settings.capture;
   if (photos && cs && !supported("stills")) photoError = NO_DISPONIBLE;
   else if (photos && cs) {
-    // PLA-I108-10: the initiative's warm copy (the one its builders looked at, in this same folder) is «después» when
-    // it is up: no second database, no second server. Otherwise the close starts its own, as before.
-    const warm = await (deps.warmCopy ?? warmCopyOf)(db, p.slug, i.key, cwd).catch(() => null);
-    const port = warm ? 0 : await (deps.freePort ?? freePort)();
-    const base = warm?.base_url ?? `http://localhost:${port}`;
-    let started: StartedApp | null = null;
-    let copy: Extract<CopyDb, { ok: true }> | null = null;
-    try {
-      let envFile: string | null = warm?.env_file ?? null;
-      if (cs.database && !warm) {
-        envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
-        const got = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt: cwd, envFile, cfg: cs.database, suffix: "_cierre", purpose: say(PRUEBA_WORDS).dbQa(p.slug) });
-        if (!got.ok) return machineFail(db, p, i, tries, w.noApp(got.error), "photos", head);
-        copy = got;
+    // PLA-I125-1: in the room of this exact commit: its own checkout and its own database, that no builder touched and
+    // nothing else uses. The room stays up after the photos (the owner's review is of this version) and goes when the
+    // branch moves on (sweepRooms). Before, the photos came from the builders' warm copy (PLA-I108-10): its server could
+    // still be on an earlier commit, and its data was whatever the steps had left in it.
+    const room = await prepareRoom(db, { project: p, initiative: i, commit: head, lend: [cwd], clean: true }, { git, env, ...(deps.exec ? { exec: deps.exec } : {}), ...(deps.worktreeRoot ? { worktreeRoot: deps.worktreeRoot } : {}), ...(deps.copyDatabase ? { copyDatabase: deps.copyDatabase } : {}) });
+    if (!room.ok) return machineFail(db, p, i, tries, w.noApp(room.error), "photos", head);
+    const failure = await holdRoom(room.room.id, async (): Promise<string | null> => {
+      let started: StartedApp | null = null;
+      try {
+        const port = await (deps.freePort ?? freePort)();
+        const base = `http://localhost:${port}`;
+        const roomEnv = room.env(port);
+        started = await (deps.startApp ?? startApp)({ cwd: room.room.path, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: roomEnv });
+        if (!started.ok) return started.error ?? "?";
+        const taken = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: room.room.path, base_url: base, commit: head, branch: made.branch, task_key: i.key, actor: closeActor(), env: roomEnv }, deps.captureDeps);
+        shot = taken;
+        await writeTx(db, p, closeCtx(), (tx) => tieToRoom(tx, room.room, taken.run_id));
+        // PLA-I125-3: then what was asked, page by page, against what the app shows.
+        tested = await (deps.testRound ?? testInRoom)(db, { project: p, initiative: i, room: room.room, branch: made.branch, base_url: base, env: roomEnv, ctx: closeCtx() }, { capture: deps.capture, captureDeps: deps.captureDeps, loadDatos: deps.loadDatos });
+      } catch (e) {
+        photoError = cut(e instanceof Error ? e.message : String(e), 300);
+      } finally {
+        await started?.stop().catch(() => undefined);
       }
-      const dbEnv = warm?.env ?? copy?.env ?? {};
-      if (!warm) started = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
-      if (started && !started.ok) return machineFail(db, p, i, tries, w.noApp(started.error ?? "?"), "photos", head);
-      shot = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: i.key, actor: closeActor(), env: dbEnv }, deps.captureDeps);
-    } catch (e) {
-      photoError = cut(e instanceof Error ? e.message : String(e), 300);
-    } finally {
-      await started?.stop().catch(() => undefined);
-      await copy?.drop().catch(() => undefined);
-    }
+      return null;
+    });
+    if (failure) return machineFail(db, p, i, tries, w.noApp(failure), "photos", head);
   }
 
   // 3. With a QA agent, the checks and photos are recorded as checked and the one QA run is queued; the close passes or
@@ -364,6 +382,7 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     checks: checks.map((c) => ({ name: c.name, command: c.command, duration_s: c.duration_s, ...(c.flaky ? { flaky: true } : {}) })),
     photos: shot ? { run_id: shot.run_id, ok: shot.ok, failed: shot.failed, still_ids: shot.stills.filter((s) => s.status === "ok").map((s) => s.id) } : null,
     photo_error: photoError,
+    ...(tested ? { tested } : {}),
     cite: w.passedCite(checks.length, ok, bad) + (photoError ? ` ${photoError}` : ""),
     warn: bad > 0,
     command: list.map((v) => v.command).join(" && ") || null,
@@ -382,19 +401,22 @@ type Checked = {
   checks: { name: string; command: string; duration_s: number; flaky?: boolean }[];
   photos: { run_id: string | null; ok: number; failed: number; still_ids: string[] } | null;
   photo_error: string | null;
+  tested?: { stills: string[]; error: string | null }; // PLA-I125-3: the round that tested what was asked
   cite: string;
   warn: boolean;
   command: string | null;
 };
-type QaShown = { verdict: "pass" | "fail"; notes: string; findings: CloseFinding[]; run_id: string | null; error?: string };
+type QaShown = { verdict: "pass" | "fail"; notes: string; findings: CloseFinding[]; run_id: string | null; error?: string; dropped?: number; unchecked?: boolean };
 
 /** The close passed: one result on the initiative and close.passed, with the photos and QA's findings for the owner. */
 async function passClose(db: Db, p: Project, i: Initiative, done: Checked, qa: QaShown | null): Promise<void> {
   const w = say(CLOSE_WORDS);
-  const cite = done.cite + (qa ? ` ${qa.error ?? w.qaCite(qa.verdict, qa.findings.length)}` : "");
+  // PLA-I125-3: the verdict ends here, with or without a reviewer; without one the result says so.
+  const v = await settleVerdict(db, p, i, done.commit, !qa ? "none" : qa.error ? "no_report" : "ran", closeCtx(), qa?.dropped);
+  const cite = done.cite + (qa ? ` ${qa.error ?? w.qaCite(qa.verdict, qa.findings.length)}${qa.unchecked ? ` ${w.qaUnchecked}` : ""}` : "") + (v ? ` ${verdictLine(v)}` : "");
   await addResult(
     db,
-    { project: p.slug, key: i.key, kind: "verify", verdict: done.warn || qa?.error ? "warn" : "pass", cite, commit: done.commit, branch: done.branch, command: done.command ?? undefined, counts: { pass: done.checks.length, fail: 0 } } as never,
+    { project: p.slug, key: i.key, kind: "verify", verdict: done.warn || qa?.error || v?.error ? "warn" : "pass", cite, commit: done.commit, branch: done.branch, command: done.command ?? undefined, counts: { pass: done.checks.length, fail: 0 } } as never,
     closeCtx(),
   );
   await emitOn(db, p, i, CLOSE_EV.passed, { ...done, qa });
@@ -424,7 +446,7 @@ async function driveCloseQa(
     const run = await (deps.runResult ?? ((id: string) => defaultRunResult(db, id, deps)))(last.run_id);
     if (run && ["queued", "starting", "running"].includes(run.status)) return "waiting";
     const report: CloseReport | null = run?.status === "ok" ? parseCloseReport(run.text, steps.map((s) => s.key)) : null;
-    if (report) return concludeQa(db, p, i, steps, done, report, last.run_id);
+    if (report) return concludeQa(db, p, i, steps, done, report, last.run_id, deps);
     // Skipped or stopped by a hold, or ended without a report: once more, then the owner reviews without it.
     if (queued.length >= QA_RUNS_MAX) {
       await passClose(db, p, i, done, { verdict: "pass", notes: "", findings: [], run_id: last.run_id, error: w.qaNoReport });
@@ -433,22 +455,102 @@ async function driveCloseQa(
   }
   const got = await (deps.queueQa ?? ((input) => defaultQueueQa(db, input, deps)))({ qa, project: p, key: i.key, now });
   if ("held" in got) return "held";
-  await emitOn(db, p, i, CLOSE_EV.qaQueued, { run_id: got.runId, agent: qa.slug, commit: done.commit, branch: done.branch, still_ids: done.photos?.still_ids ?? [], checks: done.checks.map((c) => ({ name: c.name, command: c.command })) });
+  await emitOn(db, p, i, CLOSE_EV.qaQueued, { run_id: got.runId, agent: qa.slug, commit: done.commit, branch: done.branch, still_ids: [...(done.photos?.still_ids ?? []), ...(done.tested?.stills ?? [])], checks: done.checks.map((c) => ({ name: c.name, command: c.command })) });
   closeLog(`${i.key} QA run ${got.runId.slice(0, 8)} queued (${qa.slug})`);
   return "queued";
 }
 
-async function concludeQa(db: Db, p: Project, i: Initiative, steps: Step[], done: Checked, report: CloseReport, runId: string): Promise<"concluded"> {
+// PLA-I125-7: a place as a person or an agent writes it, whatever stands around it: «src/a.ts:12», «src/a.ts:12–20»,
+// «src/a.ts:12, 40», «src/a.ts#L12», «src/a.ts, línea 12», with the marks of a quote or a bracket.
+const LINES = /\x60?["'»]?(?:\s*(?::|#L)\s*|\s*,?\s*\(?(?:l[ií]neas?|lines?)\s*)(\d+(?:(?:\s*[-–—,;&]\s*|\s+(?:y|a|and|to)\s+)(?:L|:)?\d+(?![\w./]))*)/.source;
+const ANY_PLACE = new RegExp(String.raw`[^\s:,;]*[A-Za-z_][^\s:,;]*${LINES}`, "i");
+/** The lines `where` gives in this file. The whole path from the repo's root, never the end of another one. */
+function linesIn(where: string, file: string): number[] {
+  const re = new RegExp(String.raw`(?:^|[^\w./@-])(?:\./)?${escapeRe(file)}${LINES}`, "gi");
+  return [...where.matchAll(re)].flatMap((m) => m[1]!.match(/\d+/g)!.map(Number));
+}
+const filesIn = (out: string) => out.split(/[\0\n]/).map((l) => l.trim()).filter(Boolean);
+
+type Placed = { findings: CloseFinding[]; dropped: number; unchecked: boolean };
+/** PLA-I125-7: a finding stands when at least one place it names is a line that exists in a file this change touches. One
+ *  that only looks like a place («pantalla /agenda (page.tsx:1)») sent a step back with nothing behind it. When git
+ *  cannot say what changed, whatever names a place stays and `unchecked` says so: a failed check is never «nothing found». */
+async function inTheChange(git: GitFn, repo: string, start: string, commit: string, steps: StepFiles[], findings: CloseFinding[]): Promise<Placed> {
+  if (!findings.length) return { findings, dropped: 0, unchecked: false };
+  const diff = await git(["diff", "--name-only", "--diff-filter=d", "-z", `origin/${start}...${commit}`], repo);
+  if (diff.code !== 0) {
+    const kept = findings.filter((f) => ANY_PLACE.test(f.where));
+    return { findings: kept, dropped: findings.length - kept.length, unchecked: kept.length > 0 };
+  }
+  const touched = filesIn(diff.stdout);
+  const lines = new Map<string, number | null>();
+  const linesOf = async (file: string) => {
+    if (!lines.has(file)) {
+      // «<commit>:<file>:<lines>»; exit 1 is a file with no line of text, anything else is git failing.
+      const n = await git(["grep", "-I", "-c", "", commit, "--", `:(literal)${file}`], repo);
+      lines.set(file, n.code === 0 ? Number(/:(\d+)\s*$/.exec(n.stdout)?.[1] ?? 0) : n.code === 1 ? 0 : null);
+    }
+    return lines.get(file)!;
+  };
+  const kept: CloseFinding[] = [];
+  let unchecked = false;
+  for (const f of findings) {
+    const real: string[] = [];
+    for (const file of touched) {
+      const at = linesIn(f.where, file);
+      if (!at.length) continue;
+      const n = await linesOf(file);
+      if (n === null) unchecked = true;
+      if (n === null || at.some((l) => l >= 1 && l <= n)) real.push(file);
+    }
+    if (real.length) kept.push({ ...f, step: stepOf(f.step, real, steps) });
+  }
+  return { findings: kept, dropped: findings.length - kept.length, unchecked };
+}
+
+/** The files each step's own deliveries touched, newest delivery first; null when that is not known. */
+type StepFiles = { key: string; files: Set<string> | null };
+async function stepFilesOf(db: Db, git: GitFn, repo: string, steps: Step[]): Promise<StepFiles[]> {
+  const out: (StepFiles & { last: number })[] = [];
+  for (const s of steps) {
+    const ranges = await stepRangesOf(db, s.id);
+    let files: Set<string> | null = ranges.length ? new Set() : null;
+    for (const r of ranges) {
+      const log = r.from ? await git(["log", "--no-merges", "--format=", "--name-only", `${r.from}..${r.to}`], repo) : null;
+      if (log?.code !== 0) files = null;
+      else for (const f of filesIn(log.stdout)) files?.add(f);
+      if (!files) break;
+    }
+    out.push({ key: s.key, files, last: ranges[0]?.at ?? 0 });
+  }
+  return out.sort((a, b) => b.last - a.last);
+}
+/** The step a finding goes back to: the one it names when that step touched the file (or nobody knows what it touched),
+ *  else the last one that did. A file no step touched blames none: the owner sees the finding and nothing goes back. */
+function stepOf(named: string | null, files: string[], steps: StepFiles[]): string | null {
+  const touched = (s: StepFiles | undefined) => !!s?.files && files.some((f) => s.files!.has(f));
+  const own = steps.find((s) => s.key === named);
+  if (own && (!own.files || touched(own))) return named;
+  return steps.find(touched)?.key ?? null;
+}
+async function concludeQa(db: Db, p: Project, i: Initiative, steps: Step[], done: Checked, report: CloseReport, runId: string, deps: CloseDeps): Promise<"concluded"> {
   const w = say(CLOSE_WORDS);
-  const shown: QaShown = { verdict: report.verdict, notes: report.notes, findings: report.findings, run_id: runId };
-  if (report.verdict === "fail") {
+  // PLA-I125-3: what the reviewer says about the code stands on its file and line. What it says about a screen stands only
+  // on the page (propose_findings): said here instead, nobody confirmed it, so it is dropped and counted.
+  const git = deps.git ?? defaultGit;
+  const repo = repoPathOf(p.slug, p.settings, deps.env ?? process.env);
+  const { findings, dropped, unchecked } = await inTheChange(git, repo, startBranchOf(p.settings), done.commit, await stepFilesOf(db, git, repo, steps), report.findings);
+  const verdict = report.verdict === "fail" && findings.some((f) => f.blocks) ? "fail" : "pass";
+  const shown: QaShown = { verdict, notes: unchecked ? w.qaUnchecked : "", findings, run_id: runId, ...(dropped ? { dropped } : {}), ...(unchecked ? { unchecked } : {}) };
+  if (verdict === "fail") {
     const open = new Set(steps.filter((s) => s.status === ST.inReview).map((s) => s.key));
-    const named = report.findings.find((f) => f.blocks && f.step && open.has(f.step))?.step ?? null;
+    const named = findings.find((f) => f.blocks && f.step && open.has(f.step))?.step ?? null;
     if (named) {
-      const mine = report.findings.filter((f) => f.step === named);
+      const mine = findings.filter((f) => f.step === named);
       const sent = await sendBack(db, p, i, named, w.qaReturned(i.title, mine.map((f) => w.finding(f.what, f.where)).join("\n")).slice(0, 4000), done.commit);
       if (sent) {
-        await addResult(db, { project: p.slug, key: i.key, kind: "verify", verdict: "fail", cite: `${done.cite} ${w.qaCite("fail", report.findings.length)}`, commit: done.commit, branch: done.branch } as never, closeCtx());
+        await settleVerdict(db, p, i, done.commit, "ran", closeCtx(), dropped);
+        await addResult(db, { project: p.slug, key: i.key, kind: "verify", verdict: "fail", cite: `${done.cite} ${w.qaCite("fail", findings.length)}${unchecked ? ` ${w.qaUnchecked}` : ""}`, commit: done.commit, branch: done.branch } as never, closeCtx());
         await emitOn(db, p, i, CLOSE_EV.failed, { commit: done.commit, branch: done.branch, step: named, named, qa: shown });
         closeLog(`${i.key} QA failed; ${named} sent back`);
         return "concluded";

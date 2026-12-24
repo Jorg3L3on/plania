@@ -5,7 +5,7 @@ import { PENDIENTE_WORDS } from "./pendiente-words.js";
 
 /** What the module review card carries from the close (src/api/module-review.ts, CloseCard). */
 export type CierreCard = {
-  photos: { label: string; path: string; viewport: string; image_url: string }[];
+  photos: { label: string; path: string; viewport: string; image_url: string; commit?: string | null; taken_at?: string }[];
   findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
   notes: string | null;
   qa: boolean;

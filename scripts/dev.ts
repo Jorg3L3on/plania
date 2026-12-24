@@ -11,6 +11,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { app } from "../src/app.js";
+import { pagePolicy } from "../src/auth/origin.js";
 import { startJobs } from "../src/jobs/index.js";
 import { withDb } from "../src/db/client.js";
 import { loadOwnerName } from "../src/owner.js";
@@ -20,6 +21,7 @@ import { sweepOrphans } from "../src/runner/runner.js";
 import { healthUi, readUiBuild, rebuildReason } from "../src/ui-build.js";
 import { reapOrphans } from "../src/captures/prueba.js";
 import { endLooks, reapLooks, stopAllLooks, sweepLooks } from "../src/captures/look.js";
+import { reapSalas, signalSalas } from "../src/captures/sala-viva.js";
 import { onRunEnd } from "../src/runner/run-end.js";
 import { reconcileCopias } from "../src/maquinas/copias.js";
 import { drainOnParentRequest, exitAfterDrain, setHttpServer } from "../src/ops/shutdown.js";
@@ -97,12 +99,25 @@ server.get("*", (c) => {
   if (c.req.path.startsWith("/api/") || c.req.path === "/mcp") return c.notFound();
   if (!existsSync(indexPath)) return c.text("UI not built. Run: pnpm build", 503);
   c.header("Cache-Control", "no-cache");
+  // PLA-394: who may frame Plania (nobody) and what it may frame.
+  c.header("Content-Security-Policy", pagePolicy(c.req.header("Host")));
+  c.header("X-Frame-Options", "DENY");
+  // A page that opens Plania in another window keeps no hold of it.
+  c.header("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   return c.html(readFileSync(indexPath, "utf8"));
 });
 
 const http = serve({ fetch: server.fetch, port, hostname }, () => console.log(`plania on http://localhost:${port}`));
 // PLA-111 (F-39): a restart lets the requests in flight finish before the process exits.
-setHttpServer(http as never);
+// PLA-394: a browser tries ::1 before 127.0.0.1 for «localhost». Left free, any program of this machine (an app being
+// built) could listen there on Plania's port and be Plania to the owner's browser, with his password and his keys.
+const http6 = serve({ fetch: server.fetch, port, hostname: "::1" });
+http6.on("error", (e: NodeJS.ErrnoException) => {
+  // A machine without IPv6 has nothing to hold.
+  if (e.code === "EADDRNOTAVAIL" || e.code === "EAFNOSUPPORT") return;
+  console.error(e.code === "EADDRINUSE" ? `[server] another program already listens on [::1]:${port}: http://localhost:${port} may open that program and not Plania. Use http://127.0.0.1:${port} and stop it.` : `[server] not on [::1]:${port}: ${e.message}`);
+});
+setHttpServer(http as never, http6 as never);
 // PLA-I2-9: still up after a while: this commit (or version) is the one a failed restart goes back to.
 if (recordsGoodStart(port)) {
   setTimeout(() => {
@@ -117,6 +132,8 @@ if (recordsGoodStart(port)) {
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => exitAfterDrain(sig === "SIGINT" ? 130 : 143));
 // PLA-I105-1: the builders' look copies stop with the server (reapLooks releases what is left at the next start).
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => stopAllLooks());
+// PLA-I125-5: and the live app of a review.
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, signalSalas);
 // PLA-I2-19: under the Windows service the supervisor asks over IPC (no signals on Windows).
 drainOnParentRequest();
 
@@ -155,6 +172,11 @@ if (process.env.PLANIA_JOBS !== "0") {
 void withDb((db) => reapLooks(db))
   .then((n) => n > 0 && console.log(`[look] stopped ${n} look cop${n === 1 ? "y" : "ies"} left by an earlier server`))
   .catch((e) => console.log(`[look] orphan reap failed: ${e instanceof Error ? e.message : String(e)}`));
+
+// PLA-I125-5: a review's live app an earlier server left on, the same.
+void withDb((db) => reapSalas(db))
+  .then((n) => n > 0 && console.log(`[sala] stopped ${n} live app${n === 1 ? "" : "s"} left by an earlier server`))
+  .catch((e) => console.log(`[sala] orphan reap failed: ${e instanceof Error ? e.message : String(e)}`));
 
 // A run that ends takes its look copy with it (process, port, database).
 onRunEnd((db, sessions) => endLooks(db, sessions));

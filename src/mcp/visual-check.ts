@@ -1,14 +1,13 @@
-// What a visual check is and who may waive one. A leaf: src/mcp/checks.ts and src/mcp/visual-proof.ts both read it.
+// Who may waive a check about the screen. A leaf: src/mcp/checks.ts and src/mcp/visual-proof.ts both read it.
 import { eq, sql } from "drizzle-orm";
 import { agentRuns, agents } from "../db/schema.js";
 import { roleOf } from "../runner/limits.js";
 import { runPrefixOf } from "../runner/run-session.js";
 import type { Ctx, Q } from "./tx.js";
 
-// PLA-I74-11: a check about what the screen shows (how it looks, a still, a viewport) is waived only by the QA lane, a
-// QA seat or the owner. The builder waived its own visual checks; nobody had looked.
-const VISUAL = /\b(visual(?:es|mente)?|visually|pantallas?|screens?|capturas?|stills?|screenshots?|fotos?|se ve[n]?|verse|looks?|layout|dise[ñn]o|design|viewports?|m[óo]vil|mobile|tel[ée]fono|phone|desktop|escritorio|responsive|\d{3,4}\s?px|\d{3,4}x\d{3,4}|a11y|accesib\w*|contraste|contrast|aparece[n]?|appears?|visible[s]?|render\w*)\b/i;
-export const isVisualCheck = (text: string): boolean => VISUAL.test(text);
+// PLA-I74-11: a check about what the screen shows is waived only by the QA lane, a QA seat or the owner. The builder
+// waived its own visual checks; nobody had looked. Which checks those are is read from what was asked for
+// (screenChecks, src/mcp/visual-proof.ts), never from the check's words (PLA-I125-3).
 
 /** Who may waive a visual check: the owner's screen (human), a server move (system), the QA lane, or a QA seat's run. */
 export async function mayWaiveVisual(tx: Q, ctx: Ctx): Promise<boolean> {

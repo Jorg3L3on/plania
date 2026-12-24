@@ -3,7 +3,7 @@
 // (Preguntar), the three newest across the live projects. Both lived in Proyectos' «Te toca» tab, gone with PLA-I123-3.
 // Which ones show: @/lib/te-toca-abajo.
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Link } from "react-router";
 import { useCorrienteActs } from "@/components/corriente/acts";
 import { hereLinks } from "@/components/corriente/aqui";
@@ -17,6 +17,7 @@ import { listedProjects } from "@/lib/proyectos-visibles";
 import { redactSecrets } from "@/lib/redact";
 import { looseLightIdeas, newestAnswers } from "@/lib/te-toca-abajo";
 import { TETOCA_WORDS } from "@/lib/tetoca-words";
+import { useLlegar } from "@/lib/use-llegar";
 
 export const TeTocaAbajo = ({ focus = null }: { focus?: string | null }) => {
   const w = words(TETOCA_WORDS);
@@ -33,12 +34,7 @@ export const TeTocaAbajo = ({ focus = null }: { focus?: string | null }) => {
   // ?decision=<id> of one of these ideas: its card comes into view with the focus on it.
   const box = useRef<HTMLDivElement>(null);
   const asked = !!focus && ideas.some((d) => d.id === focus);
-  useEffect(() => {
-    if (!asked) return;
-    const el = box.current?.querySelector<HTMLElement>(`[data-idea="${CSS.escape(focus!)}"]`);
-    el?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: "nearest" });
-  }, [asked, focus]);
+  useLlegar(box, asked ? `[data-idea="${CSS.escape(focus!)}"]` : null, "nearest", (el) => el.focus({ preventScroll: true }));
 
   if (!company) return null;
   const loading = reads.some((r) => r.isPending);

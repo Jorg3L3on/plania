@@ -34,6 +34,8 @@ export type CleanInstall = {
   setupCode: string | null;
   base: string;
   cookie: string;
+  /** What the sign-in answered to the page (PLA-394). */
+  pageKey: string;
   project: string;
   ticket: string;
   // PLA-I2-16: the step «Sí, empiecen» made, and what Aceptar did.
@@ -55,6 +57,7 @@ export function newCleanInstall(adminUrl: string, database: string): CleanInstal
     setupCode: null,
     base: "",
     cookie: "",
+    pageKey: "",
     project: "",
     ticket: "",
     step: "",
@@ -124,7 +127,7 @@ export async function startServer(w: CleanInstall): Promise<{ startupProblem: st
 export async function http(w: CleanInstall, method: string, route: string, body?: unknown): Promise<{ status: number; json: Json; text: string; headers: Headers }> {
   const res = await fetch(`${w.base}${route}`, {
     method,
-    headers: { "Content-Type": "application/json", ...(w.cookie ? { Cookie: w.cookie } : {}) },
+    headers: { "Content-Type": "application/json", ...(w.cookie ? { Cookie: w.cookie, "X-Plania-Page": w.pageKey } : {}), Origin: w.base },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -153,6 +156,7 @@ export async function login(w: CleanInstall): Promise<void> {
   w.cookie = "";
   const r = await http(w, "POST", "/api/login", { password: OWNER.password });
   if (r.status !== 204) throw new Error(`login refused (${r.status}): ${r.text}`);
+  w.pageKey = r.headers.get("x-plania-page") ?? "";
   w.cookie = (r.headers.get("set-cookie") ?? "").split(";")[0]!;
 }
 

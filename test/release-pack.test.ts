@@ -153,8 +153,8 @@ describe("release package", () => {
   });
 
   test("scripts referring to files that do not ship are dropped", () => {
-    const p = buyerPackageJson({ scripts: { start: "tsx scripts/dev.ts", seed: "tsx scripts/seed.ts", "dev:ui": "vite", build: "tsc && vite build" } });
-    assert.deepEqual(p.scripts, { start: "tsx scripts/dev.ts" });
+    const p = buyerPackageJson({ scripts: { start: "tsx scripts/dev.ts", seed: "tsx scripts/seed.ts", "dev:ui": "vite", build: "tsc && vite build", "camera:install": "playwright-core install chromium" } });
+    assert.deepEqual(p.scripts, { start: "tsx scripts/dev.ts", "camera:install": "playwright-core install chromium" });
   });
 });
 

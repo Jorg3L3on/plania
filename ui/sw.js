@@ -8,6 +8,9 @@ const CACHE = `plania-${VERSION}`;
 const PASS_THROUGH = ["/api/", "/mcp", "/hooks/", "/health"];
 
 self.addEventListener("install", (event) => {
+  // PLA-394: the browser does not even ask this worker about them. A page that is going away says so with a request, and
+  // some were lost on the way through here. Where it is not known, the worker lets them pass as before.
+  if (event.addRoutes) event.waitUntil(event.addRoutes(PASS_THROUGH.map((p) => ({ condition: { urlPattern: `${p}*` }, source: "network" }))).catch(() => undefined));
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });
 

@@ -58,9 +58,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // PLA-394: the browser's own Host goes on: the server compares it with the page that asks (a plain address here
+    // would send 127.0.0.1:3738 instead, and every write would look like another page's).
     proxy: {
-      "/api": "http://127.0.0.1:3738",
-      "/mcp": "http://127.0.0.1:3738",
+      "/api": { target: "http://127.0.0.1:3738", changeOrigin: false },
+      "/mcp": { target: "http://127.0.0.1:3738", changeOrigin: false },
     },
   },
 });

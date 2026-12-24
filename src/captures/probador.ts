@@ -4,15 +4,16 @@
 // PLA-I109-4: the before-and-after pass that used to run after finish (two copies, pairs, boxes, retakes) is gone:
 // the builder's photos, required by finish (src/captures/once.ts requireChangePhotos), are the photos.
 import { existsSync } from "node:fs";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { captureStills, projects, pullRequests, tasks, type Project, type Task } from "../db/schema.js";
+import { projects, tasks, type Project, type Task } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { changedFiles, DEFAULT_UI_GLOBS, uiFiles, type Muestra } from "./muestra.js";
 import { entregaRead } from "./prueba.js";
-import { imageUrl } from "./store.js";
+import { reelPhoto, stepLooks, type MiraFoto } from "./proof.js";
+import { stepHead } from "./version.js";
 import { preguntasOf, type QA } from "./preguntas.js";
-import { branchEndOf, oneBranchOf, ownCommitOf, stepRangeOf } from "../runner/one-branch.js";
+import { branchEndOf, oneBranchOf, stepRangeOf } from "../runner/one-branch.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 
 export type ProbadorState = {
@@ -55,15 +56,6 @@ async function load(db: Db, slug: string, key: string): Promise<{ p: Project; t:
   return t ? { p, t } : null;
 }
 
-/** PLA-I105-4: two commit names are the same commit: equal when both are whole, else the shorter (7 characters or
- * more) is the start of the longer. */
-export function sameSha(a: string | null | undefined, b: string | null | undefined): boolean {
-  const x = (a ?? "").trim().toLowerCase();
-  const y = (b ?? "").trim().toLowerCase();
-  if (x.length < 7 || y.length < 7) return false;
-  return x.length === y.length ? x === y : x.length < y.length ? y.startsWith(x) : x.startsWith(y);
-}
-
 /** PLA-97: the datos of the initiative's earlier accepted steps (Merged, Released or Done), in step order; none for a
  * standalone ticket. PLA-I73-2: a step delivered and still In review counts too, since a stacked step carries its code. */
 export async function earlierDatos(db: Db, t: Pick<Task, "id" | "parentId" | "projectId">): Promise<string[]> {
@@ -80,9 +72,6 @@ export async function earlierDatos(db: Db, t: Pick<Task, "id" | "parentId" | "pr
 
 // ---- The read El Probador draws (GET /api/projects/:slug/probador/:key)
 
-// PLA-I105-4: a photo the builder took of its own copy while building (a look), the newest per view and size.
-// current: taken with nothing uncommitted, at the step's last commit (when that commit is known).
-export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; width: number | null; height: number | null; part: { x: number; y: number; w: number; h: number } | null; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
 export type ProbadorRead = {
   key: string;
   muestra: Muestra | null;
@@ -151,54 +140,27 @@ async function stepGitOf(db: Db, p: Project, t: Task, known: string | null, deps
   return v;
 }
 
-/** The step's last commit as Plania's own records know it: the range finish wrote, else its open pull request's head. */
-async function knownHead(db: Db, t: Task): Promise<string | null> {
-  const to = (await stepRangeOf(db, t.id))?.to;
-  if (to) return to;
-  const [pr] = await db.select({ head: pullRequests.headSha }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), eq(pullRequests.state, "open"))).orderBy(desc(pullRequests.updatedAt)).limit(1);
-  return pr?.head ?? null;
-}
-
-const VP_ORDER = (vp: string) => (vp === "desktop" ? 0 : vp === "phone" ? 1 : 2);
-
 export async function probadorRead(db: Db, slug: string, key: string, deps: ProbadorReadDeps = {}): Promise<ProbadorRead | null> {
   const got = await load(db, slug, key);
   if (!got) return null;
   const { t } = got;
   // PLA-I105-4: the builder's looks, and whether the step touches the screen. Git is read only when the stored kind
   // of change does not say, or when photos need the step's last commit and no record has it.
-  const lookRows = await db
-    .select()
-    .from(captureStills)
-    .where(and(eq(captureStills.taskId, t.id), eq(captureStills.side, "mira"), eq(captureStills.status, "ok")))
-    .orderBy(desc(captureStills.takenAt))
-    .catch(() => []);
   let toca: boolean | null = t.cambio ? t.cambio === "se_ve" : null;
-  let head: string | null = null;
-  try {
-    head = await knownHead(db, t);
-    if (toca === null || (!head && lookRows.length)) {
-      const g = await stepGitOf(db, got.p, t, head, deps);
-      head = g.head;
-      if (toca === null && g.files) toca = uiFiles(g.files, got.p.settings?.capture?.ui_globs ?? DEFAULT_UI_GLOBS).length > 0;
+  const mira = await stepLooks(db, slug, t.id, async (looks) => {
+    let head: string | null = null;
+    try {
+      head = await stepHead(db, t);
+      if (toca === null || (!head && looks)) {
+        const g = await stepGitOf(db, got.p, t, head, deps);
+        head = g.head;
+        if (toca === null && g.files) toca = uiFiles(g.files, got.p.settings?.capture?.ui_globs ?? DEFAULT_UI_GLOBS).length > 0;
+      }
+    } catch {
+      // unknown stays unknown
     }
-  } catch {
-    // unknown stays unknown
-  }
-  // PLA-I109-1: after a join the step's head is the commit the join made on the initiative's branch; a clean look of
-  // the step's own commit is current for it.
-  const own = head ? await ownCommitOf(db, t.id, head).catch(() => null) : null;
-  const isCurrent = (commit: string | null) => !head || sameSha(commit, head) || (!!own && sameSha(commit, own));
-  const seen = new Set<string>();
-  const mira: MiraFoto[] = lookRows
-    .filter((r) => {
-      const id = `${r.pageKey}\n${r.viewport}`;
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    })
-    .map((r) => ({ id: r.id, key: r.pageKey, label: r.pageLabel, path: r.path, viewport: r.viewport, image_url: imageUrl(slug, r.id), width: r.width, height: r.height, part: r.part ?? null, commit: r.commit, dirty: r.dirty, taken_at: r.takenAt.toISOString(), current: !r.dirty && isCurrent(r.commit) }))
-    .sort((a, b) => a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport) || a.viewport.localeCompare(b.viewport, "en"));
+    return head;
+  });
   const m = t.muestra ?? null;
   return { key: t.key, muestra: m, state: t.probador ?? null, entrega: entregaRead(slug), preguntas: await preguntasOf(db, got.p, t), toca_pantalla: toca, mira };
 }
@@ -212,17 +174,8 @@ export async function releaseReel(db: Db, projectId: string, slug: string, ticke
   for (const tk of tickets.slice(0, 20)) {
     const [t] = await db.select({ id: tasks.id, cambio: tasks.cambio, muestra: tasks.muestra, seVe: tasks.seVe }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.key, tk.key))).limit(1);
     if (!t?.muestra || t.seVe === false || t.cambio === "no_se_ve") continue;
-    const rows = await db
-      .select()
-      .from(captureStills)
-      .where(and(eq(captureStills.taskId, t.id), eq(captureStills.viewport, "desktop"), eq(captureStills.side, "mira"), eq(captureStills.status, "ok"), eq(captureStills.dirty, false)))
-      .orderBy(desc(captureStills.takenAt));
-    for (const v of t.muestra.vistas) {
-      const d = rows.find((r) => r.pageKey === v.key || r.path === v.path);
-      if (!d) continue;
-      out.push({ key: tk.key, title: tk.title, label: v.label, image_url: imageUrl(slug, d.id), part: d.part ?? null, width: d.width, height: d.height });
-      break;
-    }
+    const d = await reelPhoto(db, slug, t);
+    if (d) out.push({ key: tk.key, title: tk.title, label: d.label, image_url: d.image_url, part: d.part, width: d.width, height: d.height });
   }
   return out;
 }

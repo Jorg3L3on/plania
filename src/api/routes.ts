@@ -1,6 +1,6 @@
+import { answerReviewHere } from "./company-decisions.js";
 import { Hono, type Context } from "hono";
 import { alcanceOf } from "../captures/codigo-real.js";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
 import { asc, desc, eq, sql } from "drizzle-orm";
@@ -14,7 +14,8 @@ import { clearLightSettings, lightSettingsView, saveLightSettings, testLight } f
 import { clearFailures, noteFailure, waitSeconds } from "../auth/login-limit.js";
 import { storedPasswordHash } from "../install-state.js";
 import { LANGUAGES, installLanguage, languageChosen, saveLanguage } from "../language.js";
-import { SESSION_COOKIE, createSession, sessionCookieOptions, verifySession } from "../auth/session.js";
+import { endAll, endOne } from "../auth/revoked.js";
+import { endSession, hasSession, sessionIn, sessionParts, startSession } from "../auth/session.js";
 import { issueToken, listTokens, revokeToken, TOKEN_SCOPES } from "../auth/tokens.js";
 import { withDb, type Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
@@ -145,7 +146,7 @@ api.post("/login", async (c) => {
     return c.json({ error: "INVALID_PASSWORD" }, 401);
   }
   clearFailures(LOGIN_DOOR);
-  setCookie(c, SESSION_COOKIE, createSession(), sessionCookieOptions(c.req.raw));
+  startSession(c);
   return c.body(null, 204);
 });
 
@@ -171,7 +172,7 @@ api.post("/first-start", async (c) => {
     const { status, ...rest } = out;
     return c.json(rest, status);
   }
-  setCookie(c, SESSION_COOKIE, createSession(), sessionCookieOptions(c.req.raw));
+  startSession(c);
   return c.json(out, 201);
 });
 
@@ -184,8 +185,12 @@ api.use("/first-start/machine-check", async (c, next) => {
 });
 api.route("/first-start/machine-check", machineCheckRoutes());
 
-api.post("/logout", (c) => {
-  deleteCookie(c, SESSION_COOKIE, { path: "/", secure: sessionCookieOptions(c.req.raw).secure });
+// PLA-394: the session is over on the server too, so a copy of its cookie opens nothing. Only Plania's page ends it: who
+// has just the cookie gets it taken from his own browser.
+api.post("/logout", async (c) => {
+  const s = hasSession(c) ? sessionParts(sessionIn(c.req.header("Cookie"))?.value) : null;
+  if (s) await withDb((db) => endOne(db, s));
+  endSession(c);
   return c.body(null, 204);
 });
 
@@ -195,7 +200,7 @@ function delegationAuth(c: Context): Response | null {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) {
     return c.json({ error: "FORBIDDEN", hint: "the kill switch is the screen only" }, 403);
   }
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return null;
 }
 
@@ -248,11 +253,17 @@ api.get("/language", (c) => c.json({ language: installLanguage(), chosen: langua
 
 // Everything below needs a valid session.
 api.use("*", async (c, next) => {
-  if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
+  if (!hasSession(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
   return next();
 });
 
 api.get("/session", (c) => c.body(null, 204));
+// PLA-394: every session on every device is over, this one too.
+api.post("/sessions/end-all", async (c) => {
+  await withDb((db) => endAll(db));
+  endSession(c);
+  return c.body(null, 204);
+});
 
 // PLA-I2-10: the owner changes the language in Plomería; the brief follows.
 api.put("/language", async (c) => {
@@ -656,6 +667,13 @@ api.post("/projects/:slug/questions/:id/answer", async (c) => {
   const parsed = z.object({ answer: z.string().trim().min(1), decision_text: z.string().trim().optional() }).strict().safeParse(raw);
   if (!parsed.success) return c.json({ error: "INVALID_BODY" }, 400);
   try {
+    // PLA-I125-4: a final review is answered about one version, whatever door the answer comes by.
+    const review = await withDb((db) => answerReviewHere(db, c.req.param("id"), parsed.data.answer));
+    if (review) {
+      if (!("error" in review)) return c.json(review);
+      const { status, ...rest } = review;
+      return c.json(rest, status);
+    }
     const result = await withDb((db) =>
       answer(
         db,
@@ -781,7 +799,8 @@ api.get("/events", (c) =>
     const unsubscribe = bus.subscribe((event) => {
       void stream.writeSSE({ event: "change", data: JSON.stringify(event) });
     });
-    const heartbeat = setInterval(() => void stream.writeSSE({ event: "ping", data: "{}" }), HEARTBEAT_MS);
+    // A session that ended (PLA-394) hears nothing more.
+    const heartbeat = setInterval(() => void (hasSession(c) ? stream.writeSSE({ event: "ping", data: "{}" }) : stream.abort()), HEARTBEAT_MS);
     await stream.writeSSE({ event: "ready", data: "{}" });
     // Keep the stream open until the browser goes away.
     await new Promise<void>((resolve) =>

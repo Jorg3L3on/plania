@@ -18,7 +18,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, auditRuns, blockers, envStates, projects, pullRequests, questions, tasks, threadMessages, type Project } from "../db/schema.js";
-import { actOnDecision, type DecisionDone, type DecisionRefusal } from "../api/company-decisions.js";
+import { actOnDecision, answerReviewHere, type DecisionDone, type DecisionRefusal } from "../api/company-decisions.js";
 import { createPoTicket, pickNext, projectPo, startTeammateNow } from "../api/company-actions.js";
 import { threadAction } from "../api/thread-actions.js";
 import { ToolError } from "../mcp/errors.js";
@@ -356,7 +356,10 @@ export const REGISTRY: Record<ActionId, ActionDef> = {
         if (l.kind !== "question") return { error: "STALE", hint: "not a question" };
         const text = typeof input.option === "number" ? l.options[input.option - 1] : String(input.text ?? "");
         if (!text) return { error: "INVALID_OPTION", hint: "That option is not on the question." };
-        await answer(db, { project: t.project, question_id: t.id!, answer: text }, ctxOf("answer"));
+        // PLA-I125-7: a final review is answered about one version: the brief names none, so it can only be opened.
+        const review = await answerReviewHere(db, t.id!, text);
+        if (review && "error" in review) return { error: review.error, hint: review.hint };
+        if (!review) await answer(db, { project: t.project, question_id: t.id!, answer: text }, ctxOf("answer"));
         return { line: outLines(lang).answered(text), result: { answer: text } };
       }),
   },

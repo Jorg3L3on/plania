@@ -156,7 +156,6 @@ const ALLOWED: Record<string, string> = {
   "src/mcp/stage-docs.ts|cuando": "vague answers in both languages",
   "src/runner/packs.ts|cu[aá]ndo": "the When: line of a skill pack, both languages",
   "src/runner/retro.ts|contraseña": "secret redaction words, both languages",
-  "src/mcp/visual-check.ts|visual(?:es": "PLA-I74-11: which checks are visual, words in both languages; finds no ticket or note",
   "src/mcp/visual-proof.ts|sin (medir": "PLA-I105-3: tells a builder's question that asks to accept a screen unseen, words in both languages; finds no ticket or note",
   "src/sketches/twins.ts|api externa": "PLA-I86-3: tells that an idea names an outside service, words in both languages; finds no ticket or note",
   "src/camino/key-health.ts|venci": "PLA-I92-11: tells an expired key from a service's own refusal text, words in both languages; finds no ticket or note",
@@ -164,15 +163,16 @@ const ALLOWED: Record<string, string> = {
   "src/captures/not-found.ts|no existe": "PLA-I92-3: the same not-found title words («la página no existe»); finds no ticket or note",
   "src/captures/access.ts|respondi": "PLA-I108-4: tells a crashed or refused view from a photo run's own error words, both languages; finds no ticket or note",
   "src/captures/access.ts|demasiados intentos": "PLA-346: tells a sign-in the machine failed from a photo run's own error words, both languages; finds no ticket or note",
+  "src/runner/close.ts|l[ií]neas?|lines?": "PLA-I125-7: reads the file and line of a reviewer's finding, written in either language; finds no ticket or note",
   "src/mcp/ask-guard.ts|reemplaz": "PLA-337: tells a question that asks the owner to rewrite pushed commits, words in both languages; finds no ticket or note",
 };
 
 test("check 5: no server code finds a ticket or a note by a Spanish sentence, apart from the listed fallbacks and markers", () => {
   const found = lookupsUnder(path.resolve(import.meta.dirname, ".."));
-  const unexplained = found.filter((l) => !Object.keys(ALLOWED).some((k) => k.split("|")[0] === l.file && l.text.includes(k.split("|")[1]!)));
+  const unexplained = found.filter((l) => !Object.keys(ALLOWED).some((k) => k.split("|")[0] === l.file && l.text.includes(k.slice(k.indexOf("|") + 1))));
   assert.deepEqual(unexplained.map((l) => `${l.file}:${l.line} ${l.text.slice(0, 80)}`), []);
   // The list only names places that are still there.
-  for (const k of Object.keys(ALLOWED)) assert.ok(found.some((l) => k.split("|")[0] === l.file && l.text.includes(k.split("|")[1]!)), `stale allow-list entry ${k}`);
+  for (const k of Object.keys(ALLOWED)) assert.ok(found.some((l) => k.split("|")[0] === l.file && l.text.includes(k.slice(k.indexOf("|") + 1))), `stale allow-list entry ${k}`);
 });
 
 test("check 5: markers read in both languages", () => {

@@ -10,6 +10,7 @@ import type { Decision, OrgProject } from "@/lib/api";
 import { AQUI_WORDS, answerAt, isDelivery, nextWaiting, waitingOn, waitLine } from "@/lib/aqui";
 import { hrefOf, linkTo, type Tab } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
+import { useLlegar } from "@/lib/use-llegar";
 import type { CorrienteActs } from "./acts";
 import { Label } from "./parts";
 import { Pendiente, type PendLinks } from "./pendiente";
@@ -35,12 +36,7 @@ export const Aqui = ({ p, k, decisions, acts, skip = [], asksOnly = false, frame
   const focus = new URLSearchParams(useLocation().search).get("decision");
   const box = useRef<HTMLElement | null>(null);
   const shown = list.some((d) => d.id === focus);
-  useEffect(() => {
-    if (!shown || !focus) return;
-    const el = box.current?.querySelector<HTMLElement>(`[data-aqui="${CSS.escape(focus)}"]`);
-    el?.scrollIntoView({ block: "nearest" });
-    el?.querySelector<HTMLElement>("button, a, input, textarea")?.focus({ preventScroll: true });
-  }, [shown, focus]);
+  useLlegar(box, shown ? `[data-aqui="${CSS.escape(focus!)}"]` : null, "nearest", (el) => el.querySelector<HTMLElement>("button, a, input, textarea")?.focus({ preventScroll: true }));
   if (!acts || list.length === 0) return null;
   return (
     <section className="cor-aqui" ref={box} aria-label={w.waitsHere(list.length)} data-aqui-de={k}>
