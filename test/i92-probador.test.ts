@@ -174,9 +174,11 @@ describe("PLA-I92-3: a view on the not-found page is a failed photo", () => {
       { key: "ficha", label: "Ficha", path: "/titulos/tmdb/pelicula/603" },
       { key: "mal", label: "Ficha mal escrita", path: "/titulos/tmdb/movie/603" },
       { key: "compartir", label: "Compartir", path: "/compartir/titulo/<enlace>" },
-      // PLA-I92-3 (review): an empty search is a real page; a view with estado is never read as the not-found page.
+      // PLA-I92-3 (review): an empty search is a real page; a view with estado may say nothing was found. PLA-I125-7: it may not be the app's not-found page.
       { key: "buscar", label: "Buscar", path: "/buscar" },
       { key: "estado", label: "Estado", path: "/compartir/titulo/<enlace>", empty_ok: true },
+      { key: "vacio", label: "Vacío", path: "/buscar", empty_ok: true, estado: "sin resultados" },
+      { key: "perdida", label: "Perdida", path: "/compartir/titulo/<enlace>", empty_ok: true, estado: "página no encontrada" },
     ];
     const shot = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, commit: HEAD, branch: "jl/x", task_key: t.key, views, side: "mira", viewports: ["desktop"], actor: ctx.actor }, { launch: fakeBrowser(), fetch: (async () => new Response("ok")) as never, exec: fakeExec as never });
     const by = Object.fromEntries(shot.stills.map((s) => [s.page, s]));
@@ -188,7 +190,8 @@ describe("PLA-I92-3: a view on the not-found page is a failed photo", () => {
     assert.equal(by.compartir!.not_found, true);
     assert.match(by.compartir!.error!, /«no encontrada» \(Página no encontrada\)/);
     assert.equal(by.buscar!.status, "ok", "«No se encontraron películas» as a heading is the page's own empty state");
-    assert.equal(by.estado!.status, "ok", "empty_ok: the 200 page is never read as not-found");
+    assert.deepEqual([by.estado!.status, by.estado!.not_found], ["error", true], "the not-found page is not the state it promised");
+    assert.deepEqual([by.vacio!.status, by.perdida!.status], ["ok", "ok"], "an empty list, and the not-found page when that is what is shown");
   });
 
 });

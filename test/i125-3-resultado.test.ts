@@ -3,7 +3,7 @@
 // thinks (the list, the comparison of two values, who may propose) is tested without a browser.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -25,7 +25,7 @@ const { finalResult } = await import("../src/captures/proof.js");
 const { compare, confirm, judge } = await import("../src/captures/veredicto/comprobar.js");
 const { askedOfStep, askedOfSteps, namesIn, onlyShows } = await import("../src/captures/veredicto/pedido.js");
 const { MAX_PROPOSALS, proposeFindings } = await import("../src/captures/veredicto/proponer.js");
-const { settleVerdict, testInRoom, verdictLine } = await import("../src/captures/veredicto/ronda.js");
+const { readRound, settleVerdict, testInRoom, verdictLine } = await import("../src/captures/veredicto/ronda.js");
 
 type Json = Record<string, any>;
 const skip = !supported("stills") && "no Chrome on this system";
@@ -87,7 +87,7 @@ async function reviewer(i: Json, role = "qa", queued = true): Promise<Json> {
   await raw.query("insert into agents (slug, name, role, kind, adapter, project_id, role_template) select $1, $1, $2, 'bot', 'claude_code', id, $2 from projects where slug = 'zigzag' on conflict (slug) do nothing", [`${role}-zig`, role]);
   const run = (await raw.query("insert into agent_runs (agent_id, project_id, role, status, summary) select id, project_id, role_template, 'ok', '' from agents where slug = $1 returning id", [`${role}-zig`])).rows[0].id as string;
   if (queued) await ev(i.key, "close.qa_queued", { run_id: run, commit: i.room.commit });
-  return { actor: { agent: `${role}-zig`, session_id: runSession(run) } };
+  return { actor: { agent: `${role}-zig`, session_id: "whatever-it-says" }, runSession: runSession(run) };
 }
 const propose = (i: Json, ctx: Json, proposals: Json[]) => proposeFindings(db, { project: "zigzag", key: i.key, proposals } as never, ctx as never);
 
@@ -298,9 +298,31 @@ describe("the result of an initiative", { skip, concurrency: 3 }, () => {
     assert.equal(await code(propose(i, { actor: { agent: "qa-zig", session_id: "s-qa" } }, [good])), "REVIEWER_ONLY", "a name is not a run");
     assert.equal(await code(propose(i, await reviewer(i, "taller"), [good])), "REVIEWER_ONLY", "a builder's run");
     const qa = await reviewer(i);
+    assert.equal(await code(propose(i, { actor: { agent: "qa-zig", session_id: qa.runSession } }, [good])), "REVIEWER_ONLY", "a session id anybody can write is not a run either");
     assert.equal(await code(propose(i, qa, [{ asked: "Z-99", kind: "covered" }])), "ASKED_NOT_FOUND");
     await propose(i, qa, Array.from({ length: MAX_PROPOSALS - 1 }, () => good));
     assert.equal(await code(propose(i, qa, [good, good])), "TOO_MANY_PROPOSALS");
+  });
+
+  test("PLA-I125-7: a newer round never takes away what was confirmed on the one before; without its pages it is counted", { timeout: 120_000 }, async () => {
+    const i = await initiative("/ficha", sha("7"));
+    const v = await round(i);
+    const asked = v.items.find((x) => x.name === "Contra la crítica")!.key;
+    const qa = await reviewer(i);
+    const first = i.room;
+    await propose(i, qa, [{ asked, kind: "covered" }]);
+    const kept = (await raw.query("select payload from events where task_key = $1 and type = 'close.proposed'", [i.key])).rows[0].payload.kept.length as number;
+    // The branch moved and a second round ran before the first one's reviewer ended.
+    const id = (await raw.query("insert into capture_rooms (project_id, task_id, commit, state, path) select project_id, id, $2, 'ready', $3 from tasks where id = $1 returning id", [i.id, sha("8"), TMP])).rows[0].id as string;
+    await round({ ...i, room: { ...first, id, commit: sha("8") } });
+    assert.ok(readRound("zigzag", i.key, { room: first.id, commit: first.commit }), "the first one's pages are still there");
+    const done = (await settle(i, "ran"))!;
+    assert.equal(done.dropped, kept ? 0 : 1);
+    assert.equal(readRound("zigzag", i.key, { room: id, commit: sha("8") })?.room, id, "ending it leaves the newer one");
+    // Ended with nothing left of its pages: what was confirmed is counted as dropped.
+    await raw.query("insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'close.proposed', '{}'::jsonb, $2::jsonb from tasks where id = $1", [i.id, JSON.stringify({ room: id, commit: sha("8"), kept: [{ kind: "covered", asked, id: "x", sentence: "s", viewports: [], still: null, part: null, by: "reviewer" }], dropped: 0 })]);
+    for (const f of readdirSync(path.join(process.env.PLANIA_CAPTURES_DIR!, "zigzag"))) if (f.includes(id)) rmSync(path.join(process.env.PLANIA_CAPTURES_DIR!, "zigzag", f));
+    assert.equal((await settle({ ...i, room: { ...first, id, commit: sha("8") } }, "ran"))!.dropped, 1);
   });
 
   test("a page the change broke is said; a copy that never answered is not blamed on the change", { timeout: 120_000 }, async () => {

@@ -1524,6 +1524,8 @@ export type StillProof = {
   /** A picture handed in by whoever builds, not taken by Plania's camera: it is proof of no version. */
   given?: true;
 };
+// The closed list of src/captures/reasons.ts, as migration 0113 wrote it (test/i125-7-esquema.test.ts holds the three to one).
+const REASON_LIST = "'camera_not_ready', 'camera_crashed', 'setup_failed', 'data_failed', 'page_error', 'page_not_found', 'login_required', 'wrong_address', 'change_broke_page'";
 export const captureStills = pgTable(
   "capture_stills",
   {
@@ -1560,7 +1562,6 @@ export const captureStills = pgTable(
     // PLA-I125-1 (migration 0113): the room it was taken in; null for a builder's look and for the Mapa.
     roomId: uuid("room_id").references((): AnyPgColumn => captureRooms.id, { onDelete: "set null" }),
     // PLA-I125-1: why a failed still failed (src/captures/reasons.ts), and what was shot (the camera writes both).
-    // Migration 0113 also holds reason to the closed list.
     reason: text("reason").$type<FailureReason>(),
     proof: jsonb("proof").$type<StillProof>(),
   },
@@ -1572,6 +1573,9 @@ export const captureStills = pgTable(
     check("capture_stills_status_check", sql`${t.status} in ('ok', 'error')`),
     // PLA-I105-1: desktop, phone, or a name from the project's settings.capture.viewports.
     check("capture_stills_viewport_check", sql`${t.viewport} ~ '^[a-z][a-z0-9-]{0,23}$'`),
+    // PLA-I125-7: as migration 0113 made them.
+    index("capture_stills_room_idx").on(t.roomId).where(sql`${t.roomId} is not null`),
+    check("capture_stills_reason_check", sql`${t.reason} is null or ${t.reason} in (${sql.raw(REASON_LIST)})`),
     check("capture_stills_file_check", sql`(${t.status} = 'ok') = (${t.file} is not null)`),
   ],
 );
@@ -1609,6 +1613,8 @@ export const captureRooms = pgTable(
     index("capture_rooms_task_idx").on(t.taskId, t.createdAt),
     check("capture_rooms_commit_check", sql`${t.commit} ~ '^[0-9a-f]{40}$'`),
     check("capture_rooms_state_check", sql`${t.state} in ('preparing', 'ready', 'failed', 'expired')`),
+    check("capture_rooms_reason_check", sql`${t.reason} is null or ${t.reason} in (${sql.raw(REASON_LIST)})`),
+    check("capture_rooms_owner_check", sql`${t.owner} is null or ${t.owner} in ('camera', 'setup', 'data', 'change')`),
     check("capture_rooms_failed_check", sql`(${t.reason} is null) = (${t.owner} is null) and (${t.state} <> 'failed' or ${t.reason} is not null)`),
   ],
 );

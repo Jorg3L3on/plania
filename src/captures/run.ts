@@ -17,7 +17,7 @@ import { launchCamera } from "./camara/playwright.js";
 import { CameraFailure, READY_TIMEOUT_MS, type BrowserPage, type LaunchBrowser, type Nav, type Proof, type SavedCookie, type Waiting } from "./camara/tipos.js";
 import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
-import { notFoundOf, PAGE_HEADS_SCRIPT, pageSaysNotFound, type PageHeads } from "./not-found.js";
+import { notFoundOf, notFoundUnder, PAGE_HEADS_SCRIPT, pageSaysNotFound, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";
 import { runEnv } from "../runner/run-env.js";
 import { defineWords, say } from "../words.js";
@@ -45,6 +45,7 @@ export const RUN_WORDS = defineWords({
     } as Record<Waiting["kind"], string>,
     blank: (error: string) => `la pantalla quedó en blanco (${error})`,
     asksLogin: (path: string) => `${path} pidió entrar`,
+    refused: (path: string, status: number) => `${path} no dejó pasar a la cuenta de prueba (${status})`,
     loginAgain: (path: string) => `${path} pidió entrar otra vez`,
     noMatch: (path: string, follow: string) => `En ${path} no hay nada que coincida con ${follow}`,
     leaves: (follow: string) => `${follow} lleva fuera de la copia de prueba`,
@@ -91,6 +92,7 @@ export const RUN_WORDS = defineWords({
     } as Record<Waiting["kind"], string>,
     blank: (error: string) => `the screen came out blank (${error})`,
     asksLogin: (path: string) => `${path} asked to sign in`,
+    refused: (path: string, status: number) => `${path} did not let the test account in (${status})`,
     loginAgain: (path: string) => `${path} asked to sign in again`,
     noMatch: (path: string, follow: string) => `On ${path} nothing matches ${follow}`,
     leaves: (follow: string) => `${follow} leads outside the test copy`,
@@ -218,7 +220,8 @@ export type CaptureInput = {
 // A muestra's view as a page to shoot: the page fields plus what to do on it before the still.
 // PLA-I82-4: scroll, a CSS selector of the part to bring into view before the photo.
 // PLA-I92-3 (review): empty_ok: the view shows a state on purpose (a muestra view with estado, an empty-state still),
-// so a 200 page is never read as the not-found page; a 404 status still is.
+// so its words for an empty list are never read as the not-found page. The app's own not-found page still is, unless
+// that is the state the view shows (PLA-I125-7, notFoundUnder).
 // PLA-I114-5: not_found_heading: a short first heading that says not-found also fails the photo (the Mapa's photos).
 // PLA-383: must_load: kept for the callers that send it; since PLA-I125-2 no page still loading is photographed.
 export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean; must_load?: boolean; estado?: string };
@@ -250,6 +253,8 @@ class LoginAgain extends CameraFailure {
     super("login_required", message);
   }
 }
+/** A session the app no longer knows (401) is signed in once more; an account without the right (403) is not. */
+const refusedLogin = (pg: ViewPage, message: string, again: boolean): CameraFailure => (pg.session && again ? new LoginAgain(message) : new CameraFailure("login_required", message));
 // PLA-I74-10: the photo was of another page than the one the view declares.
 class WrongPage extends CameraFailure {
   constructor(
@@ -408,11 +413,13 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     const answered = (status: number | null) => {
       // PLA-I92-3: a 404 is the not-found page, a failed photo with its own reason.
       if (status === 404) throw new NotFound(w.notFound(pg.path, "404"));
+      // PLA-I125-7: refused to the account that opened it: the setup's, which redelivering the same code never fixes.
+      if (status === 401 || status === 403) throw refusedLogin(pg, w.refused(pg.path, status), status === 401);
       if (status !== null && status >= 400) throw new CameraFailure("page_error", w.answered(pg.path, status));
       if (pg.session && login && new URL(nav.url).pathname === login) throw new LoginAgain(w.loginAgain(pg.path));
     };
     answered(nav.status);
-    if (!page.settle) return lost();
+    if (!page.settle) return real();
     await ready(page.settle(readyMs));
     // The page's own script may have taken the browser on (a sign-in, an error page) once it had opened.
     const now = page.proof?.();
@@ -420,14 +427,18 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
       nav = { status: now.http_status, url: await page.evaluate<string>("location.href") };
       answered(nav.status);
     }
+    await real();
+  };
+  const real = async () => {
     await lost();
+    // PLA-I125-7: some apps draw the sign-in in place, at the address that was asked for.
+    if (pg.session && (await page.evaluate<boolean>(SIGN_IN_FORM_SCRIPT).catch(() => false)) === true) throw new LoginAgain(w.asksLogin(pg.path));
   };
   // PLA-I92-3 (guided test 7): an app answers 200 with its not-found page too (Next's notFound() once streaming began);
   // its title or heading says so.
   const lost = async () => {
-    if (pg.empty_ok) return;
     const heads = await page.evaluate<PageHeads>(PAGE_HEADS_SCRIPT).catch(() => null);
-    const nf = notFoundOf(heads, { heading: !!pg.not_found_heading }) ?? pageSaysNotFound(heads);
+    const nf = pg.empty_ok ? notFoundUnder(pg.estado, heads) : (notFoundOf(heads, { heading: !!pg.not_found_heading }) ?? pageSaysNotFound(heads));
     if (nf) throw new NotFound(w.notFound(pg.path, nf));
   };
   let nav: Nav = { status: null, url: base + bare };
@@ -528,6 +539,16 @@ async function whiteScreen(page: BrowserPage): Promise<string | null> {
   return say(RUN_WORDS).blank(error.slice(0, 160));
 }
 const BLANK_SCRIPT = `!((document.body && document.body.innerText) || '').trim() && !document.querySelector('img, svg, canvas, video, iframe')`;
+/** PLA-I125-7: a sign-in form and nothing else to fill in: who you are and one password. A form that changes a password or
+ *  adds an account asks for more. */
+const SIGN_IN_FORM_SCRIPT = `(() => { /* __planiaSignIn */
+  const seen = (e) => !e.checkVisibility || e.checkVisibility();
+  return [...document.querySelectorAll('input[type=password]')].filter(seen).some((p) => {
+    if (!p.form) return false;
+    const fields = [...p.form.querySelectorAll('input, select, textarea')].filter((e) => seen(e) && !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox'].includes(e.type));
+    return fields.length === 2 && fields[1] === p && ['text', 'email', 'tel'].includes(fields[0].type) && !fields[0].readOnly && !fields[0].disabled;
+  });
+})()`;
 const ASKS_PASSWORD_SCRIPT = `[...document.querySelectorAll('input[type=password]')].some((e) => !e.checkVisibility || e.checkVisibility())`;
 
 /** PLA-I115-1: the paths of the page's links on its own origin, without repeats. */

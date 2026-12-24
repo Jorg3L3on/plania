@@ -5,7 +5,7 @@
 //   settleVerdict(db, ...)   the round is over: what the reviewer proposed and the page confirmed goes in, and the Done
 //                            when items that only ask for a thing to be there are closed by the item about it
 // Nothing here stops a close or sends a step back: the owner decides with the result in front of him.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
@@ -57,21 +57,34 @@ export function verdictLine(v: Verdict): string {
   return w.count(c.total, c.there, c.half, c.missing, c.unsure) + (v.reviewer === "none" ? ` ${w.noReviewer}` : "");
 }
 
-/** The last round of an initiative, whole: one file each, written over by the next round. */
-const roundFile = (slug: string, key: string) => path.join(capturesDir(), slug, `ronda-${key.replace(/[^A-Za-z0-9-]/g, "_")}.json`);
-export function readRound(slug: string, key: string, commit: string): Round | null {
+/** A round, whole: one file per room, so a newer round never writes over one whose reviewer has not finished
+ *  (PLA-I125-7). Ending a round removes the older ones of its initiative. */
+const roundPrefix = (key: string) => `ronda-${key.replace(/[^A-Za-z0-9-]/g, "_")}.`;
+const roundFile = (slug: string, key: string, room: string) => path.join(capturesDir(), slug, `${roundPrefix(key)}${room}.json`);
+export function readRound(slug: string, key: string, v: { room: string | null; commit: string }): Round | null {
+  if (!v.room) return null;
   try {
-    const r = JSON.parse(readFileSync(roundFile(slug, key), "utf8")) as Round;
-    return sameCommit(r.commit, commit) ? r : null;
+    const r = JSON.parse(readFileSync(roundFile(slug, key, v.room), "utf8")) as Round;
+    return r.room === v.room && sameCommit(r.commit, v.commit) ? r : null;
   } catch {
     return null;
   }
 }
 function keepRound(slug: string, key: string, r: Round): void {
-  const file = roundFile(slug, key);
+  const file = roundFile(slug, key, r.room);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, JSON.stringify(r), { mode: 0o600 });
   renameSync(`${file}.tmp`, file);
+}
+
+function dropOlderRounds(slug: string, key: string, room: string): void {
+  try {
+    const dir = path.join(capturesDir(), slug);
+    const at = statSync(roundFile(slug, key, room)).mtimeMs;
+    for (const f of readdirSync(dir)) if (f.startsWith(roundPrefix(key)) && f.endsWith(".json") && statSync(path.join(dir, f)).mtimeMs < at) rmSync(path.join(dir, f), { force: true });
+  } catch {
+    // nothing kept, or somebody else took it away
+  }
 }
 
 /** Browsers shared by a round's captures, so an account signs in once. */
@@ -187,12 +200,17 @@ export async function proposedOn(db: Db, initiativeId: string, room: string | nu
 
 /** Ends the round of this commit. extraDropped: claims about the screen in the reviewer's report, which nothing confirmed. */
 export async function settleVerdict(db: Db, p: Project, i: { id: string; key: string }, commit: string, reviewer: Exclude<ReviewerState, "pending">, ctx: Ctx, extraDropped = 0): Promise<Verdict | null> {
-  const had = await verdictAt(db, i.id, commit);
-  if (!had || had.reviewer !== "pending") return had;
-  const round = had.error ? null : readRound(p.slug, i.key, commit);
-  const got = await proposedOn(db, i.id, had.room);
-  const v: Verdict = { ...had, reviewer, dropped: got.dropped + extraDropped, items: round && got.kept.length ? judge(round.asked, round.readings, got.kept, round.unopened) : had.items };
-  await writeTx(db, p, ctx, async (tx, emit) => {
+  const open = await verdictAt(db, i.id, commit);
+  if (!open || open.reviewer !== "pending") return open;
+  const v = await writeTx(db, p, ctx, async (tx, emit): Promise<Verdict> => {
+    // The same lock propose_findings takes: a proposal is in this ending or was refused, never in between.
+    await tx.execute(sql`select 1 from tasks where id = ${i.id} for update`);
+    const had = (await verdictAt(tx as unknown as Db, i.id, commit)) ?? open;
+    if (had.reviewer !== "pending") return had;
+    const round = had.error ? null : readRound(p.slug, i.key, had);
+    const got = await proposedOn(tx as unknown as Db, i.id, had.room);
+    // Without what the round read nothing can go in, and it is counted instead of lost.
+    const v: Verdict = { ...had, reviewer, dropped: got.dropped + extraDropped + (round ? 0 : got.kept.length), items: round && got.kept.length ? judge(round.asked, round.readings, got.kept, round.unopened) : had.items };
     await emit(VERDICT_EV, i, v);
     // Each Done when item, by the verdict's item about it and by nothing else.
     const w = say(ROUND_WORDS);
@@ -220,7 +238,9 @@ export async function settleVerdict(db: Db, p: Project, i: { id: string; key: st
         }
       }
     }
+    return v;
   });
+  if (v.room) dropOlderRounds(p.slug, i.key, v.room);
   return v;
 }
 

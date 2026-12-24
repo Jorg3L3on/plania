@@ -3,8 +3,8 @@
 // app answers 200 with its not-found page when notFound() runs after streaming began, so the HTTP status alone does
 // not tell. These read the page's own words: its title, its first headings and Next's default 404 markup. The body is
 // never read: a page may well say «no encontramos citas» about its own data. PLA-I92-3 (review): only the 404 status,
-// Next's marker and the title decide; a view that shows a state on purpose (estado, an empty-state still) is never
-// read this way (ViewPage.empty_ok).
+// Next's marker and the title decide; a view that shows a state on purpose (estado, an empty-state still) is read with
+// more care (notFoundUnder).
 // PLA-383: Next's marker is also <meta name="next-error" content="not-found">, which it adds when notFound() ran. An
 // app's /admin answered 200, kept its own title and showed a 404 with no heading: only the marker told.
 
@@ -46,6 +46,13 @@ export function pageSaysNotFound(t: PageHeads | null | undefined): string | null
   const first = (t?.heads ?? "").split("\n").map((x) => x.trim()).find(Boolean) ?? "";
   if (first.length > 60) return null;
   return /^(error\s*)?404\b(?!\s+[a-z])|(?<![a-záéíóúñ])(p[aá]gina|ruta) (no (fue )?encontrada|no existe)(?![a-záéíóúñ])|no (se )?encontr(amos|ó) (la|esta|esa) p[aá]gina|\bpage not found\b|\bpage (could not be found|does not exist|doesn't exist)\b/i.test(first) ? first : null;
+}
+
+/** PLA-I125-7: the same for a view that shows a state on purpose (estado). «No se encontraron películas» is that state, in
+ *  a title too; the app's own not-found page is not, unless the state is that very page. */
+export function notFoundUnder(estado: string | undefined, t: PageHeads | null | undefined): string | null {
+  const nf = t?.next404 ? "404" : (pageSaysNotFound(t) ?? pageSaysNotFound({ heads: t?.title }));
+  return nf && estado && (pageSaysNotFound({ heads: estado }) ?? notFoundOf({ title: estado })) ? null : nf;
 }
 
 const strip = (html: string) =>
