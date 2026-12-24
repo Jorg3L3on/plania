@@ -331,10 +331,10 @@ test("c: the screen draws the initiative's photos of the change as one gallery, 
   assert.equal(fotosCambio.fotosDeIniciativa({ key: "X", pasos: [] }), null, "nothing to show: no section");
   assert.equal(fotosCambio.fotosCambioWords("es").sinPantallaPaso("Reglas del cobro"), "«Reglas del cobro» no cambia ninguna pantalla: no hay foto que mirar.");
   const card = src("ui/src/components/corriente/pendiente.tsx");
-  assert.match(card, /\{d\.kind === "question" && d\.fotos && <FotosFinal f=\{d\.fotos\} \/>\}/);
+  assert.match(card, /\{d\.kind === "question" && d\.fotos && <FotosFinal f=\{d\.fotos\} slug=/);
   assert.ok(card.indexOf("<FotosFinal") < card.indexOf("<Options d={d}"), "the pictures come before the answer");
   const fotos = src("ui/src/components/corriente/fotos-final.tsx");
-  assert.match(fotos, /<FotosCambio fotos=\{view\.fotos\} compact \/>/);
+  assert.match(fotos, /<FotosCambio\s+fotos=\{view\.fotos\}\s+compact\s+pins=/);
   assert.doesNotMatch(fotos, /Frame/);
 });
 

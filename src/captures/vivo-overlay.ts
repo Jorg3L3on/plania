@@ -72,6 +72,17 @@ const SOURCE = `(function () {
       return document.getElementById(id) || document.getElementsByName(id)[0] || null;
     } catch (e) { return null; }
   };
+  // By hand: scrollIntoView also moves the page around this one.
+  var reach = function (el) {
+    var bring = function (box, top, height) {
+      var r = el.getBoundingClientRect();
+      var by = r.top - top - (r.height < height * 0.8 ? (height - r.height) / 2 : 96);
+      box.scrollBy({ top: by, left: 0, behavior: 'instant' });
+    };
+    for (var b = el.parentElement; b && b !== document.body && b !== document.documentElement; b = b.parentElement)
+      if (b.scrollHeight > b.clientHeight && /auto|scroll/.test(getComputedStyle(b).overflowY)) bring(b, b.getBoundingClientRect().top, b.clientHeight);
+    bring(window, 0, innerHeight);
+  };
   var looking = 0;
   var part = function (m) {
     var mine = ++looking, until = Date.now() + 8000;
@@ -80,7 +91,7 @@ const SOURCE = `(function () {
       var el = find(String(m.selector), !!m.byId);
       if (!el && Date.now() < until) return void setTimeout(look, 200);
       if (el) {
-        el.scrollIntoView({ block: el.getBoundingClientRect().height < innerHeight * 0.8 ? 'center' : 'start' });
+        reach(el);
         outline('part', el);
       }
       say('part', { id: m.id, ok: !!el });
@@ -183,10 +194,10 @@ const SOURCE = `(function () {
     else if (m.type === 'drop') outline('picked', null);
     else if (m.type === 'go' && typeof m.path === 'string' && m.path[0] === '/') {
       var to = new URL(m.path, location.origin);
-      if (to.origin === location.origin) location.assign(to.href);
+      if (to.origin === location.origin) location.replace(to.href);
     } else if (m.type === 'follow') {
       var a = find(String(m.selector), false);
-      if (a && a.href && new URL(a.href).origin === location.origin) location.assign(a.href);
+      if (a && a.href && new URL(a.href).origin === location.origin) location.replace(a.href);
       else say('part', { id: m.id, ok: false });
     }
   }, true);

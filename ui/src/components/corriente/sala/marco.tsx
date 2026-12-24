@@ -11,7 +11,7 @@ type Lugar = SalaRead["asked"][number]["places"][number];
 export type MarcoRef = { show: (place: Lugar, id: string) => void };
 /** How long a page may take to speak once it has loaded. */
 const SPEAK_MS = 2_500;
-const NOTE = { w: 340, h: 270 };
+const NOTE = { w: 340, h: 304 };
 
 type Props = {
   ref?: Ref<MarcoRef>;
@@ -25,9 +25,11 @@ type Props = {
   onPart: (id: string, ok: boolean) => void;
   onUsed: () => void;
   onPicked: (p: Picked, note: string) => void;
+  /** Whether the app lets itself be seen here. */
+  onRefused: (refused: boolean) => void;
 };
 
-export function Marco({ ref, url, title, width, first, pointing, onPointing, onPart, onUsed, onPicked }: Props) {
+export function Marco({ ref, url, title, width, first, pointing, onPointing, onPart, onUsed, onPicked, onRefused }: Props) {
   const w = salaWords();
   const origin = new URL(url).origin;
   const frame = useRef<HTMLIFrameElement>(null);
@@ -40,6 +42,9 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
   const going = useRef<{ place: Lugar; id: string; followed: boolean } | null>(first ? { ...first, followed: false } : null);
   const route = useRef<string | null>(null);
   const spoke = useRef(false);
+  const spokeOnce = useRef(false);
+  // Where the last asked part was looked for.
+  const arrivedAt = useRef<string | null>(null);
   const wait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useLayoutEffect(() => {
@@ -57,6 +62,7 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
     if (!g) return;
     const m = pasoHacia(g.place, g.id, arrived ? g.place.path : route.current, g.followed);
     if (m) tell(m);
+    if (m?.type === "part") arrivedAt.current = route.current?.split("#")[0] ?? null;
     // The page it leads to speaks when it is there, and the next step is told then.
     if (m?.type === "follow") g.followed = true;
     else if (m?.type !== "go") {
@@ -68,6 +74,7 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
   useImperativeHandle(ref, () => ({
     show(place, id) {
       going.current = { place, id, followed: false };
+      shown.current = { place, id };
       setPicked(null);
       step();
     },
@@ -80,7 +87,7 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
       route.current = m.route;
       if (m.type === "ready") {
         clearTimeout(wait.current);
-        spoke.current = true;
+        spoke.current = spokeOnce.current = true;
         setRefused(false);
         setPicked(null);
         if (pointing) tell({ type: "point", on: true });
@@ -102,6 +109,17 @@ export function Marco({ ref, url, title, width, first, pointing, onPointing, onP
     if (!pointing) setPicked(null);
   }, [pointing, tell]);
   useEffect(() => () => clearTimeout(wait.current), []);
+  useEffect(() => onRefused(refused), [refused, onRefused]);
+  // At another size the page is laid out again: the part he was looking at comes back into view, if he is still there.
+  const shown = useRef<{ place: Lugar; id: string } | null>(first);
+  useEffect(() => {
+    const s = shown.current;
+    if (!s?.place.part || !spokeOnce.current) return;
+    const t = setTimeout(() => {
+      if (route.current?.split("#")[0] === arrivedAt.current) tell({ type: "part", selector: s.place.part, byId: s.place.by_id, id: s.id });
+    }, 150);
+    return () => clearTimeout(t);
+  }, [width, tell]);
 
   const fit = encajar(width, space);
   const drop = () => {

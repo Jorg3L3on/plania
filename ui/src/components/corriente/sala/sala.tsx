@@ -1,7 +1,7 @@
 // PLA-I125-5: the live app of a final review (canvas «Fotos V2», Sala and Señalar): the app on one side, what was asked for
 // on the other. Choosing an asked thing takes the app to its part; pointing at anything in the app asks for a change. It is
 // optional: the review decides the same without it.
-//   <Sala slug="filmia" initiative="FIL-I9" asked="FIL-I9-2" onClose={…} />
+//   <Sala slug="tienda" initiative="TND-I9" asked="TND-I9-2" onClose={…} />
 //   actions   what to offer on the asked thing being looked at (the review's own verdict buttons go here).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,6 +37,7 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
   const [place, setPlace] = useState(0);
   const [width, setWidth] = useState<Width>(() => (window.matchMedia(NARROW).matches ? "phone" : "desktop"));
   const [pointing, setPointing] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [part, setPart] = useState<{ id: string; state: "going" | "here" | "missing" } | null>(null);
   const marco = useRef<MarcoRef>(null);
 
@@ -73,7 +74,9 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
   if (read.isError && !s) return <ReadError what={w.title.toLowerCase()} onRetry={() => void read.refetch()} />;
   const phase = open.isPending && s?.phase !== "running" ? "starting" : (s?.phase ?? "starting");
   const live = phase === "running";
-  const missing = part?.state === "missing" && !!where && part.id === `${now?.id}/${where.view}`;
+  // One that needs a click first says so at once: looking for it takes a few seconds.
+  const here = part && part.id === `${now?.id}/${where?.view}` ? part.state : "going";
+  const missing = !!where && (here === "missing" || (here === "going" && where.steps));
 
   return (
     <div className="sala" data-sala={phase}>
@@ -122,13 +125,14 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
               onPart={onPart}
               onUsed={onUsed}
               onPicked={onPicked}
+              onRefused={setRefused}
             />
           ) : (
             <Apagada s={s} phase={phase} live={live} failed={open.isError} onClose={onClose} onStart={() => start()} />
           )}
         </div>
         <aside className="sala-lado">
-          {pointing ? (
+          {pointing && !refused ? (
             <section data-senalar>
               <Label>{w.point}</Label>
               <h2>{w.pointTitle}</h2>
@@ -158,7 +162,7 @@ export function Sala({ slug, project = slug, initiative, asked, onClose, actions
           ) : (
             s && <p>{w.noAsked}</p>
           )}
-          {live && (
+          {live && url && !refused && (
             <div className="sala-senalar">
               <Btn kind={pointing ? "amber" : "secondary"} aria-pressed={pointing} onClick={() => setPointing((x) => !x)} data-control="senalar">
                 {pointing ? w.pointing : w.point}

@@ -10,7 +10,7 @@ export function Nota({ picked, style, onSave, onCancel }: { picked: Picked; styl
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => area.current?.focus(), []);
   const start = (i: number) => {
-    setNote(w.quickText[i]!);
+    setNote(w.quickText[i] ?? "");
     area.current?.focus();
   };
   return (

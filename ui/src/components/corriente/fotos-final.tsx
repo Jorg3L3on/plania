@@ -4,6 +4,7 @@
 // PLA-I125-5: the live app opens from here, and what he points at on a photo joins what he pointed at there; his answer
 // sends both (lib/marcas-revision.ts).
 import { useState } from "react";
+import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { marcasDe, useMarcas } from "@/lib/marcas-revision";
 import { salaHref, salaWords } from "@/lib/sala";
@@ -15,6 +16,7 @@ import { Senaladas } from "./sala/senaladas";
 
 export function FotosFinal({ f, slug }: { f: FotosDelCambio; slug: string }) {
   const s = salaWords();
+  const page = useLocation();
   const [pinning, setPinning] = useState(false);
   const marks = useMarcas(slug, f.key);
   const pin = (at: Omit<FotoPin, "n">, foto: Foto) => {
@@ -35,7 +37,7 @@ export function FotosFinal({ f, slug }: { f: FotosDelCambio; slug: string }) {
             onPin={pinning ? pin : undefined}
           />
           <div className="sala-entrada">
-            <BtnLink to={salaHref(slug, f.key)} data-control="probar-en-vivo">
+            <BtnLink to={salaHref(slug, f.key)} state={{ from: page.pathname + page.search }} data-control="probar-en-vivo">
               {s.open}
             </BtnLink>
             <Btn kind={pinning ? "amber" : "quiet"} aria-pressed={pinning} onClick={() => setPinning((x) => !x)} data-control="senalar-foto">
