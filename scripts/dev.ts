@@ -20,6 +20,7 @@ import { sweepOrphans } from "../src/runner/runner.js";
 import { healthUi, readUiBuild, rebuildReason } from "../src/ui-build.js";
 import { reapOrphans } from "../src/captures/prueba.js";
 import { endLooks, reapLooks, stopAllLooks, sweepLooks } from "../src/captures/look.js";
+import { reapSalas, signalSalas } from "../src/captures/sala-viva.js";
 import { onRunEnd } from "../src/runner/run-end.js";
 import { reconcileCopias } from "../src/maquinas/copias.js";
 import { drainOnParentRequest, exitAfterDrain, setHttpServer } from "../src/ops/shutdown.js";
@@ -117,6 +118,8 @@ if (recordsGoodStart(port)) {
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => exitAfterDrain(sig === "SIGINT" ? 130 : 143));
 // PLA-I105-1: the builders' look copies stop with the server (reapLooks releases what is left at the next start).
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => stopAllLooks());
+// PLA-I125-5: and the live app of a review.
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, signalSalas);
 // PLA-I2-19: under the Windows service the supervisor asks over IPC (no signals on Windows).
 drainOnParentRequest();
 
@@ -155,6 +158,11 @@ if (process.env.PLANIA_JOBS !== "0") {
 void withDb((db) => reapLooks(db))
   .then((n) => n > 0 && console.log(`[look] stopped ${n} look cop${n === 1 ? "y" : "ies"} left by an earlier server`))
   .catch((e) => console.log(`[look] orphan reap failed: ${e instanceof Error ? e.message : String(e)}`));
+
+// PLA-I125-5: a review's live app an earlier server left on, the same.
+void withDb((db) => reapSalas(db))
+  .then((n) => n > 0 && console.log(`[sala] stopped ${n} live app${n === 1 ? "" : "s"} left by an earlier server`))
+  .catch((e) => console.log(`[sala] orphan reap failed: ${e instanceof Error ? e.message : String(e)}`));
 
 // A run that ends takes its look copy with it (process, port, database).
 onRunEnd((db, sessions) => endLooks(db, sessions));

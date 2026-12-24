@@ -63,6 +63,9 @@ const matches = (v: Pick<View, "key" | "path">, r: Pick<CaptureStill, "pageKey" 
 /** A photo of the step's own: its builder's look, or one taken for it in a room. The crop around a pin, or a plain look at
  *  the test copy tied to the ticket, is not. */
 const ofStep = (r: CaptureStill) => r.side === "mira" || !!r.roomId;
+/** PLA-I125-5: the crop around something the owner pointed at in the live app. It hangs from the initiative, whose other
+ *  photos are of whole pages: it is proof of nothing. */
+const isPin = (r: CaptureStill) => r.pageKey.startsWith("marca-");
 /** A view that is just its address: a photo of the page as it opens shows it. One that follows a link, clicks, signs in
  *  as somebody else or names a state is only shown by a photo taken that way. */
 const plain = (v: View) => !v.follow && !v.acciones?.length && !v.as && !v.estado;
@@ -144,7 +147,7 @@ export async function finalProof(db: Db, slug: string, key: string, since: Date 
     .orderBy(asc(tasks.phase), asc(tasks.createdAt));
   const commit = await initiativeHead(db, ini.id);
   const all = await stillsOfTasks(db, [ini.id, ...steps.map((s) => s.id)], { clean: true });
-  const shared = all.filter((r) => r.taskId === ini.id);
+  const shared = all.filter((r) => r.taskId === ini.id && !isPin(r));
   const current = (r: CaptureStill) => sameCommit(r.commit, commit);
   const dated = (f: FotoCambio): FotoCambio => ({ ...f, old: since !== null && new Date(f.taken_at) < since });
   const pasos = steps.map((s): PasoCambio => {
@@ -160,7 +163,7 @@ export async function finalProof(db: Db, slug: string, key: string, since: Date 
 export async function closePhotos(db: Db, slug: string, initiativeId: string): Promise<FotoCambio[]> {
   const commit = await initiativeHead(db, initiativeId);
   if (!commit) return [];
-  return pick(slug, null, await stillsOfTasks(db, [initiativeId], { clean: true }), [], (r) => sameCommit(r.commit, commit)).fotos;
+  return pick(slug, null, (await stillsOfTasks(db, [initiativeId], { clean: true })).filter((r) => !isPin(r)), [], (r) => sameCommit(r.commit, commit)).fotos;
 }
 
 // PLA-I105-4: a photo the builder took of its own copy while building (a look), the newest per view and size.

@@ -434,7 +434,11 @@ const DecisionBody = z
     // PLA-I52-6, Devolver a Taller: the pins the owner put on the pictures. PLA-I109-3: on the photos of the change
     // (side is accepted from an open screen of the old version and ignored).
     marcas: z
-      .array(z.object({ vista: z.string().max(40), side: z.enum(["antes", "despues"]).optional(), width: z.enum(["desktop", "phone"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1), note: z.string().max(600) }).strict())
+      .array(z.object({ vista: z.string().max(40), side: z.enum(["antes", "despues"]).optional(), width: z.enum(["desktop", "phone"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1), note: z.string().max(600),
+        // PLA-I125-5: what is known of the thing pointed at; cleaned again by cleanMarcas (src/captures/preguntas.ts).
+        step: z.string().max(40).optional(), route: z.string().max(500).optional(), selector: z.string().max(500).optional(), text: z.string().max(200).optional(),
+        box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).strict().optional(), viewport: z.object({ w: z.number(), h: z.number() }).strict().optional(),
+        account: z.string().max(120).optional(), commit: z.string().max(40).optional(), still: z.string().max(36).optional() }).strict())
       .max(12)
       .optional(),
     // aplicar: the file and the lines the owner reviewed (a file step).

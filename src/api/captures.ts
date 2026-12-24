@@ -11,6 +11,9 @@
 //   GET  /api/projects/:slug/entrega               the copy's read (null when off)
 //   POST /api/projects/:slug/entrega/encender      {key}: start the copy of that delivery (its ticket's branch)
 //   POST /api/projects/:slug/entrega/apagar        turn it off
+// PLA-I125-5: the live app of a final review (src/captures/sala-viva.ts):
+//   GET  /api/projects/:slug/sala/:key             its state, its address and what the owner asked for
+//   POST /api/projects/:slug/sala/:key             {action}: abrir, usar, cerrar, or marcar with a pin on the live app
 // PLA-I74-6: «Revisar proyecto» (src/captures/revision.ts):
 //   GET  /api/projects/:slug/revision              the last check-up, the one running, the measured waits
 //   POST /api/projects/:slug/revision              start one (202), or say one is already running
@@ -22,6 +25,7 @@ import { warmEntrega } from "../captures/entrega.js";
 import { assertKey, probadorRead } from "../captures/probador.js";
 import { startVivo, vivoRead } from "../captures/vivo.js";
 import { preguntar } from "../captures/preguntas.js";
+import { abrirSala, cerrarSala, leerSala, marcarSala, usarSala } from "../captures/sala-viva.js";
 import { imagenBytes, imagenesRead } from "../captures/imagenes.js";
 import { latestStills, stillFile } from "../captures/store.js";
 import { revisionRead, startRevision } from "../captures/revision.js";
@@ -107,6 +111,30 @@ captureRoutes.post("/:slug/entrega/vivo", async (c) => {
 captureRoutes.post("/:slug/entrega/apagar", async (c) => {
   try {
     return c.json({ entrega: null, prueba: await withDb((db) => apagarEntrega(db, c.req.param("slug"))) });
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+captureRoutes.get("/:slug/sala/:key", async (c) => {
+  try {
+    return c.json(await withDb((db) => leerSala(db, c.req.param("slug"), assertKey(c.req.param("key")))));
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+captureRoutes.post("/:slug/sala/:key", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { action?: unknown; marca?: unknown };
+  try {
+    const slug = c.req.param("slug");
+    const key = assertKey(c.req.param("key"));
+    if (body.action === "marcar") return c.json({ marca: await withDb((db) => marcarSala(db, slug, key, body.marca)) });
+    // The page that asks is the page that may frame the app: a browser says which one it is on every POST.
+    if (body.action === "abrir") return c.json(await withDb((db) => abrirSala(db, slug, key, c.req.header("origin"))));
+    if (body.action === "usar") usarSala(slug, key);
+    else if (body.action === "cerrar") await cerrarSala(slug, key);
+    else return c.json({ error: "INVALID_FILTER", field: "action" }, 400);
+    return c.json({ ok: true });
   } catch (e) {
     return fail(c, e);
   }
