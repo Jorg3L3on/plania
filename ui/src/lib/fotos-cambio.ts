@@ -122,6 +122,29 @@ export function ventanaOf(f: Pick<Foto, "width" | "height" | "part" | "viewport"
   return { y0, y1, outline, whole: false };
 }
 
+/** PLA-I125-4: a window of a fixed shape (width / height) close up on the part, so what it says can be read on a small
+ *  photo: the part whole with the page around it, never closer than a third of the page. In CSS pixels of the photo; the
+ *  outline in fractions of the window. null: there is no part, or no size, to frame. */
+export function cercaDe(f: Pick<Foto, "width" | "height" | "part">, shape: number): { x: number; y: number; w: number; h: number; outline: { x: number; y: number; w: number; h: number } } | null {
+  const W = f.width ?? 0;
+  const H = f.height ?? 0;
+  if (!W || !H || !f.part) return null;
+  const x0 = Math.min(Math.max(0, f.part.x), W - 1);
+  const y0 = Math.min(Math.max(0, f.part.y), H - 1);
+  const pw = Math.min(Math.max(1, f.part.w), W - x0);
+  const ph = Math.min(Math.max(1, f.part.h), H - y0);
+  const room = Math.min(PAD, W * 0.05);
+  const w = Math.min(W, H * shape, Math.max(W / 3, pw + room * 2, (ph + room * 2) * shape));
+  const h = w / shape;
+  const inside = (at: number, size: number, max: number) => Math.min(Math.max(0, at), Math.max(0, max - size));
+  const x = inside(x0 + pw / 2 - w / 2, w, W);
+  // A part taller than the window shows from its top.
+  const y = inside(ph + room * 2 > h ? y0 - room : y0 + ph / 2 - h / 2, h, H);
+  const bottom = Math.min(y0 + ph, y + h);
+  const right = Math.min(x0 + pw, x + w);
+  return { x, y, w, h, outline: { x: Math.max(0, x0 - x) / w, y: Math.max(0, y0 - y) / h, w: (right - Math.max(x0, x)) / w, h: (bottom - Math.max(y0, y)) / h } };
+}
+
 /** Where the large view scrolls to (CSS pixels of the photo, with a little room above the part). */
 export const scrollTopOf = (f: Pick<Foto, "part">): number => (f.part ? Math.max(0, f.part.y - PAD) : 0);
 

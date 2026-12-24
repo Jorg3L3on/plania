@@ -15,7 +15,9 @@ export const TeTocaRevisiones = ({ read, focus = null }: { read: ScreenRead; foc
   const company = useQuery({ queryKey: ["company"], queryFn: api.company, staleTime: 10_000, refetchInterval: 20_000 }).data;
   const decisions = company?.decisions ?? [];
   // One answered here stays in place saying what was done, until the page is left.
-  const list = acts.decisions.withActed(decisions).filter((d, i) => ids.includes(d.id) || (d !== decisions[i] && !!d.resultado));
+  const shown = useRef(new Set<string>());
+  for (const id of ids) shown.current.add(id);
+  const list = acts.decisions.withActed(decisions).filter((d) => ids.includes(d.id) || (!!d.state && shown.current.has(d.id)));
   const box = useRef<HTMLElement>(null);
   const asked = !!focus && list.some((d) => d.id === focus);
   useEffect(() => {

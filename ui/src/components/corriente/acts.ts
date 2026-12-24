@@ -57,7 +57,9 @@ export function useCorrienteActs() {
     onSuccess: (r, v) => {
       if (v.input.action === "verificar") return refresh();
       setLanded({ id: v.d.id, key: v.key, at: Date.now() });
-      setActed((a) => ({ ...a, [v.d.id]: r.decision ?? { ...v.d, state: r.state, actions: [] } }));
+      // PLA-I125-4: an answered review keeps its initiative and result, so its card can say what happens now.
+      const review = v.d.resultado ? { resultado: v.d.resultado, iniciativa: v.d.iniciativa, options: v.d.options } : {};
+      setActed((a) => ({ ...a, [v.d.id]: { ...(r.decision ?? { ...v.d, state: r.state, actions: [] }), ...review } }));
       if (v.input.action === "cambiar" && v.d.project && typeof r.state?.result?.text === "string") setPrefill((x) => ({ ...x, [v.d.project!]: r.state.result.text as string }));
       refresh();
       void client.invalidateQueries({ queryKey: ["thread"] });

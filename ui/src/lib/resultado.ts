@@ -71,8 +71,8 @@ export const RESULTADO_WORDS = defineWords({
       no_report: "La segunda revisión no llegó a terminar. Esto es lo que comprobé yo en cada página.",
       none: "Este proyecto no tiene segunda revisión. Esto es lo que comprobé yo en cada página.",
     },
-    state: { there: "Está", half: "A medias", missing: "No está" } as Record<ItemState, string>,
-    itemTitle: (name: string, state: ItemState) => (state === "there" ? name : `${name} · ${state === "half" ? "a medias" : "no está"}`),
+    state: { there: "Está", half: "A medias", missing: "Falta" } as Record<ItemState, string>,
+    itemTitle: (name: string, state: ItemState) => (state === "there" ? name : `${name} · ${state === "half" ? "a medias" : "falta"}`),
     notOnPage: "No está en la página",
     noPhoto: "Sin foto",
     checked: (desktop: boolean, phone: boolean): string => (desktop && phone ? "Está en la computadora y en el teléfono." : phone ? "Está en el teléfono." : desktop ? "Está en la computadora." : "Está en la página."),
@@ -82,7 +82,7 @@ export const RESULTADO_WORDS = defineWords({
     more: (n: number) => (n === 1 ? "y 1 cosa más" : `y ${n} cosas más`),
     rest: (n: number) => (n === 1 ? "La otra está bien y comprobada" : `Las otras ${n} están bien y comprobadas`),
     restPhotos: (n: number): string => (n === 1 ? "ver su foto" : "ver sus fotos"),
-    fixAll: (n: number, marks: number) => (n === 0 ? "Arreglar lo que señalé y avisarme" : `${n === 1 ? "Arreglarlo" : `Arreglar las ${n}`}${marks ? ", lo que señalé" : ""} y avisarme`),
+    fixAll: (n: number, marks: number) => (n === 0 ? "Arreglar lo que señalé y avisarme" : `${n === 1 ? "Arreglarlo" : `Arreglar las ${n}`}${marks ? " y lo que señalé," : ""} y avisarme`),
     approve: "Aprobar",
     approveAnyway: "Aprobar así",
     other: "Quiero otros cambios",
@@ -97,8 +97,9 @@ export const RESULTADO_WORDS = defineWords({
     tryLive: "Probarla en vivo",
     found: (n: number) => (n === 1 ? "Lo que no quedó: 1 cosa" : `Lo que no quedó: ${n} cosas`),
     allTitle: (n: number) => (n === 1 ? "La foto de lo que pediste" : `Las ${n} cosas que pediste, una foto de cada una`),
+    allHint: "Toca una foto para verla grande o señalar algo en ella. Todas son de la versión que vas a aprobar.",
     size: "Tamaño",
-    desktop: "Computadora",
+    desktop: "Escritorio",
     phone: "Teléfono",
     noSize: { desktop: "Sin foto en la computadora", phone: "Sin foto en el teléfono" },
     large: (name: string) => `Ver grande «${name}»`,
@@ -106,15 +107,17 @@ export const RESULTADO_WORDS = defineWords({
     pointing: "Toca lo que quieras cambiar",
     notes: "Más de esta iniciativa",
     notesAssumed: (n: number) => (n === 1 ? "Más de esta iniciativa · decidí 1 cosa por ti" : `Más de esta iniciativa · decidí ${n} cosas por ti`),
+    doneTitle: { approved: "Aprobada.", fix: "Mandada a arreglar.", sent: "Le pasé al equipo lo que escribiste.", closed: "Pregunta cerrada." },
+    doneText: { approved: "Entra completa a la copia de prueba.", fix: "Te aviso cuando esté arreglada y vuelta a probar.", sent: "Te aviso cuando haya algo que ver.", closed: null as string | null },
     loading: "Leyendo el resultado…",
     // The setting.
     modeTitle: "Cómo revisas",
-    modeText: "Con qué se abre una iniciativa terminada. Vale para todos tus proyectos, y en cada una puedes cambiar a otra vista.",
+    modeText: "Plania prueba y tú eliges cuánto quieres mirar. Las tres maneras llegan ya probadas y sirven para aprobar; en cada tarjeta puedes cambiar a otra. Vale para todos tus proyectos.",
     mode: { wrong: "Solo lo que no quedó", all: "Todas las fotos", live: "Probarla en vivo" } as Record<ReviewMode, string>,
     modeHint: {
-      wrong: "Plania la prueba y te enseña solo lo que hay que decidir.",
-      all: "Una foto de cada cosa que pediste, con lo que comprobó Plania.",
-      live: "La app funcionando, para usarla tú antes de decidir.",
+      wrong: "El resultado y las cosas que necesitan tu decisión, con su foto.",
+      all: "Una foto de cada cosa que pediste, bien o mal.",
+      live: "La app funcionando, para usarla y señalar lo que quieras cambiar.",
     } as Record<ReviewMode, string>,
     modeDefault: "viene así",
     modeFailed: "No se pudo guardar. Vuelve a intentarlo.",
@@ -144,8 +147,8 @@ export const RESULTADO_WORDS = defineWords({
       no_report: "The second review did not finish. This is what I checked on each page.",
       none: "This project has no second review. This is what I checked on each page.",
     },
-    state: { there: "There", half: "Half done", missing: "Not there" } as Record<ItemState, string>,
-    itemTitle: (name: string, state: ItemState) => (state === "there" ? name : `${name} · ${state === "half" ? "half done" : "not there"}`),
+    state: { there: "There", half: "Half done", missing: "Missing" } as Record<ItemState, string>,
+    itemTitle: (name: string, state: ItemState) => (state === "there" ? name : `${name} · ${state === "half" ? "half done" : "missing"}`),
     notOnPage: "Not on the page",
     noPhoto: "No photo",
     checked: (desktop: boolean, phone: boolean): string => (desktop && phone ? "It is there on the computer and on the phone." : phone ? "It is there on the phone." : desktop ? "It is there on the computer." : "It is on the page."),
@@ -155,7 +158,7 @@ export const RESULTADO_WORDS = defineWords({
     more: (n: number) => (n === 1 ? "and 1 more thing" : `and ${n} more things`),
     rest: (n: number) => (n === 1 ? "The other one is right and checked" : `The other ${n} are right and checked`),
     restPhotos: (n: number): string => (n === 1 ? "see its photo" : "see their photos"),
-    fixAll: (n: number, marks: number) => (n === 0 ? "Fix what I pointed at and tell me" : `${n === 1 ? "Fix it" : `Fix the ${n}`}${marks ? ", what I pointed at" : ""} and tell me`),
+    fixAll: (n: number, marks: number) => (n === 0 ? "Fix what I pointed at and tell me" : `${n === 1 ? "Fix it" : `Fix the ${n}`}${marks ? " and what I pointed at," : ""} and tell me`),
     approve: "Approve",
     approveAnyway: "Approve as it is",
     other: "I want other changes",
@@ -170,8 +173,9 @@ export const RESULTADO_WORDS = defineWords({
     tryLive: "Try it live",
     found: (n: number) => (n === 1 ? "What is not right: 1 thing" : `What is not right: ${n} things`),
     allTitle: (n: number) => (n === 1 ? "The photo of what you asked for" : `The ${n} things you asked for, one photo each`),
+    allHint: "Tap a photo to see it large or point at something on it. All of them are of the version you are about to approve.",
     size: "Size",
-    desktop: "Computer",
+    desktop: "Desktop",
     phone: "Phone",
     noSize: { desktop: "No photo on the computer", phone: "No photo on the phone" },
     large: (name: string) => `See «${name}» large`,
@@ -179,14 +183,16 @@ export const RESULTADO_WORDS = defineWords({
     pointing: "Tap what you want to change",
     notes: "More about this initiative",
     notesAssumed: (n: number) => (n === 1 ? "More about this initiative · I decided 1 thing for you" : `More about this initiative · I decided ${n} things for you`),
+    doneTitle: { approved: "Approved.", fix: "Sent to be fixed.", sent: "I passed on to the team what you wrote.", closed: "Question closed." },
+    doneText: { approved: "It goes whole into the test copy.", fix: "I will tell you once it is fixed and tested again.", sent: "I will tell you when there is something to see.", closed: null as string | null },
     loading: "Reading the result…",
     modeTitle: "How you review",
-    modeText: "What a finished initiative opens with. It holds for all your projects, and on each one you can change to another view.",
+    modeText: "Plania tests and you choose how much to look at. All three come already tested and are enough to approve; on each card you can change to another. It holds for all your projects.",
     mode: { wrong: "Only what is not right", all: "All the photos", live: "Try it live" } as Record<ReviewMode, string>,
     modeHint: {
-      wrong: "Plania tests it and shows you only what there is to decide.",
-      all: "A photo of each thing you asked for, with what Plania checked.",
-      live: "The app running, for you to use before you decide.",
+      wrong: "The result and the things that need your decision, with their photo.",
+      all: "A photo of each thing you asked for, right or wrong.",
+      live: "The app running, to use it and point at what you want to change.",
     } as Record<ReviewMode, string>,
     modeDefault: "the default",
     modeFailed: "It could not be saved. Try again.",
@@ -214,6 +220,15 @@ export function encabezado(r: Resultado, mode: ReviewMode = "wrong", language: L
   if (r.state === "failed") return { title: w.failedTitle, text: w.failedText };
   const wrong = noQuedo(r).length;
   return { title: w.title(r.items.length, wrong), text: !wrong ? null : mode === "live" ? w.leadLive : w.lead(wrong) };
+}
+
+/** What an answered review says happens now; null when it is not one just answered here. */
+export function respondida(d: { state?: { action: string; result?: unknown } | null; resultado?: Resultado | null; options?: readonly { n: number; label: string }[] | null }, language: Language = getLanguage()): { title: string; text: string | null } | null {
+  if (!d.state || !d.resultado) return null;
+  const w = resultadoWords(language);
+  const answer = (d.state.result as { answer?: string } | undefined)?.answer;
+  const how = d.state.action === "descartar" ? "closed" : d.state.action === "arreglar" ? "fix" : d.state.action === "elegir" || (!!answer && d.options?.some((o) => o.n === 1 && o.label === answer)) ? "approved" : answer && /^(Arreglar|Fix)\b/.test(answer) ? "fix" : "sent";
+  return { title: w.doneTitle[how], text: w.doneText[how] };
 }
 
 /** When it was tested, short: the time today, the day before it any other. */

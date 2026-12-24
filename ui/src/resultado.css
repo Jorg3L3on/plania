@@ -4,11 +4,13 @@
 .res { display: flex; flex-direction: column; gap: 16px; min-width: 0; margin-top: 6px; }
 .res :is(h3, h4, p, ul) { margin: 0; }
 .res ul { padding: 0; list-style: none; }
-.res-filas { display: flex; flex-direction: column; }
-.res-fila { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 14px 0; border-top: 1px solid var(--cor-line); }
-.res-fila:last-child { border-bottom: 1px solid var(--cor-line); }
-/* On a row the photo is a thumbnail: it never makes the row taller than its words need. */
-.res-fila .fc-recorte, .res-mini .fc-recorte { max-height: 150px; }
+.res-de { margin: 0; font-size: 14px; font-weight: 500; line-height: 1.4; color: var(--cor-text); overflow-wrap: anywhere; }
+.res-filas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 14px; }
+.res-fila { display: grid; grid-template-columns: 250px minmax(0, 1fr); align-items: start; gap: 16px; padding: 14px; border-radius: 18px; border: 1px solid var(--cor-line); background: rgba(11, 18, 34, 0.35); }
+.res-fila > .res-que { height: 100%; }
+.res-fila .res-elige { margin-top: auto; padding-top: 8px; }
+.res-fila .fc-recorte[data-whole] { max-height: 150px; }
+.fc-cerca img { display: block; }
 .res-que { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .res-que :is(h3, h4) { display: flex; align-items: flex-start; gap: 10px; font-size: 16px; font-weight: 500; line-height: 1.35; color: var(--cor-text); overflow-wrap: anywhere; }
 .res-que h4 { font-size: 15px; }
@@ -17,7 +19,10 @@
 .res-marca[data-state="there"] { color: var(--cor-green); }
 .res-marca[data-state="half"] { color: var(--cor-amber); }
 .res-marca[data-state="missing"] { color: var(--cor-red); }
-.res-sinfoto { display: grid; place-content: center; min-height: 110px; padding: 12px; border-radius: 12px; border: 1px dashed var(--cor-line-strong); color: var(--cor-muted); font-size: 13px; text-align: center; }
+.res-sinfoto { display: grid; place-content: center; width: 100%; aspect-ratio: 2; padding: 12px; border-radius: 12px; border: 1.5px dashed var(--cor-line-strong); background: transparent; color: var(--cor-muted); font: inherit; font-size: 13px; text-align: center; }
+.res-sinfoto[data-falta] { border-color: rgba(255, 154, 154, 0.55); color: #ff9a9a; }
+button.res-sinfoto { cursor: zoom-in; }
+button.res-sinfoto:hover { border-color: currentColor; }
 .res-elige { display: flex; flex-wrap: wrap; gap: 8px; }
 .res-mas summary { min-height: 24px; cursor: pointer; font-size: 13px; color: var(--cor-muted); }
 .res-mas ul { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 0; font-size: 13.5px; color: var(--cor-body); }
@@ -42,11 +47,10 @@
 .res-pie > span { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 .res-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
 .res-barra h3 { font-size: 15px; font-weight: 500; }
-.res-rejilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 18px; align-items: start; }
-.res-rejilla[data-width="phone"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.res-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(250px, 30%)), 1fr)); gap: 24px 18px; align-items: start; }
 .res-foto { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.res-foto .fc-recorte, .res-foto .fc-recorte[data-whole] { max-height: 260px; }
-.res-foto .res-sinfoto { min-height: 150px; }
+.res-foto .fc-recorte[data-whole] { max-height: 260px; }
+.fc-todas > .res-nota { margin-top: 20px; }
 .fc-grande-fit[data-pinning] { cursor: crosshair; }
 /* Beside the live app the column is narrow: the verdict's buttons go one under the other. */
 .sala .res-veredicto .cor-btn { flex: 1 1 auto; }
@@ -55,25 +59,24 @@
 .pan-revisiones { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pan-revisiones > div { border-radius: 14px; }
 
-@media (max-width: 1100px) {
-  .res-fila { grid-template-columns: 180px minmax(0, 1fr); }
-  .res-fila > .res-elige { grid-column: 2; }
-  .res-rejilla, .res-rejilla[data-width="phone"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 639px) {
   .cor-pend-top:has(.res-chip) { flex-wrap: wrap; }
   .res-chip { margin-left: 0; }
-  .res-fila { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 0; }
-  .res-fila > .res-elige { grid-column: 1; }
-  .res-fila .fc-recorte { max-height: 220px; }
+  .res-fila { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
+  .res-fila .res-sinfoto { aspect-ratio: auto; min-height: 64px; }
   .res-elige .cor-opt { flex: 1; min-height: 44px; }
-  .res-rejilla { grid-template-columns: minmax(0, 1fr); }
   .res-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .res-veredicto .cor-acts, .res-veredicto .cor-ajuste-row { flex-direction: column; align-items: stretch; }
   .res-veredicto .cor-btn { width: 100%; min-height: 44px; white-space: normal; }
   .res-pie > span { width: 100%; margin-left: 0; }
   .res-pie .cor-btn { flex: 1 1 auto; min-height: 44px; }
   .res-mas summary { display: flex; align-items: center; min-height: 44px; }
+  .sala .res-veredicto .cor-btn { min-height: 44px; }
+  /* The large photo's bar: its name and note over the buttons, not squeezed beside them. */
+  .cor-portal .fc-grande .cor-lightbox-bar { flex-wrap: wrap; gap: 6px 10px; padding: 10px 14px; }
+  .cor-portal .fc-grande .cor-lightbox-bar .cor-cap { flex: 1 1 100%; order: 1; }
+  .cor-portal .fc-grande .cor-lightbox-bar > b { flex: 1; }
+  .cor-portal .fc-grande .cor-lightbox-bar .cor-btn { min-height: 44px; }
 }
 
 .ad-page.aj .aj-modos { display: flex; flex-direction: column; gap: 10px; }

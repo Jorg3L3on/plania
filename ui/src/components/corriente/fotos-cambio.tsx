@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Btn, Opt } from "./parts";
-import { altOf, captionOf, fotosAt, fotosCambioWords, paginasOf, puntoEnFoto, scrollTopOf, sizeWord, staleOf, ventanaOf, widthsOf, type Foto, type Width } from "@/lib/fotos-cambio";
+import { altOf, captionOf, cercaDe, fotosAt, fotosCambioWords, paginasOf, puntoEnFoto, scrollTopOf, sizeWord, staleOf, ventanaOf, widthsOf, type Foto, type Width } from "@/lib/fotos-cambio";
 
 /** A pin on a photo: the page (vista), the size, where on the whole photo (fractions), and its number. */
 export type FotoPin = { vista: string; width: Width; x: number; y: number; n: number; step?: string };
@@ -58,6 +58,30 @@ export const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?
         const y = v.whole || !H ? p.y : (p.y * H - v.y0) / tall;
         return y >= 0 && y <= 1 ? (
           <i key={p.n} className="cor-pin" style={{ left: `${p.x * 100}%`, top: `${y * 100}%` }} aria-hidden>
+            {p.n}
+          </i>
+        ) : null;
+      })}
+    </div>
+  );
+};
+
+/** PLA-I125-4: the part close up in a window of one shape, so a row of photos lines up and each can be read. */
+export const Cerca = ({ f, pins, shape }: { f: Foto; pins: FotoPin[]; shape: number }) => {
+  const v = cercaDe(f, shape);
+  if (!v) return <Recorte f={f} pins={pins} />;
+  const W = f.width ?? 1;
+  const H = f.height ?? 1;
+  const pct = (n: number) => `${n * 100}%`;
+  return (
+    <div className="fc-recorte fc-cerca" style={{ aspectRatio: `${shape}` }}>
+      <Img src={f.image_url} alt={altOf(f)} style={{ position: "absolute", width: pct(W / v.w), height: pct(H / v.h), maxWidth: "none", left: pct(-v.x / v.w), top: pct(-v.y / v.h) }} />
+      <i className="fc-parte" aria-hidden style={{ left: pct(v.outline.x), top: pct(v.outline.y), width: pct(v.outline.w), height: pct(v.outline.h) }} />
+      {pins.map((p) => {
+        const x = (p.x * W - v.x) / v.w;
+        const y = (p.y * H - v.y) / v.h;
+        return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? (
+          <i key={p.n} className="cor-pin" style={{ left: pct(x), top: pct(y) }} aria-hidden>
             {p.n}
           </i>
         ) : null;

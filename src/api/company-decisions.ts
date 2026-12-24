@@ -344,6 +344,8 @@ export type Decision = {
   fotos?: FotosDelCambio; // PLA-I109-2: the initiative's photos of the change
   // PLA-I125-4: what Plania found when it tested the version this review is about (finalResult). An answer names its commit.
   resultado?: Result;
+  /** With resultado: the initiative's own title, for a card drawn away from its page. */
+  iniciativa?: string;
   // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
@@ -827,7 +829,7 @@ async function ticketRows(db: Db, since: Date, slugById: Map<string, Project>): 
 
 async function questionRows(db: Db, since: Date, slugById: Map<string, Project>, companyPaused: boolean): Promise<Decision[]> {
   const rows = await db
-    .select({ q: questions, key: tasks.key })
+    .select({ q: questions, key: tasks.key, titled: tasks.title })
     .from(questions)
     .innerJoin(tasks, eq(tasks.id, questions.taskId))
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
@@ -838,7 +840,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
   const { closes, fotos } = await finalFotos(db, reviewIds);
   const finals = await finalCards(db, reviewIds).catch(() => new Map<string, FinalCard>());
   const withPo = await questionsWithPo(db).catch(() => new Set<string>());
-  for (const { q, key } of rows) {
+  for (const { q, key, titled } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
@@ -865,7 +867,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       ...(cierre ? { cierre } : {}),
       ...(final ? { final } : {}),
       ...(fotos.has(q.id) ? { fotos: fotos.get(q.id) } : {}),
-      ...(resultado ? { resultado } : {}),
+      ...(resultado ? { resultado, iniciativa: titled } : {}),
     });
   }
   return out;

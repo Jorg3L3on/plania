@@ -26,6 +26,7 @@ const { velocidadOf } = await import("../src/runner/velocidad.js");
 const { ensureWorktree } = await import("../src/runner/worktree.js");
 const { landingDecision, sweepLandings, LANDING_EV, LANDING_WORDS, landingConflictWake } = await import("../src/api/landing.js");
 const { MODULE_REVIEW_WORDS, sweepModuleReviews, withdrawStaleModuleReviews } = await import("../src/api/module-review.js");
+const { actOnDecision } = await import("../src/api/company-decisions.js");
 const { pollGithubProject, releaseMerged } = await import("../src/jobs/github.js");
 const av = await import("../ui/src/lib/ajustes-avanzado.js");
 
@@ -179,6 +180,34 @@ test("check 2: under one review per module the owner is asked once every step is
   assert.equal(outcomeOf(await sweepLandings(db), ini.i), undefined);
   assert.deepEqual(await sweepModuleReviews(db), []);
   assert.equal(gh.calls.length, before);
+});
+
+test("PLA-I125-4: an approval lands the version it was given for, and no other", async () => {
+  const ini = await initiative("tienda", "Aprobada y movida", 1, 97);
+  const verdict = (commit: string) => ev(ini.i, "close.verdict", { commit, room: null, items: [], dropped: 0, reviewer: "none", stills: [], error: null });
+  await deliver(ini, ini.steps[0]!, sha("1"));
+  await accept(ini.steps[0]!, "auto");
+  await verdict(sha("1"));
+  const gh = mergeGh(); // its pull request is at sha("9")
+  assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.outcome, "asked");
+  const last = async () => (await raw.query(`select id from questions where task_id = $1 order by asked_at desc limit 1`, [await idOf(ini.i)])).rows[0].id as string;
+  const first = await last();
+  const yes = (await actOnDecision(db, `q-${first}`, { action: "elegir", option: 1, commit: sha("1") } as never)) as Json;
+  assert.equal(yes.ok, true, JSON.stringify(yes));
+  await sweepLandings(db);
+  assert.deepEqual(gh.merges(), [], "GitHub holds another commit than the one he approved");
+  assert.equal(await statusOf(ini.steps[0]!), "In review");
+  // The step is delivered again: the approval was of the version before, so he is asked about this one.
+  await deliver(ini, ini.steps[0]!, sha("9"));
+  await accept(ini.steps[0]!, "auto");
+  await verdict(sha("9"));
+  assert.equal(outcomeOf(await sweepLandings(db), ini.i)?.outcome, "asked");
+  const second = await last();
+  assert.notEqual(second, first);
+  assert.deepEqual(gh.merges(), []);
+  assert.equal(((await actOnDecision(db, `q-${second}`, { action: "elegir", option: 1, commit: sha("9") } as never)) as Json).ok, true);
+  assert.equal(gh.merges().length, 1);
+  assert.equal(await statusOf(ini.steps[0]!), "Merged");
 });
 
 test("check 2: «Quiero cambios» lands nothing; the step that comes back brings a new review, and the old one is withdrawn", async () => {

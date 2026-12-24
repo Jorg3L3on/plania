@@ -1071,6 +1071,7 @@ export type Decision = {
   final?: FinalCard;
   fotos?: import("./fotos-cambio").FotosDelCambio; // PLA-I109-3: the initiative's photos of the change
   resultado?: import("./resultado").Resultado; // PLA-I125-4: what Plania found when it tested it
+  iniciativa?: string; // and the initiative's title, for a card away from its page
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   // PLA-359: a hold of payments, deleting data, sign-in or releases: the owner's question (lib/parada.ts).

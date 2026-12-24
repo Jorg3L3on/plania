@@ -28,7 +28,8 @@ export function ComoRevisas() {
       toast(ajustesWords().guardado);
     },
   });
-  const now = q.data?.review;
+  // The one just tapped shows at once; a save that fails goes back to the stored one.
+  const now = save.isPending ? save.variables : q.data?.review;
   return (
     <section className="aj-card" aria-labelledby="ajustes-revisar-h" id="ajustes-revisar" data-ajustes="revisar">
       <div className="aj-card-head">

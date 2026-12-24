@@ -31,7 +31,7 @@ import {
 } from "@/lib/resultado";
 import { salaHref, salaWords } from "@/lib/sala";
 import type { CorrienteActs } from "./acts";
-import { Grande, Recorte, type FotoPin } from "./fotos-cambio";
+import { Cerca, Grande, type FotoPin } from "./fotos-cambio";
 import { FotosFinal } from "./fotos-final";
 import { Btn, BtnLink, Opt } from "./parts";
 import { Senaladas } from "./sala/senaladas";
@@ -124,12 +124,24 @@ export function Veredicto({ d, r, acts, publicar = null }: { d: Decision; r: Res
   );
 }
 
+// The shape of every photo on the card, so they line up (boards 1 and 2).
+const FORMA = 2;
 const Marco = ({ f, name, pins, onOpen }: { f: Foto; name: string; pins: FotoPin[]; onOpen: (f: Foto, el: HTMLElement) => void }) => (
   <button type="button" className="fc-marco" aria-label={resultadoWords().large(name)} onClick={(e) => onOpen(f, e.currentTarget)} data-control="fotos-grande">
-    <Recorte f={f} pins={pins} />
+    <Cerca f={f} pins={pins} shape={FORMA} />
   </button>
 );
-const SinFoto = ({ children }: { children: ReactNode }) => <div className="res-sinfoto">{children}</div>;
+/** Where a photo would go. One that shows the page without the thing opens large, to see it is not there. */
+const SinFoto = ({ children, f = null, name, falta = false, onOpen }: { children: ReactNode; f?: Foto | null; name: string; falta?: boolean; onOpen: (f: Foto, el: HTMLElement) => void }) =>
+  f ? (
+    <button type="button" className="res-sinfoto" data-falta={falta || undefined} aria-label={`${children}. ${resultadoWords().large(name)}`} onClick={(e) => onOpen(f, e.currentTarget)} data-control="fotos-grande">
+      {children}
+    </button>
+  ) : (
+    <div className="res-sinfoto" data-falta={falta || undefined}>
+      {children}
+    </div>
+  );
 
 export function CardResultado({ d, r, mode, acts, publicar = null, children }: { d: Decision; r: Resultado; mode: ReviewMode; acts: CorrienteActs; publicar?: string | null; children?: ReactNode }) {
   const w = resultadoWords();
@@ -171,7 +183,7 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
         const f = fotoDe(i);
         return (
           <li key={i.key} className="res-fila" data-item={i.key} data-state={i.state}>
-            {f ? <Marco f={f} name={i.name} pins={pinsOf(f)} onOpen={open} /> : <SinFoto>{sinFoto(i)}</SinFoto>}
+            {f ? <Marco f={f} name={i.name} pins={pinsOf(f)} onOpen={open} /> : <SinFoto f={fotoEn(i, "desktop") ?? fotoEn(i, "phone")} name={i.name} falta={i.state === "missing"} onOpen={open}>{sinFoto(i)}</SinFoto>}
             <div className="res-que">
               <h3>
                 <Marca state={i.state} />
@@ -190,8 +202,8 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
                   </ul>
                 </details>
               )}
+              <Elige slug={slug} r={r} item={i} disabled={busy} />
             </div>
-            <Elige slug={slug} r={r} item={i} disabled={busy} />
           </li>
         );
       })}
@@ -239,7 +251,7 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
                   const f = fotoDe(i);
                   return (
                     <li key={i.key} data-item={i.key}>
-                      {f ? <Marco f={f} name={i.name} pins={pinsOf(f)} onOpen={open} /> : <SinFoto>{sinFoto(i)}</SinFoto>}
+                      {f ? <Marco f={f} name={i.name} pins={pinsOf(f)} onOpen={open} /> : <SinFoto name={i.name} onOpen={open}>{sinFoto(i)}</SinFoto>}
                       <span>{i.name}</span>
                     </li>
                   );
@@ -269,7 +281,7 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
               const f = fotoEn(i, at);
               return (
                 <li key={i.key} className="res-foto" data-item={i.key} data-state={i.state}>
-                  {f ? <Marco f={f} name={i.name} pins={pinsOf(f)} onOpen={open} /> : <SinFoto>{i.state === "missing" ? w.notOnPage : w.noSize[at]}</SinFoto>}
+                  {f && i.state !== "missing" ? <Marco f={f} name={i.name} pins={pinsOf(f)} onOpen={open} /> : <SinFoto f={f} name={i.name} falta={i.state === "missing"} onOpen={open}>{i.state === "missing" ? w.notOnPage : w.noSize[at]}</SinFoto>}
                   <div className="res-que">
                     <h4>
                       <Marca state={i.state} />
@@ -282,6 +294,7 @@ export function CardResultado({ d, r, mode, acts, publicar = null, children }: {
               );
             })}
           </ul>
+          <p className="res-nota">{w.allHint}</p>
         </section>
       )}
 

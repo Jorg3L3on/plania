@@ -27,7 +27,7 @@ import { cierreHallazgos, cierreQaLinea, type CierreCard } from "@/lib/cierre";
 import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, pieFijo, type FinalCard } from "@/lib/al-final";
 import { FotosFinal } from "./fotos-final";
 import { CardResultado } from "./resultado";
-import { cuandoProbo, encabezado, resultadoDe, resultadoWords } from "@/lib/resultado";
+import { cuandoProbo, encabezado, respondida, resultadoDe, resultadoWords } from "@/lib/resultado";
 import { useReviewMode } from "./revision-modo";
 import { marcasDe, paraMandar, useMarcas } from "@/lib/marcas-revision";
 import { salaWords } from "@/lib/sala";
@@ -528,7 +528,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   // PLA-I125-4: a finished initiative says first what Plania found when it tested it; its own words go under it.
   const res = resultadoDe(d);
   const modo = useReviewMode(!!res);
-  const lead = res ? encabezado(res, modo.mode ?? "wrong") : null;
+  const lead = res ? encabezado(res, modo.mode ?? "wrong") : respondida(d);
   const title = lead?.title ?? (d.kind === "question" && d.body?.trim() ? d.body.trim() : d.title);
   const w = words(PENDIENTE_WORDS);
   const why = lead ? lead.text : delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
@@ -542,13 +542,14 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
             {p.title}
           </Link>
         )}
-        <Label tone="amber">{res ? resultadoWords().kicker : kindWord(d)}</Label>
+        {(res || !lead) && <Label tone="amber">{res ? resultadoWords().kicker : kindWord(d)}</Label>}
         {res?.state === "ready" && res.at && <span className="res-chip">{resultadoWords().tested(cuandoProbo(res.at))}</span>}
       </div>
       <div className="cor-pend-main">
         <div className="cor-pend-text">
           {/* PLA-I107: inside a ficha the card sits under the page's headings, never beside the page's own title.
               PLA-349: an h3, not an h4: on Resumen the page's headings are h2 and an h4 skipped a level (axe). */}
+          {lead && !here && d.iniciativa && <p className="res-de">{d.iniciativa}</p>}
           {frame ? (
             <h3 className="cor-pend-title">
               <Enlazado text={title} />

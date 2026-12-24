@@ -12,6 +12,10 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
   registered as footprints. They go by themselves when the branch moves on or the initiative closes.
 - Protocol 2.42: a new tool, `propose_findings`, for the QA run of a close. Nothing to migrate: what was asked and each
   verdict are events, and an initiative closed before this has no result until it closes again.
+- Apply migration `0114_owner_review.sql`: `owner_profile.review`, what a finished initiative opens with («Cómo revisas»
+  in Ajustes). Empty reads as «Solo lo que no quedó». Additive, and safe to run twice.
+- An answer to a final review now names the version it was given for. A page left open since before this version
+  does not send it and is refused: reload it. An answer about a version that has moved on is refused too.
 
 ## Machine trouble in sight (PLA-I100)
 

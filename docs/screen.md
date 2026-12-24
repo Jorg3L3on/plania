@@ -50,6 +50,12 @@ time it is read. It keeps no copy:
 | Listo para ver | deliveries of ordinary kinds | `POST /api/company/decisions/:id` |
 | Siempre me pregunta | deliveries of a fixed kind (payments, deleting data, sign-in, releases), Publicar, Deshacer (a release in the last 24 h that can be undone), any other question | the decisions route; Borrar via `POST /api/screen/delete/:id` |
 
+Over the piles (`te-toca-revisiones.tsx`, PLA-I125-4): each finished initiative Plania tested, as the large card its own
+page shows (`components/corriente/resultado.tsx`): how many things are not right, each with its photo and «Arreglarlo» or
+«Así está bien», and three answers through `POST /api/company/decisions/:id` (`arreglar`, `elegir`, `responder`) that name
+the version they are about (`src/api/review-answer.ts`). The same result is at `GET /api/projects/:slug/resultado/:key`.
+What the card opens with is the owner's: `GET|PUT /api/screen/review` («Cómo revisas» in Ajustes).
+
 Under the piles, quiet (`te-toca-abajo.tsx`, PLA-I123): the ideas from Plania Light that belong to no project (from
 `GET /api/company`; this read leaves them out) and «Respuestas a tus preguntas», the three newest answers across live
 projects, with secrets covered (`ui/src/lib/redact.ts`). Those ideas count: `waiting` in this read (the cards plus them) is the
