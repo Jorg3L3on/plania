@@ -55,12 +55,13 @@ export const UNROLL_JS = `
 // Shared by the photo and by what frames a part of it (partScript, src/captures/run.ts): which side of the window a fixed
 // element belongs to. One inside a transformed parent moves with the page and is not fixed at all.
 export const FIXED_JS = `
+  const holds = (p) => {
+    const s = getComputedStyle(p);
+    return s.transform !== 'none' || s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || /paint|layout|strict|content/.test(s.contain) || /transform|perspective|filter/.test(s.willChange);
+  };
   const fixedSide = (e) => {
     if (getComputedStyle(e).position !== 'fixed') return null;
-    for (let p = e.parentElement; p; p = p.parentElement) {
-      const s = getComputedStyle(p);
-      if (s.transform !== 'none' || s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || /paint|layout|strict|content/.test(s.contain) || /transform|perspective|filter/.test(s.willChange)) return null;
-    }
+    for (let p = e.parentElement; p; p = p.parentElement) if (holds(p)) return null;
     const r = e.getBoundingClientRect();
     if (r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9) return 'window';
     return r.top > innerHeight - r.bottom ? 'bottom' : 'top';
@@ -107,6 +108,33 @@ const holdScript = (max: number): string => `(() => { /* __planiaHold */
     if (s.backgroundAttachment.includes('fixed') && s.backgroundImage !== 'none' && !s.backgroundImage.includes('url('))
       undo.push(set(e, { 'background-attachment': 'scroll', 'background-repeat': 'no-repeat', ...(/auto|cover|contain|%/.test(s.backgroundSize) ? { 'background-size': innerWidth + 'px ' + innerHeight + 'px' } : {}) }));
   }
+  // PLA-398: a strip drawn by ::before or ::after is no element: it was painted again at the top of every piece, over
+  // the text there. Its place is read from its own edges, and it is hidden by a rule, the only way to reach it.
+  const drawn = [];
+  for (const e of all) {
+    if (fixed.some((f) => f.e.contains(e))) continue;
+    for (const at of ['before', 'after']) {
+      const s = getComputedStyle(e, '::' + at);
+      if (s.position !== 'fixed' || s.content === 'none' || s.content === 'normal' || s.display === 'none') continue;
+      let held = false;
+      for (let p = e; p && !held; p = p.parentElement) held = holds(p);
+      if (held) continue;
+      const [top, bottom, w, h] = [s.top, s.bottom, s.width, s.height].map(parseFloat);
+      // As big as the window: a colour or a picture is the page's own ground and stays; a glow shows once.
+      const whole = w >= innerWidth * 0.9 && h >= innerHeight * 0.9;
+      const ground = whole && (s.backgroundImage.includes('url(') || /^rgb\\(/.test(s.backgroundColor));
+      if (!ground) drawn.push({ e, at, side: !whole && top > bottom ? 'bottom' : 'top' });
+    }
+  }
+  const roots = new Set(drawn.map((d) => d.e.getRootNode()));
+  if (roots.size) {
+    const rule = new CSSStyleSheet();
+    rule.replaceSync('[data-plania-no-before]::before, [data-plania-no-after]::after { opacity: 0 !important; transition: none !important; animation: none !important }');
+    for (const r of roots) {
+      r.adoptedStyleSheets = [...r.adoptedStyleSheets, rule];
+      undo.push(() => { r.adoptedStyleSheets = r.adoptedStyleSheets.filter((x) => x !== rule); });
+    }
+  }
   const picture = (e) => getComputedStyle(e).backgroundImage.includes('url(') || !!e.querySelector('img, video, canvas, picture');
   const solid = (e) => { const m = /rgba?\\(([^)]+)\\)/.exec(getComputedStyle(e).backgroundColor); const p = m ? m[1].split(/[ ,/]+/) : []; return p.length === 3 || Number(p[3]) === 1; };
   const kinds = new Map(fixed.map(({ e, side }) => [e, side !== 'window' ? side : !solid(e) ? 'top' : picture(e) ? 'every' : 'colour']));
@@ -122,6 +150,11 @@ const holdScript = (max: number): string => `(() => { /* __planiaHold */
         if (kind !== 'colour') { shown.push(set(e, { opacity: '0', transition: 'none' })); continue; }
         shown.push(set(e, { 'background-image': 'none' }));
         for (const c of e.children) shown.push(set(c, { opacity: '0', transition: 'none' }));
+      }
+      for (const { e, at, side } of drawn) {
+        if (side === 'top' ? first : last) continue;
+        e.setAttribute('data-plania-no-' + at, '');
+        shown.push(() => e.removeAttribute('data-plania-no-' + at));
       }
       scrollTo({ top: y, behavior: 'instant' });
       await frame();

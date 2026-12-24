@@ -268,7 +268,7 @@ export const pageReadScript = (find: { selectors: string[]; words: string[] } = 
       n: i, sel: cssPath(s), names, top: !!main && s.contains(main), within: els.flatMap((o, k) => (o !== s && o.contains(s) ? [k] : [])), box: boxOf(s),
       texts: [...new Set(mine.filter((l) => !l.e.closest('button')).map((l) => l.text))].slice(0, 80).map((t) => t.slice(0, 400)),
       facts: facts.filter((f) => f.home === i).map(({ home, ...f }) => f).slice(0, 30),
-      items: [...s.querySelectorAll('a[href]')].filter((a) => shown(a) && (a.querySelector('img, picture, svg') || (item(a) && item(a).querySelector('img, picture')))).slice(0, 60).map((a) => {
+      items: [...s.querySelectorAll('a[href]')].filter((a) => shown(a) && (a.querySelector('img, picture, svg') || item(a))).slice(0, 60).map((a) => {
         // The first that is more than a letter: a drawn poster shows the film's initial, and its name is beside it.
         const li = item(a), pic = a.querySelector('img[alt]') || (li && li.querySelector('img[alt]'));
         const h = a.querySelector('h2, h3, h4, h5, h6, strong, b');

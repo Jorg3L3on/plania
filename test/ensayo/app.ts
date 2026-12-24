@@ -69,6 +69,8 @@ const BARRA = page(
   ${block("#ffffff", 100)}
   <nav style="position:fixed;left:0;right:0;bottom:0;height:60px;background:${AZUL};z-index:3"></nav>`,
 );
+// PLA-398: a strip that is no element: the app's own colour behind the phone's status bar.
+const TIRA = page(block("#ffffff", 3000), `<style>body::before{content:"";position:fixed;top:0;left:0;right:0;height:24px;background:${ROJO};z-index:9}body::after{content:"";position:fixed;bottom:0;left:0;right:0;height:12px;background:${AZUL}}</style>`);
 
 // PLA-I125-6: a window that never scrolls: a bar, a side menu, and a list that moves in a box of its own.
 const ADENTRO = page(`<div style="height:100vh;display:flex;flex-direction:column;overflow:hidden">
@@ -148,6 +150,7 @@ const PAGES: Record<string, string> = {
   "/parte": PARTE,
   "/adentro": ADENTRO,
   "/larga": LARGA,
+  "/tira": TIRA,
   "/poster": POSTER,
   "/poster-pagina": POSTER_PAGINA,
   [LOGIN]: ENTRAR,
@@ -163,7 +166,10 @@ const PAGES: Record<string, string> = {
   "/entrar-aqui": page(`<h1>Bienvenido</h1><form><input name="correo" type="email"><input name="clave" type="password"><label><input type="checkbox">Recordarme</label><button>Entrar</button></form>`),
   "/cambiar-clave": page(`${block(VERDE, 300)}<form><input name="actual" type="password"><input name="nueva" type="password"><button>Cambiar</button></form>`),
   "/alta": page(`${block(VERDE, 300)}<form><input name="nombre"><input name="correo" type="email"><input name="clave" type="password"><button>Crear cuenta</button></form>`),
+  // Buttons no list of words foresees, and a site whose menu is there for everybody (PLA-398).
+  ...Object.fromEntries(["Iniciar", "Continuar con correo", "Acceso", "Get started"].map((t, n) => [`/entrar-${n + 1}`, page(`<nav><a href="/inicio">Inicio</a><a href="/precios">Precios</a></nav><h1>Hola</h1><form><input name="correo" type="email"><input name="clave" type="password"><button>${t}</button></form>`)])),
   // An ordinary form may ask for an address and the password too; and a sign-in's button may say nothing of its own.
+  // With no session these two send you to the sign-in, as any page behind it does.
   "/cambiar-correo": page(`${block(VERDE, 300)}<h1>Tu cuenta</h1><form><input name="correo" type="email"><input name="clave" type="password"><button>Guardar</button></form>`),
   "/crear-usuario": page(`${block(VERDE, 300)}<form><input name="correo" type="email"><input name="clave" type="password" autocomplete="new-password"><button>Continuar</button></form>`),
   "/con-sesion": page(`${block(VERDE, 300)}<nav><a href="/inicio">Inicio</a><button>Cerrar sesión</button></nav><h1>Conectar otra cuenta</h1><form><input name="correo" type="email"><input name="clave" type="password"><button>Entrar</button></form>`),
@@ -236,6 +242,9 @@ export async function abrirEnsayo(): Promise<Ensayo> {
       return later(900, () => z.end(body.slice(cuts[1])));
     }
     if (at === "/vivo/pagina.txt") return void s.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip", "x-frame-options": "DENY" }).end(zlib.gzipSync("<html><head></head></html>"));
+    // PLA-398: the account's page with a neutral button, and with no session the sign-in drawn in its place, the same fields.
+    if ((at === "/cambiar-correo" || at === "/con-sesion") && !sessions.has(/sid=(\w+)/.exec(q.headers.cookie ?? "")?.[1] ?? "")) return void s.writeHead(307, { location: LOGIN }).end();
+    if (at === "/mi-correo") return html(sessions.has(/sid=(\w+)/.exec(q.headers.cookie ?? "")?.[1] ?? "") ? page(`${block(VERDE, 300)}<h1>Tu correo</h1><form><input name="correo" type="email"><input name="clave" type="password"><button>Continuar</button></form>`) : PAGES["/entrar-continuar"]!);
     const known = PAGES[at];
     return known ? html(known) : html(page("<h1>Nada por aquí</h1>"), 404);
   };

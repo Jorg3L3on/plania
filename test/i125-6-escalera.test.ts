@@ -70,7 +70,7 @@ describe("check 1: the best proof there is, and it says which", { skip: needs({ 
     const r = (await finalResult(db, "cine", i.key))!;
     assert.deepEqual(r.proof, { rung: "final", photos: "final", live: { reason: "data_failed", owner: "data" }, why: null });
     assert.ok(r.items.every((x) => x.photos.every((f) => f.commit === sha("a") && f.proof === "current")));
-    assert.equal(queVes(r.proof, "es"), "Fotos de la versión final. En vivo, ahora no se puede. No se pudieron preparar los datos de prueba. Es de la copia de los datos, no del cambio.");
+    assert.equal(queVes(r.proof, "es"), "Fotos de la versión final. En vivo, ahora no se puede. No se pudieron preparar los datos de prueba. Puede ser de la copia de los datos o del cambio.");
     // Board 14: who asked for the live app reads it first, and can go on with the photos.
     assert.equal(encabezado(r as never, "live", "es").title, "Ya la probé y las fotos están listas. En vivo, ahora no se puede.");
   });
@@ -112,7 +112,7 @@ describe("check 1: the best proof there is, and it says which", { skip: needs({ 
     await failRoom(i.key, sha("a"), "camera_not_ready", "camera");
     const r = (await finalResult(db, "cine", i.key))!;
     assert.deepEqual(r.proof, { rung: "none", photos: "none", live: { reason: "camera_not_ready", owner: "camera" }, why: { reason: "camera_not_ready", owner: "camera" } });
-    assert.equal(queVes(r.proof, "es"), "No hay ninguna foto que enseñarte. El navegador de Plania no está listo. Lo arregla Plania; tu app está bien. Puedes decidir de todas formas.");
+    assert.equal(queVes(r.proof, "es"), "No hay ninguna foto que enseñarte. El navegador de Plania no está listo. No sé si es por el cambio. Puedes decidir de todas formas.");
     assert.equal(fotosDeIniciativa((await finalProof(db, "cine", i.key)) as never), null, "no empty frame");
   });
 

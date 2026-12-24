@@ -154,7 +154,7 @@ test("check 2: under one review per module the owner is asked once every step is
   const qs = (await raw.query(`select id, question, options, human_only, answered_at from questions where task_id = $1`, [await idOf(ini.i)])).rows;
   assert.equal(qs.length, 1);
   assert.equal(qs[0].human_only, true);
-  assert.equal(qs[0].question, "«Carrito nuevo» está completo: sus 3 pasos están aprobados (2 con sus fotos, sin pedirte el visto bueno). Revisa el módulo entero: con «Se ve bien» entra completo a la copia de prueba.");
+  assert.equal(qs[0].question, "«Carrito nuevo» está completo: sus 3 pasos están aprobados (2 sin pedirte el visto bueno). Revisa el módulo entero: cuando lo apruebes entra completo a la copia de prueba.");
   assert.deepEqual(qs[0].options, ["Se ve bien", "Quiero cambios"]);
   assert.deepEqual(gh.merges(), [], "asking merges nothing");
   assert.equal(gh.calls.length, 1, "one read: does the branch clash with the start branch");
@@ -255,6 +255,14 @@ test("PLA-I125-7: a push after the close: approving names the version there is n
   const brief = (await REGISTRY.answer.run(db, { project: "tienda", id: third } as never, { kind: "question", answered: false, options: ["Se ve bien", "Quiero cambios"] } as never, { option: 1 } as never, "es", {} as never)) as Json;
   assert.equal(brief.error, "REVIEW_COMMIT_REQUIRED", JSON.stringify(brief));
   assert.deepEqual(await open(), [third]);
+  // PLA-398: his own words name no version and need none: they reach the product owner and decide nothing by themselves.
+  const free = (await threadAction(db, ref, { message_id: m.id, action: "responder", text: "Apruébala, me gusta" })) as Json;
+  assert.equal(free.ok, true, JSON.stringify(free));
+  const { rows: said } = await raw.query(`select answer from questions where id = $1`, [third]);
+  assert.match(said[0].answer, /^Apruébala, me gusta/);
+  assert.deepEqual((await raw.query(`select type from events where payload->>'question_id' = $1 and type like 'review.%'`, [third])).rows, []);
+  await sweepLandings(db);
+  assert.deepEqual(gh.merges(), []);
 });
 
 test("check 2: «Quiero cambios» lands nothing; the step that comes back brings a new review, and the old one is withdrawn", async () => {

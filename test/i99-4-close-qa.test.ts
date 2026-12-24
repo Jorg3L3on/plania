@@ -43,7 +43,14 @@ const git = async (args: string[]) => {
   if (args[0] === "rev-parse" && args[1] === "HEAD") return { code: 0, stdout: `${HEAD}\n`, stderr: "" };
   // PLA-I125-7: the files the change touches, and how many lines each has at its commit.
   if (args[0] === "diff") return { code: broken ? 128 : 0, stdout: broken ? "" : Object.keys(CHANGED).join("\0"), stderr: "" };
-  if (args[0] === "log" && args.includes("--no-merges")) return { code: 0, stdout: (TOUCHED[args.at(-1)!] ?? []).join("\n"), stderr: "" };
+  if (args[0] === "fetch" && offline && args[2] === repo.branch) return { code: 128, stdout: "", stderr: "fatal: unable to access" };
+  // As git does: without -z a name with an accent comes quoted and escaped.
+  if (args[0] === "log" && args.includes("--no-merges")) {
+    logs += 1;
+    const z = args.includes("-z");
+    const quoted = (f: string) => (/[^ -~]/.test(f) ? `"${[...Buffer.from(f)].map((c) => (c > 126 ? `\\${c.toString(8)}` : String.fromCharCode(c))).join("")}"` : f);
+    return { code: 0, stdout: (TOUCHED[args.at(-1)!] ?? []).map((f) => (z ? f : quoted(f))).join(z ? "\0" : "\n"), stderr: "" };
+  }
   if (args[0] === "merge") await duringFetch?.();
   if (args[0] === "merge-base") return { code: older.has(args[2]!) ? 0 : 1, stdout: "", stderr: "" };
   if (args[0] === "grep") { const f = args.at(-1)!.replace(":(literal)", ""); return { code: 0, stdout: `${args.at(-3)}:${f}:${CHANGED[f]}\n`, stderr: "" }; }
@@ -53,6 +60,8 @@ const CHANGED: Record<string, number> = { "src/agenda/form.tsx": 40, "src/agenda
 // Each delivered range («from..to») and the files its commits touched; and whether git can compare the change.
 const TOUCHED: Record<string, string[]> = {};
 let broken = false;
+let offline = false;
+let logs = 0;
 // What happens while the close fetches, and the commits its read is on top of.
 let duringFetch: (() => Promise<unknown>) | null = null;
 const older = new Set<string>();
@@ -201,7 +210,9 @@ test("PLA-I125-7: only a real line of a file of the change is a place in the cod
   await sweep();
   const [a, b] = i.steps as [string, string];
   const says = (where: string) => ({ step: a, what: `En ${where}`, where, blocks: true });
-  const bad = ["pantalla /agenda (page.tsx:1)", "page.tsx:1", "src/otro.ts:3", "src/agenda/save.ts:21", "src/agenda/save.ts:0", "src/agenda/save.ts", "otra/src/agenda/save.ts:14", "src/agenda/save.tsx:14", "a las 14:30", ""];
+  const bad = ["pantalla /agenda (page.tsx:1)", "page.tsx:1", "src/otro.ts:3", "src/agenda/save.ts:21", "src/agenda/save.ts:0", "src/agenda/save.ts", "otra/src/agenda/save.ts:14", "src/agenda/save.tsx:14", "a las 14:30", "",
+    // PLA-398: a count beside a file is not a line of it.
+    "en src/agenda/save.ts: 3 botones no hacen nada", "src/agenda/save.ts: 2 dependencias", "src/agenda/save.ts:9999 y 2 más", "src/agenda/save.ts:9999, 3 botones", "https://github.com/x/y/blob/main/otra/src/agenda/save.ts#L12"];
   runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: bad.map(says) }) });
   await sweep();
   assert.deepEqual([await statusOf(a), await statusOf(b)], ["In review", "In review"]);
@@ -213,22 +224,25 @@ test("PLA-I125-7: only a real line of a file of the change is a place in the cod
     "`app/(citas)/[id]/page.tsx:9`", "./src/agenda/save.ts:14-18", "src/agenda/save.ts:14, src/agenda/form.tsx:1",
     "src/agenda/save.ts:12 y src/agenda/form.tsx:3", "src/agenda/save.ts:12 (guardar)", "src/agenda/save.ts:12.", "src/agenda/save.ts:12–20", "src/agenda/save.ts:12, 40", "src/agenda/save.ts:40, 12",
     "En guardar (src/agenda/save.ts:12), al volver", "src/agenda/save.ts#L12", "src/agenda/save.ts, línea 12", "src/agenda/save.ts:14, page.tsx:1",
+    "https://github.com/x/y/blob/0123abc/src/agenda/save.ts#L12", `https://github.com/x/y/blob/${repo.branch}/src/agenda/save.ts#L12-L14`, "src\\agenda\\save.ts:12", "src/agenda/save.ts en la línea 12, src/agenda/form.tsx on line 3", "src/agenda/save.ts: líneas 12 y 14", "src/agenda/save.ts:12 usa un valor viejo", "src/agenda/save.ts:12:5",
   ];
   runs.set(lastRun(), { status: "ok", text: report({ verdict: "pass", notes: "", findings: good.map((w) => ({ ...says(w), step: j.steps[0], blocks: false })) }) });
   await sweep();
   assert.deepEqual((await eventsOf(j.key, "close.passed"))[0]!.qa.findings.map((f: Json) => f.where), good);
 });
 
-test("PLA-I125-7: when the change cannot be compared nothing is lost: the finding stays, it goes back, and both say it was not checked", async () => {
+test("PLA-398: when the change cannot be compared nothing is lost and nothing goes back: the finding reaches the owner marked as not checked", async () => {
   const i = await initiative(1);
   await sweep();
   broken = true;
-  runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: [{ step: i.steps[0], what: "No guarda", where: "src/otro.ts:3", blocks: true }, { step: i.steps[0], what: "Se ve feo", where: "la foto", blocks: false }] }) });
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: [{ step: i.steps[0], what: "No guarda", where: "src/otro.ts:3", blocks: true }, { step: i.steps[0], what: "Se ve feo", where: "la foto", blocks: false }, { step: i.steps[0], what: "Botones", where: "pantalla: 3 botones", blocks: true }, { step: i.steps[0], what: "Aquí", where: "http://localhost:3000/agenda", blocks: true }] }) });
   await sweep();
   broken = false;
-  assert.equal(await statusOf(i.steps[0]!), "Ready");
-  const [failed] = await eventsOf(i.key, "close.failed");
-  assert.deepEqual([failed!.qa.findings.map((f: Json) => f.what), failed!.qa.dropped, failed!.qa.unchecked], [["No guarda"], 1, true]);
+  assert.equal(await statusOf(i.steps[0]!), "In review");
+  assert.equal((await eventsOf(i.key, "close.failed")).length, 0);
+  const [passed] = await eventsOf(i.key, "close.passed");
+  assert.deepEqual([passed!.qa.findings.map((f: Json) => [f.what, f.step, f.unchecked]), passed!.qa.dropped, passed!.qa.unchecked], [[["No guarda", null, true]], 3, true]);
+  assert.deepEqual(cierre.cierreHallazgos({ findings: passed!.qa.findings } as never, "es").map((x) => [x.bloquea, x.etiqueta]), [[false, "Sin comprobar"]]);
   const { rows } = await raw.query("select cite from results where task_id = $1", [await idOf(i.key)]);
   assert.match(rows[0].cite, /no se pudo comprobar/i);
 });
@@ -276,6 +290,39 @@ test("PLA-I125-7: a delivery and a push that arrive while the close reads the br
     await sweep();
     assert.equal(await initiativeHead(db, await idOf(i.key)), behind ? commit : HEAD);
   }
+});
+
+test("PLA-398: the files a step touched are read whole, accents and all, and only when there is a finding to place", async () => {
+  const i = await initiative(2);
+  const [a, b] = i.steps as [string, string];
+  CHANGED["src/agenda/sesión.ts"] = 5;
+  const span = [`${"4".repeat(40)}`, `${"5".repeat(40)}`];
+  TOUCHED[span.join("..")] = ["src/agenda/sesión.ts"];
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [b, JSON.stringify({ from: span[0], to: span[1], branch: "x" })]);
+  TOUCHED[`${"3".repeat(40)}..${span[0]}`] = ["src/agenda/form.tsx"];
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [a, JSON.stringify({ from: "3".repeat(40), to: span[0], branch: "x" })]);
+  await sweep();
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "fail", notes: "", findings: [{ step: a, what: "Se cierra", where: "src/agenda/sesión.ts:2", blocks: true }] }) });
+  await sweep();
+  delete CHANGED["src/agenda/sesión.ts"];
+  assert.deepEqual([await statusOf(a), await statusOf(b)], ["In review", "Ready"]);
+  logs = 0;
+  const j = await initiative(1);
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'step.commits', '{}'::jsonb, $2 from tasks where key = $1`, [j.steps[0], JSON.stringify({ from: span[0], to: span[1], branch: "x" })]);
+  await sweep();
+  runs.set(lastRun(), { status: "ok", text: report({ verdict: "pass", notes: "", findings: [] }) });
+  await sweep();
+  assert.equal((await eventsOf(j.key, "close.passed")).length, 1);
+  assert.equal(logs, 0);
+});
+
+test("PLA-398: a branch that could not be fetched is not checked at the version left over from before", async () => {
+  const i = await initiative(1);
+  offline = true;
+  await sweep();
+  offline = false;
+  assert.equal((await eventsOf(i.key, "close.started")).length, 0);
+  assert.match((await eventsOf(i.key, "close.retry"))[0]!.reason, /no se pudo traer/i);
 });
 
 test("a QA run that ends without a report is tried once more; then the owner reviews with the photos", async () => {

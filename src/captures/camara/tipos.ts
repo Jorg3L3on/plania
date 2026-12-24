@@ -57,6 +57,9 @@ export interface BrowserPage {
   session?(): Promise<SavedCookie[]>;
   restore?(cookies: SavedCookie[]): Promise<void>;
   watch?(): (keep?: boolean) => number[];
+  /** PLA-398: what the same address says to a visitor with no session, in a window of its own: nothing this page holds is
+   *  touched. Null when it did not open. Optional for fakes. */
+  signedOut?<T>(url: string, expression: string, timeoutMs?: number): Promise<T | null>;
 }
 export interface Browser {
   page: BrowserPage;

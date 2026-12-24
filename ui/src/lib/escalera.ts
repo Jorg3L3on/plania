@@ -33,6 +33,12 @@ export const ESCALERA_WORDS = defineWords({
       no_system: "No es del cambio.",
       busy: "Se libera sola en un rato.",
     },
+    // PLA-398: a change can also keep the app from starting, a page from opening or the test account from getting in.
+    whose: {
+      camera: "No sé si es por el cambio.",
+      setup: "Puede ser de esta máquina, de los ajustes del proyecto o del cambio.",
+      data: "Puede ser de la copia de los datos o del cambio.",
+    },
     noLiveTitle: "Ya la probé y las fotos están listas. En vivo, ahora no se puede.",
     noLiveText: "El resultado y las fotos son de la misma versión final, así que puedes decidir con ellos o esperar.",
     noLiveFoot: "Plania nunca te enseña una foto vieja sin decirlo, ni un recuadro vacío.",
@@ -61,6 +67,11 @@ export const ESCALERA_WORDS = defineWords({
       no_system: "It is not the change.",
       busy: "It frees itself in a while.",
     },
+    whose: {
+      camera: "I don't know whether it is the change.",
+      setup: "It may be this machine, the project's settings or the change.",
+      data: "It may be the copy of the data or the change.",
+    },
     noLiveTitle: "I tested it and the photos are ready. Live is not possible right now.",
     noLiveText: "The result and the photos are of the same final version, so you can decide with them or wait.",
     noLiveFoot: "Plania never shows you an old photo without saying so, nor an empty box.",
@@ -75,7 +86,7 @@ export function porque(y: Why, language: Language = getLanguage()): string {
   const w = escaleraWords(language);
   const s = words(SALA_WORDS, language);
   if (y.reason in w.reasons) return `${w.reasons[y.reason as keyof typeof w.reasons]} ${w.owners[y.reason as keyof typeof w.owners]}`;
-  return `${s.reasons[y.reason as Falla]} ${s.owners[y.owner as keyof typeof s.owners]}`;
+  return `${s.reasons[y.reason as Falla]} ${y.owner in w.whose ? w.whose[y.owner as keyof typeof w.whose] : s.owners[y.owner as keyof typeof s.owners]}`;
 }
 
 /** The line every card carries: which proof it shows, and why there is none better. */

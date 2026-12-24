@@ -39,14 +39,14 @@ export { closeCleared };
 export const MODULE_REVIEW_WORDS = defineWords({
   es: {
     question: (title: string, n: number, onPhotos: number) =>
-      `«${title}» está completo en la copia de prueba: ${n === 1 ? "su paso entró" : `sus ${n} pasos entraron`}${onPhotos ? ` (${onPhotos === n ? "todos" : onPhotos} con sus fotos, sin pedirte el visto bueno)` : ""}. Revisa el módulo entero antes de publicarlo.`,
+      `«${title}» está completo en la copia de prueba: ${n === 1 ? "su paso entró" : `sus ${n} pasos entraron`}${onPhotos ? ` (${onPhotos === n ? "todos" : onPhotos} sin pedirte el visto bueno)` : ""}. Revisa el módulo entero antes de publicarlo.`,
     // PLA-I99-12 (ADR 0022): an initiative on one branch has not gone into the test copy yet: the owner's «Se ve bien»
     // is what puts it there.
     questionOne: (title: string, n: number, onPhotos: number) =>
-      `«${title}» está completo: ${n === 1 ? "su paso está aprobado" : `sus ${n} pasos están aprobados`}${onPhotos ? ` (${onPhotos === n ? "todos" : onPhotos} con sus fotos, sin pedirte el visto bueno)` : ""}. Revisa el módulo entero: con «Se ve bien» entra completo a la copia de prueba.`,
+      `«${title}» está completo: ${n === 1 ? "su paso está aprobado" : `sus ${n} pasos están aprobados`}${onPhotos ? ` (${onPhotos === n ? "todos" : onPhotos} sin pedirte el visto bueno)` : ""}. Revisa el módulo entero: cuando lo apruebes entra completo a la copia de prueba.`,
     // PLA-I108-6: «Al final». The product owner approved the steps; this is the owner's one card for the initiative.
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
-      `«${title}» está terminada: PO aprobó ${byPo === n ? (n === 1 ? "su paso" : `sus ${n} pasos`) : `${byPo} de sus ${n} pasos`} con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. ${landed ? "Ya está en la copia de prueba; publicar sigue siendo tuyo." : "Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo."}`,
+      `«${title}» está terminada: PO aprobó ${byPo === n ? (n === 1 ? "su paso" : `sus ${n} pasos`) : `${byPo} de sus ${n} pasos`} con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. ${landed ? "Ya está en la copia de prueba; publicar sigue siendo tuyo." : "Cuando la apruebes entra completa a la copia de prueba; publicar sigue siendo tuyo."}`,
     ok: REVIEW_OK.es.ok,
     changes: "Quiero cambios",
     // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
@@ -58,11 +58,11 @@ export const MODULE_REVIEW_WORDS = defineWords({
   },
   en: {
     question: (title: string, n: number, onPhotos: number) =>
-      `«${title}» is complete in the test copy: ${n === 1 ? "its step went in" : `its ${n} steps went in`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module before publishing it.`,
+      `«${title}» is complete in the test copy: ${n === 1 ? "its step went in" : `its ${n} steps went in`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} without asking for your go-ahead)` : ""}. Review the whole module before publishing it.`,
     questionOne: (title: string, n: number, onPhotos: number) =>
-      `«${title}» is complete: ${n === 1 ? "its step is approved" : `its ${n} steps are approved`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module: with «Looks good» it goes into the test copy whole.`,
+      `«${title}» is complete: ${n === 1 ? "its step is approved" : `its ${n} steps are approved`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} without asking for your go-ahead)` : ""}. Review the whole module: once you approve it, it goes into the test copy whole.`,
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
-      `«${title}» is finished: the product owner approved ${byPo === n ? (n === 1 ? "its step" : `its ${n} steps`) : `${byPo} of its ${n} steps`} on green checks, without asking you anything. Look at the pictures of the change and at what was assumed. ${landed ? "It is already in the test copy; publishing is still yours." : "With «Looks good» it goes into the test copy whole; publishing is still yours."}`,
+      `«${title}» is finished: the product owner approved ${byPo === n ? (n === 1 ? "its step" : `its ${n} steps`) : `${byPo} of its ${n} steps`} on green checks, without asking you anything. Look at the pictures of the change and at what was assumed. ${landed ? "It is already in the test copy; publishing is still yours." : "Once you approve it, it goes into the test copy whole; publishing is still yours."}`,
     ok: REVIEW_OK.en.ok,
     changes: "I want changes",
     sinFoto: (titles: string[]) => ` No photo of the change (look at them in the test copy): ${titles.map((t) => `«${t}»`).join(", ")}.`,
@@ -253,7 +253,7 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
  *  so a final review showed older ones). The screen draws none of them on its own yet. */
 export type CloseCard = {
   photos: Pick<FotoCambio, "label" | "path" | "viewport" | "image_url" | "commit" | "taken_at">[];
-  findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
+  findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean; unchecked?: boolean }[];
   notes: string | null;
   qa: boolean;
 };

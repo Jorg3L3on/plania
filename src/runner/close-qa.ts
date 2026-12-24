@@ -24,7 +24,7 @@ export const CLOSE_QA_QUEUED = CLOSE_EV.qaQueued;
 export const CLOSE_QA_REASON = "close qa";
 
 /** One finding of the close's QA run: the step it is about (its key), what is wrong, where (file:line; close.ts checks it). */
-export type CloseFinding = { step: string | null; what: string; where: string; blocks: boolean };
+export type CloseFinding = { step: string | null; what: string; where: string; blocks: boolean; /** PLA-398: git could not say whether it is in the change. */ unchecked?: boolean };
 export type CloseReport = { verdict: "pass" | "fail"; notes: string; findings: CloseFinding[] };
 
 export const CLOSE_REPORT_SCHEMA = {

@@ -123,6 +123,8 @@ export const CASOS: Caso[] = [
           assert.deepEqual(foto.runs(20, AMARILLO), [[50, 50 + h]], `${size}: the first screen`);
           assert.deepEqual(foto.runs(20, AZUL), [[tall - 60, tall]], `${size}: the bottom bar, once`);
           assert.deepEqual(foto.runs(20, MORADO), [[50 + h + 1500, 50 + h + 1700]], `${size}: the lazy picture`);
+          const { foto: strip } = await take(e, b, "/tira", { full_page: true }, size);
+          assert.deepEqual([strip.runs(20, ROJO), strip.runs(20, AZUL)], [[[0, 24]], [[2988, 3000]]], `${size}: a strip drawn by ::before or ::after, once`);
         }
       }),
   },
@@ -141,12 +143,13 @@ export const CASOS: Caso[] = [
   {
     key: "cuenta-sin-permiso",
     name: "Cuenta que no puede pasar",
-    from: "PLA-I125-7",
-    correct: "No photo: login_required, the setup's, when the app refuses the account (401, 403) or draws its sign-in at the page's own address. A page that asks for a password for something else (to change the address, to add a user, to connect another account while signed in) is photographed.",
+    from: "PLA-I125-7, PLA-398",
+    correct: "No photo: login_required, the setup's, when the app refuses the account (401, 403) or draws its sign-in at the page's own address, whatever its button says: the page is the one a visitor with no session gets. A page that asks for a password for something else (to change the address, to add a user, to connect another account while signed in) is photographed.",
     run: (e) =>
       withBrowser(e, async (b) => {
-        for (const p of ["/vetado", "/vencido", "/entrar-aqui", "/entrar-continuar"]) await refused(e, b, p, "login_required", { session: true });
-        for (const p of ["/cambiar-clave", "/alta", "/cambiar-correo", "/crear-usuario", "/con-sesion"]) (await take(e, b, p, { session: true })).foto.shows(200, 200, VERDE, p);
+        await signIn(e, b, "ana@example.com");
+        for (const p of ["/vetado", "/vencido", "/entrar-aqui", "/entrar-continuar", "/entrar-1", "/entrar-2", "/entrar-3", "/entrar-4"]) await refused(e, b, p, "login_required", { session: true });
+        for (const p of ["/cambiar-clave", "/alta", "/cambiar-correo", "/crear-usuario", "/con-sesion", "/mi-correo"]) (await take(e, b, p, { session: true })).foto.shows(200, 200, VERDE, p);
       }),
   },
   {

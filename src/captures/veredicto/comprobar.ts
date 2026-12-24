@@ -176,7 +176,7 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
     const own = pages.find((r) => r.step === a.step && r.still) ?? pages.find((r) => r.still);
     // Its own pages did not open: another step's page not showing it says nothing.
     const shut = broke.filter((u) => u.step === a.step);
-    // A view of its step that nobody saw on any size, for a reason that is not the change's: what is not on the others may
+    // A view of its step that nobody saw on any size, for a reason that does not name the change: what is not on the others may
     // be on that one, so nothing is said to be missing.
     const blind = unopened.some((u) => u.step === a.step && u.owner !== "change" && !readings.some((r) => r.step === u.step && r.view === u.view));
     if (!places.length && shut.length && !readings.some((r) => r.step === a.step)) {

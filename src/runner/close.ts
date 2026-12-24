@@ -41,7 +41,7 @@ import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { ST, OPEN_INITIATIVE } from "../state/status.js";
 import { defineWords, say } from "../words.js";
-import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeQaAgent, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-ready.js";
+import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeQaAgent, closeSince, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-ready.js";
 import { CLOSE_QA_REASON, parseCloseReport, type CloseFinding, type CloseReport } from "./close-qa.js";
 import { canStart } from "./runner.js";
 import { enqueueWake } from "./events.js";
@@ -63,6 +63,7 @@ export const CLOSE_WORDS = defineWords({
     passedCite: (n: number, stills: number, failedStills: number) =>
       `Revisión final: ${n === 0 ? "sin pruebas de cierre" : n === 1 ? "1 prueba de cierre pasó" : `${n} pruebas de cierre pasaron`}; ${stills === 1 ? "1 foto" : `${stills} fotos`} del proyecto entero${failedStills ? ` (${failedStills} no se pudieron tomar)` : ""}.`,
     noWorktree: (why: string) => `No pude preparar la copia de la rama de la iniciativa: ${why}`,
+    noFetch: "No se pudo traer la rama de la iniciativa desde GitHub.",
     noCommit: "La copia de la rama de la iniciativa no tiene un commit que leer.",
     noFolder: "La carpeta de la copia desapareció mientras corrían las pruebas.",
     noInstall: (command: string, line: string) => `No se pudo instalar (${command}): ${line}`,
@@ -74,7 +75,7 @@ export const CLOSE_WORDS = defineWords({
     finding: (what: string, where: string) => `- ${what}${where ? ` (${where})` : ""}`,
     qaCite: (verdict: "pass" | "fail", n: number) => `QA de la iniciativa completa: ${verdict === "pass" ? "pasó" : "falló"}${n ? `, ${n === 1 ? "1 hallazgo" : `${n} hallazgos`}` : ", sin hallazgos"}.`,
     qaNoReport: "QA no dejó su informe; el dueño revisa con las fotos.",
-    qaUnchecked: "No se pudo comprobar que lo que señaló QA esté en este cambio; se deja todo a la vista.",
+    qaUnchecked: "No se pudo comprobar que lo que señaló QA esté en este cambio; se deja a la vista, sin devolver nada por eso.",
   },
   en: {
     returned: (initiative: string, checks: string, output: string) =>
@@ -83,6 +84,7 @@ export const CLOSE_WORDS = defineWords({
     passedCite: (n: number, stills: number, failedStills: number) =>
       `Final check: ${n === 0 ? "no close checks" : n === 1 ? "1 close check passed" : `${n} close checks passed`}; ${stills === 1 ? "1 photo" : `${stills} photos`} of the whole project${failedStills ? ` (${failedStills} could not be taken)` : ""}.`,
     noWorktree: (why: string) => `Could not prepare the copy of the initiative's branch: ${why}`,
+    noFetch: "The initiative's branch could not be fetched from GitHub.",
     noCommit: "The copy of the initiative's branch has no commit to read.",
     noFolder: "The copy's folder vanished while the checks ran.",
     noInstall: (command: string, line: string) => `The install failed (${command}): ${line}`,
@@ -93,7 +95,7 @@ export const CLOSE_WORDS = defineWords({
     finding: (what: string, where: string) => `- ${what}${where ? ` (${where})` : ""}`,
     qaCite: (verdict: "pass" | "fail", n: number) => `QA of the whole initiative: ${verdict === "pass" ? "passed" : "failed"}${n ? `, ${n === 1 ? "1 finding" : `${n} findings`}` : ", no findings"}.`,
     qaNoReport: "QA left no report; the owner reviews with the photos.",
-    qaUnchecked: "Whether what QA pointed at is part of this change could not be checked; all of it is kept.",
+    qaUnchecked: "Whether what QA pointed at is part of this change could not be checked; it is kept in view and nothing is sent back for it.",
   },
 });
 
@@ -121,7 +123,7 @@ const closing = new Map<string, Promise<void>>();
 
 export type CloseSweep = { started: number; held: number; qa_queued: number };
 
-/** One pass: starts the close of each initiative whose last step is in and that has none since. Never throws. */
+/** One pass: starts the close of each initiative whose last step is in and that has none since, or whose branch moved on after it. Never throws. */
 export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}): Promise<CloseSweep> {
   const out: CloseSweep = { started: 0, held: 0, qa_queued: 0 };
   const env = deps.env ?? process.env;
@@ -144,7 +146,7 @@ export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}
       const steps = await stepsOf(db, i.id);
       if (!allDelivered(steps)) continue;
       const delivered = await deliveries(db, steps.map((s) => s.id));
-      const last = delivered[0]?.at ?? null;
+      const last = await closeSince(db, i.id, steps, delivered[0]?.at ?? null);
       if ((await closeEventsSince(db, i.id, last, ENDED)).length) continue;
       // PLA-I99-4: the checks and photos passed already: the close waits for, or reads, its one QA run.
       const [checked] = await closeEventsSince(db, i.id, last, [CLOSE_EV.checked]);
@@ -267,7 +269,9 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   const cwd = made.path;
   // The branch may have moved since the copy was made: catch up, fast-forward only (never rewrites anything).
   let readAt = new Date();
-  await git(["fetch", "origin", made.branch], cwd);
+  // PLA-398: a fetch that failed left whatever the copy had from before, checked and shown as the version of now.
+  const fetched = await git(["fetch", "origin", made.branch], cwd);
+  if (fetched.code !== 0) return machineFail(db, p, i, tries, w.noFetch, "fetch", null);
   await git(["merge", "--ff-only", "FETCH_HEAD"], cwd);
   const rev = await git(["rev-parse", "HEAD"], cwd);
   const head = rev.code === 0 ? rev.stdout.trim() || null : null;
@@ -416,7 +420,7 @@ async function passClose(db: Db, p: Project, i: Initiative, done: Checked, qa: Q
   const cite = done.cite + (qa ? ` ${qa.error ?? w.qaCite(qa.verdict, qa.findings.length)}${qa.unchecked ? ` ${w.qaUnchecked}` : ""}` : "") + (v ? ` ${verdictLine(v)}` : "");
   await addResult(
     db,
-    { project: p.slug, key: i.key, kind: "verify", verdict: done.warn || qa?.error || v?.error ? "warn" : "pass", cite, commit: done.commit, branch: done.branch, command: done.command ?? undefined, counts: { pass: done.checks.length, fail: 0 } } as never,
+    { project: p.slug, key: i.key, kind: "verify", verdict: done.warn || qa?.unchecked || qa?.error || v?.error ? "warn" : "pass", cite, commit: done.commit, branch: done.branch, command: done.command ?? undefined, counts: { pass: done.checks.length, fail: 0 } } as never,
     closeCtx(),
   );
   await emitOn(db, p, i, CLOSE_EV.passed, { ...done, qa });
@@ -460,10 +464,27 @@ async function driveCloseQa(
   return "queued";
 }
 
-// PLA-I125-7: a place as a person or an agent writes it, whatever stands around it: «src/a.ts:12», «src/a.ts:12–20»,
-// «src/a.ts:12, 40», «src/a.ts#L12», «src/a.ts, línea 12», with the marks of a quote or a bracket.
-const LINES = /\x60?["'»]?(?:\s*(?::|#L)\s*|\s*,?\s*\(?(?:l[ií]neas?|lines?)\s*)(\d+(?:(?:\s*[-–—,;&]\s*|\s+(?:y|a|and|to)\s+)(?:L|:)?\d+(?![\w./]))*)/.source;
-const ANY_PLACE = new RegExp(String.raw`[^\s:,;]*[A-Za-z_][^\s:,;]*${LINES}`, "i");
+// PLA-I125-7, PLA-398: a place as a person or an agent writes it, whatever stands around it: «src/a.ts:12»,
+// «src/a.ts:12–20», «src/a.ts:12, 40», «src/a.ts#L12», «src/a.ts, línea 12», «src/a.ts en la línea 12», with the marks of a
+// quote or a bracket. A number is a line only where it is written as one: right after «:» or «#L», or after the word. One
+// more in the list is another line only when nothing is being counted with it («:9999 y 2 más», «:9999, 3 botones»).
+const LINES = /\x60?["'»]?(?:\s*(?::|#L)|\s*[,:]?\s*\(?(?:(?:en|on|at)\s+)?(?:(?:la|las|the)\s+)?(?:l[ií]neas?|lines?)\s+)(\d+(?:(?:\s*[-–—,;&]\s*|\s+(?:y|a|and|to)\s+)(?:L|:)?\d+(?![\w./]|\s+[a-záéíóúñ]))*)(?![\w/])/.source;
+const ANY_PLACE = new RegExp(String.raw`(?:^|[^\w./@-])(?:[\w@()[\]-][\w./@()[\]-]*\.[A-Za-z]\w*|[\w.@-]+/[\w./@()[\]-]+|[A-Z][a-z]+file)${LINES}`, "i");
+/** What a place says with the ways of naming a file made one: Windows' bars, and a link to it on GitHub (its version is a
+ *  commit or this branch). Any other address is a page, never a place in the code. */
+function placeText(where: string, branch: string): string {
+  return where
+    .replace(/https?:\/\/[^\s>"'»]+/gi, (url) => {
+      const file = new RegExp(String.raw`^https?://[^/]+/[^/]+/[^/]+/(?:blob|blame)/(?:${escapeRe(branch)}|[^/]+)/(.+)$`, "i").exec(url)?.[1];
+      if (!file) return " ";
+      try {
+        return decodeURI(file).replace(/\?[^#]*(?=#)/, "");
+      } catch {
+        return file;
+      }
+    })
+    .replaceAll("\\", "/");
+}
 /** The lines `where` gives in this file. The whole path from the repo's root, never the end of another one. */
 function linesIn(where: string, file: string): number[] {
   const re = new RegExp(String.raw`(?:^|[^\w./@-])(?:\./)?${escapeRe(file)}${LINES}`, "gi");
@@ -474,12 +495,15 @@ const filesIn = (out: string) => out.split(/[\0\n]/).map((l) => l.trim()).filter
 type Placed = { findings: CloseFinding[]; dropped: number; unchecked: boolean };
 /** PLA-I125-7: a finding stands when at least one place it names is a line that exists in a file this change touches. One
  *  that only looks like a place («pantalla /agenda (page.tsx:1)») sent a step back with nothing behind it. When git
- *  cannot say what changed, whatever names a place stays and `unchecked` says so: a failed check is never «nothing found». */
-async function inTheChange(git: GitFn, repo: string, start: string, commit: string, steps: StepFiles[], findings: CloseFinding[]): Promise<Placed> {
+ *  cannot say, whatever names a place stays, for the owner alone and marked as not checked: it names no step, so it sends
+ *  none back, and a git that keeps failing cannot keep the builder going round (PLA-398). */
+async function inTheChange(git: GitFn, repo: string, start: string, done: Pick<Checked, "commit" | "branch">, stepFiles: () => Promise<StepFiles[]>, findings: CloseFinding[]): Promise<Placed> {
   if (!findings.length) return { findings, dropped: 0, unchecked: false };
+  const { commit, branch } = done;
+  const unknown = (f: CloseFinding): CloseFinding => ({ ...f, step: null, unchecked: true });
   const diff = await git(["diff", "--name-only", "--diff-filter=d", "-z", `origin/${start}...${commit}`], repo);
   if (diff.code !== 0) {
-    const kept = findings.filter((f) => ANY_PLACE.test(f.where));
+    const kept = findings.filter((f) => ANY_PLACE.test(placeText(f.where, branch))).map(unknown);
     return { findings: kept, dropped: findings.length - kept.length, unchecked: kept.length > 0 };
   }
   const touched = filesIn(diff.stdout);
@@ -493,19 +517,21 @@ async function inTheChange(git: GitFn, repo: string, start: string, commit: stri
     return lines.get(file)!;
   };
   const kept: CloseFinding[] = [];
-  let unchecked = false;
+  let steps: StepFiles[] | null = null;
   for (const f of findings) {
     const real: string[] = [];
+    let blind = false;
     for (const file of touched) {
-      const at = linesIn(f.where, file);
+      const at = linesIn(placeText(f.where, branch), file);
       if (!at.length) continue;
       const n = await linesOf(file);
-      if (n === null) unchecked = true;
-      if (n === null || at.some((l) => l >= 1 && l <= n)) real.push(file);
+      if (n === null) blind = true;
+      else if (at.some((l) => l >= 1 && l <= n)) real.push(file);
     }
-    if (real.length) kept.push({ ...f, step: stepOf(f.step, real, steps) });
+    if (real.length) kept.push({ ...f, step: stepOf(f.step, real, (steps ??= await stepFiles())) });
+    else if (blind) kept.push(unknown(f));
   }
-  return { findings: kept, dropped: findings.length - kept.length, unchecked };
+  return { findings: kept, dropped: findings.length - kept.length, unchecked: kept.some((f) => f.unchecked) };
 }
 
 /** The files each step's own deliveries touched, newest delivery first; null when that is not known. */
@@ -516,7 +542,7 @@ async function stepFilesOf(db: Db, git: GitFn, repo: string, steps: Step[]): Pro
     const ranges = await stepRangesOf(db, s.id);
     let files: Set<string> | null = ranges.length ? new Set() : null;
     for (const r of ranges) {
-      const log = r.from ? await git(["log", "--no-merges", "--format=", "--name-only", `${r.from}..${r.to}`], repo) : null;
+      const log = r.from ? await git(["log", "--no-merges", "--format=", "--name-only", "-z", `${r.from}..${r.to}`], repo) : null;
       if (log?.code !== 0) files = null;
       else for (const f of filesIn(log.stdout)) files?.add(f);
       if (!files) break;
@@ -539,7 +565,7 @@ async function concludeQa(db: Db, p: Project, i: Initiative, steps: Step[], done
   // on the page (propose_findings): said here instead, nobody confirmed it, so it is dropped and counted.
   const git = deps.git ?? defaultGit;
   const repo = repoPathOf(p.slug, p.settings, deps.env ?? process.env);
-  const { findings, dropped, unchecked } = await inTheChange(git, repo, startBranchOf(p.settings), done.commit, await stepFilesOf(db, git, repo, steps), report.findings);
+  const { findings, dropped, unchecked } = await inTheChange(git, repo, startBranchOf(p.settings), done, () => stepFilesOf(db, git, repo, steps), report.findings);
   const verdict = report.verdict === "fail" && findings.some((f) => f.blocks) ? "fail" : "pass";
   const shown: QaShown = { verdict, notes: unchecked ? w.qaUnchecked : "", findings, run_id: runId, ...(dropped ? { dropped } : {}), ...(unchecked ? { unchecked } : {}) };
   if (verdict === "fail") {

@@ -286,3 +286,53 @@ test("PLA-396: a ticket built on an initiative's branch is not refused for the m
   assert.deepEqual(r5.files, ["drizzle/migrations/0030_aparte.sql"]);
   assert.deepEqual(r5.held_by, [{ number: 30, task_key: salas }]);
 });
+
+test("PLA-398: on a shared branch a number excuses only the file its holder added; two files with one number are refused whoever finishes", async () => {
+  const ini = await call("create_task", { ...P, kind: "initiative", title: "Avisos", scope: "s", integration_branch: "jl/avisos" });
+  const at = async (title: string, parent: Json, branch?: string) => {
+    const t = await call("create_task", { ...P, title, ...parent, scope: "s", checks: [`${title} works`], status: "Ready" });
+    const s = await call("start", { ...P, key: t.key, workspace: { worktree_path: repo, ...(branch ? { branch } : {}) } });
+    assert.ok(!s.__error, JSON.stringify(s));
+    return t.key as string;
+  };
+  // A commit made a while after whatever was started just now.
+  const later = (file: string, message: string) => {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    writeFileSync(path.join(repo, file), "select 1;\n");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", message, "--date", new Date(Date.now() + 60_000).toISOString());
+  };
+  const finish = (key: string) => call("finish", { ...P, key, result: pass(), pr_url: PR, branch: "jl/avisos" });
+  const closed = (yes: boolean) => raw.query(`update tasks set status = $1 where key = $2`, [yes ? "Done" : "Active", ini.key]);
+
+  // The phase holds 0040 and has not pushed its file; a ticket beside it adds another one with that number.
+  const fase = await at("Fase", { parent_key: ini.key }, "jl/avisos");
+  await call("reserve_sequence", { ...P, name: "migration", task_key: fase, value: 40 });
+  await closed(true);
+  const suelto = await at("Suelto", {});
+  git("checkout", "-qb", "jl/avisos");
+  later("drizzle/migrations/0040_arreglo.sql", "arreglo");
+  git("checkout", "-q", "main");
+  const r1 = await finish(suelto);
+  assert.equal(r1.__error, "MIGRATION_NUMBER_TAKEN", JSON.stringify(r1));
+  assert.deepEqual([r1.files, r1.held_by], [["drizzle/migrations/0040_arreglo.sql"], [{ number: 40, task_key: fase }]]);
+
+  // The phase pushes its own: the clash is there for its finish too, though it holds the number.
+  await closed(false);
+  git("checkout", "-q", "jl/avisos");
+  later("drizzle/migrations/0040_avisos.sql", `Avisos (${fase})`);
+  git("checkout", "-q", "main");
+  const r2 = await finish(fase);
+  assert.equal(r2.__error, "MIGRATION_NUMBER_TAKEN", JSON.stringify(r2));
+  assert.deepEqual([...r2.files].sort((a: string, b: string) => a.localeCompare(b)), ["drizzle/migrations/0040_arreglo.sql", "drizzle/migrations/0040_avisos.sql"]);
+
+  // The other one renumbered, the phase's file is the phase's by its commit, delivered or not.
+  await closed(true);
+  await call("reserve_sequence", { ...P, name: "migration", task_key: suelto, value: 41 });
+  git("checkout", "-q", "jl/avisos");
+  git("mv", "drizzle/migrations/0040_arreglo.sql", "drizzle/migrations/0041_arreglo.sql");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "renumber");
+  git("checkout", "-q", "main");
+  const r3 = await finish(suelto);
+  assert.ok(!r3.__error, JSON.stringify(r3));
+});

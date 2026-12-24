@@ -3,29 +3,16 @@
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { events, tasks, type Project } from "../db/schema.js";
+import { initiativeHead, sameCommit } from "../captures/version.js";
 import { SETTLED, ST } from "../state/status.js";
 import { verifyListOf, type VerifyEntry } from "./build-step.js";
 import { repoPathOf } from "./worktree.js";
+import { CLOSE_EV, ENDED } from "./close-events.js";
 import { serviceAgent } from "./events.js";
 import { isOneBranch } from "./one-branch.js";
 import type { Agent } from "../db/schema.js";
 
-export const CLOSE_EV = {
-  started: "close.started",
-  passed: "close.passed",
-  failed: "close.failed",
-  // PLA-I99-4: the checks and photos passed; the close waits for its one QA run (close.qa_queued names it).
-  checked: "close.checked",
-  qaQueued: "close.qa_queued",
-  // On the step the close sent back.
-  returned: "close.returned",
-  // The machine's own retry, kept out of the history.
-  retry: "close.retry",
-  // The machine failed every try: recorded on the initiative, no card.
-  error: "close.error",
-} as const;
-// The events that end one close: a delivery after the last of them asks for a new one.
-export const ENDED = [CLOSE_EV.passed, CLOSE_EV.failed, CLOSE_EV.error] as const;
+export { CLOSE_EV, ENDED };
 
 export type Step = { id: string; key: string; title: string; status: string; branch: string | null; ownerAgent: string | null; version: number };
 
@@ -79,13 +66,26 @@ export async function closeEventsSince(db: Db, initiativeId: string, since: Date
     .orderBy(desc(events.createdAt), desc(events.id));
 }
 
+/** Since when a close counts for the version there is now: the last delivery, or (PLA-398) the close that passed after it
+ *  when the initiative's own branch has moved on since. A push with no delivery is a version nobody tested: the owner
+ *  was asked about it, the card promised a test that never came, and approving landed it. */
+export async function closeSince(db: Db, initiativeId: string, steps: Pick<Step, "status">[], lastDelivery: Date | null): Promise<Date | null> {
+  if (!steps.some((s) => s.status === ST.inReview) || !(await isOneBranch(db, initiativeId))) return lastDelivery;
+  const [ended] = await closeEventsSince(db, initiativeId, lastDelivery, ENDED);
+  if (ended?.type !== CLOSE_EV.passed) return lastDelivery;
+  const tested = (ended.payload as { commit?: string }).commit;
+  const head = await initiativeHead(db, initiativeId);
+  // A Date keeps milliseconds and Postgres keeps more: a millisecond later, or that close would count as after itself.
+  return tested && head && !sameCommit(tested, head) ? new Date(ended.at.getTime() + 1) : lastDelivery;
+}
+
 /** PLA-I99-3: whether the owner may be asked about this initiative: no close is needed, or one passed after the last
- *  delivery of its steps. The module review reads it. */
+ *  delivery of its steps, on the version its branch ends at. The module review reads it. */
 export async function closeCleared(db: Db, p: Pick<Project, "id" | "slug" | "settings">, initiativeId: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
   if (!closeNeeded(p, repoPathOf(p.slug, p.settings, env), !!(await closeQaAgent(db, p)), await isOneBranch(db, initiativeId))) return true;
   const steps = await stepsOf(db, initiativeId);
   const last = (await deliveries(db, steps.map((s) => s.id)))[0]?.at ?? null;
-  const [ended] = await closeEventsSince(db, initiativeId, last, ENDED);
+  const [ended] = await closeEventsSince(db, initiativeId, await closeSince(db, initiativeId, steps, last), ENDED);
   return ended?.type === CLOSE_EV.passed;
 }
 

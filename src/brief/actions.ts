@@ -356,11 +356,13 @@ export const REGISTRY: Record<ActionId, ActionDef> = {
         if (l.kind !== "question") return { error: "STALE", hint: "not a question" };
         const text = typeof input.option === "number" ? l.options[input.option - 1] : String(input.text ?? "");
         if (!text) return { error: "INVALID_OPTION", hint: "That option is not on the question." };
-        // PLA-I125-7: a final review is answered about one version: the brief names none, so it can only be opened.
+        // PLA-I125-7: a final review is approved about one version and the brief names none, so approving from here is
+        // refused. Their own words need no version: they go to the product owner and decide nothing by themselves (PLA-398).
         const review = await answerReviewHere(db, t.id!, text);
         if (review && "error" in review) return { error: review.error, hint: review.hint };
         if (!review) await answer(db, { project: t.project, question_id: t.id!, answer: text }, ctxOf("answer"));
-        return { line: outLines(lang).answered(text), result: { answer: text } };
+        const said = review ? String((review.state.result as { answer?: string }).answer ?? text) : text;
+        return { line: outLines(lang).answered(said), result: { answer: said } };
       }),
   },
   step_done: {

@@ -74,6 +74,23 @@ describe("the words", () => {
     assert.equal(times(html, 'aria-pressed="true"'), 0);
     assert.match(html, /data-no-quedo="0" data-sin-comprobar="1"/);
   });
+  test("PLA-398: a page that did not open is said as that, with no word on whose fault it is", () => {
+    for (const [lang, not] of [["es", /por el cambio/], ["en", /because of the change/]] as const) {
+      const said = lib.comprobado({ ...cosa(7, "Historial de pagos", "unsure"), unsure: { reason: "not_opened", owner: "you" } } as never, lang);
+      assert.doesNotMatch(said, not);
+      assert.match(said, /no sé por qué|don't know why/);
+    }
+  });
+  test("PLA-398: wherever approving takes what was not checked as good, the card says so", () => {
+    const no: Json = { ...cosa(7, "Historial de pagos", "unsure"), unsure: { reason: "not_named", owner: "you" } };
+    const says = /si apruebas, la das por buena/;
+    const r = result([SEIS[0]!, no]);
+    const round = { n: 2, at: "2026-12-23T16:05:00Z", commit: C, asked: [], changed: [], waived: [] };
+    const live = { rung: "final", photos: "final", live: { reason: "busy", owner: "plania" }, why: null };
+    for (const [x, mode] of [[r, "live"], [{ ...r, proof: live }, "live"], [{ ...r, round }, "wrong"], [{ ...r, round: { ...round, changed: [no.key] } }, "live"]] as const) assert.match(lib.encabezado(x, mode, "es").text!, says);
+    assert.doesNotMatch(lib.encabezado({ ...r, round: { ...round, waived: [no.key] } }, "wrong", "es").text!, says, "already taken as good");
+    assert.doesNotMatch(lib.encabezado(result(SEIS), "live", "es").text!, says);
+  });
   test("when it was tested: the time today, with its day before", () => {
     const now = new Date("2026-12-23T18:00:00Z");
     assert.equal(lib.cuandoProbo("2026-12-23T16:05:00Z", now, "UTC"), "16:05");

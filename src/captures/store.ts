@@ -10,7 +10,7 @@ import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import type { Q } from "../mcp/tx.js";
 import type { FailureReason } from "./reasons.js";
-import { initiativeHead, stepHead } from "./version.js";
+import { initiativeHeadSeen, stepHeadSeen } from "./version.js";
 import { captureStills, projects, tasks, type Actor, type CaptureStill, type StillProof } from "../db/schema.js";
 import { VIEWPORT_NAMES, VIEWPORTS, type CaptureSettings, type ViewportName } from "./settings.js";
 
@@ -200,7 +200,7 @@ export function imageUrl(slug: string, id: string): string {
 
 // For each page and viewport: the newest good still, and the newest error if it is newer than that still.
 // The project's own are of the test copy: a room's photo is of an initiative nobody has accepted yet. task_key narrows it to
-// one ticket's stills of what it delivered, and what failed before its commit was known; while nothing says what it
+// one ticket's stills of what it delivered, and what failed since with no commit known; while nothing says what it
 // delivered, to its newest ones, which name their commit (PLA-I125-7).
 export async function latestStills(db: Db, slug: string, opts: { taskKey?: string } = {}): Promise<CapturesRead | null> {
   const [p] = await db.select().from(projects).where(eq(projects.slug, slug));
@@ -208,11 +208,14 @@ export async function latestStills(db: Db, slug: string, opts: { taskKey?: strin
   const settings: CaptureSettings | undefined = p.settings.capture;
   let taskId: string | undefined;
   let head: string | null = null;
+  let since = new Date(0);
   if (opts.taskKey) {
     const [t] = await db.select({ id: tasks.id, kind: tasks.kind }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, opts.taskKey)));
     if (!t) return null;
     taskId = t.id;
-    head = t.kind === "initiative" ? await initiativeHead(db, t.id) : await stepHead(db, t);
+    const seen = t.kind === "initiative" ? await initiativeHeadSeen(db, t.id) : await stepHeadSeen(db, t);
+    head = seen?.sha ?? null;
+    since = seen?.at ?? since;
   }
   const rows = await db.execute<{
     id: string;
@@ -234,7 +237,7 @@ export async function latestStills(db: Db, slug: string, opts: { taskKey?: strin
       c.id, c.page_key, c.page_label, c.path, c.viewport, c.status, c.error, c.width, c.height, c.url,
       c.commit, c.branch, t.key as task_key, c.taken_at
     from capture_stills c left join tasks t on t.id = c.task_id
-    where c.project_id = ${p.id} ${taskId ? sql`and c.task_id = ${taskId} and (c.side is null or c.side <> 'mira') ${head ? sql`and ((c.status = 'error' and c.commit is null)
+    where c.project_id = ${p.id} ${taskId ? sql`and c.task_id = ${taskId} and (c.side is null or c.side <> 'mira') ${head ? sql`and ((c.status = 'error' and c.commit is null and c.taken_at >= ${since.toISOString()}::timestamptz)
       or (length(c.commit) >= 7 and (starts_with(${head}, lower(c.commit)) or (length(${head}) >= 7 and starts_with(lower(c.commit), ${head})))))` : sql``}` : sql`and c.side is null and c.room_id is null`}
     order by c.page_key, c.viewport, c.status, c.taken_at desc`);
   const at = (r: { taken_at: Date | string }) => new Date(r.taken_at);

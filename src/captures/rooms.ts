@@ -236,7 +236,10 @@ async function prepare(db: Db, { project: p, initiative, commit: asked, lend = [
     }
     lap("database");
     const file = await madeFile(git, wt);
-    if (file) writeFileSync(file, JSON.stringify((await untracked(git, wt)) ?? []));
+    // PLA-398: with no list there is no file: such a room serves this time and is made again the next. An empty one said the
+    // setup had made nothing, and the next test deleted all of it.
+    const made = await untracked(git, wt);
+    if (file && made) writeFileSync(file, JSON.stringify(made));
     timings.total = now() - t0;
     room = await save(db, p, id, { state: "ready", database, data: own || !database ? data : usedData(data), timings, readyAt: new Date(now()) });
     console.log(`[rooms] ${initiative.key} ready at ${commit.slice(0, 7)} in ${Math.round(timings.total / 100) / 10}s`);
