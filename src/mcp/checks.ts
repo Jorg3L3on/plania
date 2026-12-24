@@ -1,6 +1,6 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { results, checks, questions, tasks, type Actor, type Project, type Task } from "../db/schema.js";
+import { results, checks, events, questions, tasks, type Actor, type Project, type Task } from "../db/schema.js";
 import { LEGACY_APPROVAL_HINT } from "./delegate.js";
 import { mayWaiveVisual } from "./visual-check.js";
 import { BY_VERDICT_HINT, photoProof, photoRuleApplies, screenChecks, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
@@ -16,6 +16,8 @@ export type CheckInput = { n?: number; text: string; derived_from?: string | nul
 
 export async function taskChecks(db: Q, taskId: string) {
   const rows = await db.select().from(checks).where(eq(checks.taskId, taskId)).orderBy(asc(checks.position));
+  const open = rows.filter((c) => !c.done && !c.waivedAt && c.waitingPhotosAt);
+  const owners = open.length ? await waitsForOwner(db, taskId, open) : new Set<number>();
   return rows.map((c) => ({
     n: c.n,
     text: c.text,
@@ -27,7 +29,23 @@ export async function taskChecks(db: Q, taskId: string) {
     waived: c.waivedAt ? { at: iso(c.waivedAt), by: c.waivedBy, reason: c.waiveReason, approval_id: c.approvalId } : null,
     // PLA-I105-3: a visual item delivered without photos; Plania's photo pass ticks it or opens it again.
     waiting_photos: !c.done && !c.waivedAt && !!c.waitingPhotosAt,
+    // PLA-I125-7: Plania tested it and could not tell: only the owner settles it, on the final review.
+    waiting_owner: owners.has(c.n),
   }));
+}
+
+/** The waiting items the last test of the whole initiative could not check. One left waiting after that test (the step was
+ *  delivered again) waits for Plania. */
+async function waitsForOwner(db: Q, taskId: string, open: { n: number; waitingPhotosAt: Date | null }[]): Promise<Set<number>> {
+  const [t] = await db.select({ key: tasks.key, parentId: tasks.parentId }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+  if (!t?.parentId) return new Set();
+  const [e] = await db.select({ at: events.createdAt, payload: events.payload }).from(events).where(and(eq(events.taskId, t.parentId), eq(events.type, "close.verdict"))).orderBy(desc(events.createdAt), desc(events.id)).limit(1);
+  if (!e) return new Set();
+  const items = ((e.payload as { items?: { step: string; checks: number[]; state: string }[] }).items ?? []).filter((i) => i.step === t.key);
+  return new Set(open.filter((c) => {
+    const about = items.filter((i) => i.checks.includes(c.n));
+    return c.waitingPhotosAt! <= e.at && about.some((i) => i.state === "unsure") && about.every((i) => i.state === "unsure" || i.state === "there");
+  }).map((c) => c.n));
 }
 
 // R-14: an initiative check derived from a child ticks itself when that child reaches Done.

@@ -23,6 +23,7 @@ const { approvedCommit } = await import("../src/runner/review-marks.js");
 const { answerInTx } = await import("../src/mcp/questions.js");
 const { writeTx } = await import("../src/mcp/tx.js");
 const { pedidosOf } = await import("../src/captures/pedidos-sala.js");
+const { taskChecks } = await import("../src/mcp/checks.js");
 const { findProject } = await import("../src/mcp/queries.js");
 const { buildCards, inputOf } = await import("../src/light/cards.js");
 
@@ -112,6 +113,32 @@ describe("the answers", () => {
     assert.deepEqual((await eventsOf(i.key, "review.waived")).map((w) => [w.item, w.commit, w.room, w.state]), [[`${i.steps[3]}#1`, sha("a"), i.room, "missing"]]);
     assert.deepEqual([await statusOf(i.steps[1]!), await statusOf(i.steps[3]!)], ["Ready", "In review"]);
     assert.equal((await eventsOf(i.key, "review.approved")).length, 0);
+  });
+  test("PLA-I125-7: a Done when item Plania could not settle is the owner's to settle, on this review, and never as Plania's proof", async () => {
+    const cosas = good().map((c, k): Cosa => (k === 1 || k === 3 ? { ...c, state: "unsure" } : k === 4 ? { ...COSAS[3]!, name: c.name } : c));
+    const checkOf = async (key: string) => (await taskChecks(db, (await raw.query("select id from tasks where key = $1", [key])).rows[0].id))[0] as Json;
+    const wait = async (keys: string[]) => raw.query("update checks set waiting_photos_at = now() - interval '1 hour' where task_id = any(select id from tasks where key = any($1))", [keys]);
+    const i = await tarjeta(raw, db, "cine", "Sin comprobar", { cosas });
+    await wait(i.steps);
+    const [one, two, wrong] = [i.steps[1]!, i.steps[3]!, i.steps[4]!];
+    assert.deepEqual([(await checkOf(one)).waiting_owner, (await checkOf(wrong)).waiting_owner], [true, false], "whose turn it is");
+    // «Así está bien» on one of them, and the wrong one goes back: only that one is settled.
+    assert.equal((await act(i.decision, { action: "arreglar", commit: sha("a"), fix: [`${wrong}#1`], bien: [`${one}#1`] })).ok, true);
+    const [a, b, c] = [await checkOf(one), await checkOf(two), await checkOf(wrong)];
+    assert.deepEqual([a.done, a.waiting_photos, a.waived.by.agent, a.waived.reason], [false, false, "owner", "Plania no pudo comprobarlo. Se dio por bueno en la revisión final."]);
+    assert.deepEqual([b.waived, b.waiting_photos, c.waived], [null, true, null]);
+    assert.equal((await raw.query("select count(*)::int as n from results where task_id = (select id from tasks where key = $1)", [one])).rows[0].n, 0, "no photo of Plania's stands behind it");
+    // Approving the version settles every one it could not check, and what is approved as it is.
+    const j = await tarjeta(raw, db, "cine", "Sin comprobar, aprobada", { cosas });
+    await wait(j.steps);
+    assert.equal((await act(j.decision, { action: "elegir", option: 1, commit: sha("a") })).ok, true);
+    const after = await Promise.all(j.steps.map(checkOf));
+    assert.deepEqual(after.map((x) => !!x.waived), [false, true, false, true, true, false]);
+    assert.match(after[4]!.waived.reason, /^Así está bien/);
+    // A step delivered again after that result waits for Plania once more.
+    const k = await tarjeta(raw, db, "cine", "Sin comprobar, otra vez", { cosas });
+    await raw.query("update checks set waiting_photos_at = now() + interval '1 minute' where task_id = (select id from tasks where key = $1)", [k.steps[1]]);
+    assert.equal((await checkOf(k.steps[1]!)).waiting_owner, false);
   });
   test("check 4: approving is of the room's version; another one, or none, is refused and nothing is written", async () => {
     const i = await tarjeta(raw, db, "cine", "Aprobar así");

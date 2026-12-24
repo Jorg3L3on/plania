@@ -61,8 +61,8 @@ describe("the words", () => {
   test("PLA-I125-7: what could not be checked counts neither as right nor as wrong", () => {
     const e = (items: Json[]) => lib.encabezado(result(items), "wrong", "es");
     const no = (n: number, reason = "not_named") => ({ ...cosa(n, "Historial de pagos", "unsure"), unsure: { reason, owner: "you" } });
-    assert.deepEqual(e([SEIS[0]!, SEIS[2]!, no(7)]), { title: "Está construida y ya la probé. De 3 cosas, 2 quedaron bien y 1 no la pude comprobar.", text: "La que no pude comprobar te toca mirarla a ti." });
-    assert.deepEqual(e([SEIS[0]!, SEIS[1]!, no(7), no(8)]), { title: "Está construida y ya la probé. De 4 cosas, 1 no quedó y 2 no las pude comprobar.", text: "Mira lo que no quedó y dime qué hacemos. Las que no pude comprobar te toca mirarlas a ti." });
+    assert.deepEqual(e([SEIS[0]!, SEIS[2]!, no(7)]), { title: "Está construida y ya la probé. De 3 cosas, 2 quedaron bien y 1 no la pude comprobar.", text: "La que no pude comprobar te toca mirarla a ti: si apruebas, la das por buena." });
+    assert.deepEqual(e([SEIS[0]!, SEIS[1]!, no(7), no(8)]), { title: "Está construida y ya la probé. De 4 cosas, 1 no quedó y 2 no las pude comprobar.", text: "Mira lo que no quedó y dime qué hacemos. Las que no pude comprobar te toca mirarlas a ti: si apruebas, las das por buenas." });
     assert.equal(e([no(7)]).title, "Está construida, pero no pude comprobar lo que pediste.");
     // Nothing is chosen for them: it is sent to be fixed only once they say so.
     const r = result([SEIS[0]!, no(7)]);

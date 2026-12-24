@@ -6,7 +6,7 @@
 // page alone (two lists that do the same, a label of one word) is left for the reviewer to propose, and the page confirms.
 import { defineWords, say } from "../../words.js";
 import type { Box, Fact, Section } from "./pagina.js";
-import { asShown, flat } from "./texto.js";
+import { asShown, flat, LONG } from "./texto.js";
 import type { Asked, Finding, FindingKind, Item, Proposal, Reading, Shot, Unopened } from "./tipos.js";
 
 export const VERDICT_WORDS = defineWords({
@@ -42,8 +42,6 @@ export const VERDICT_WORDS = defineWords({
 
 const upper = (s: string) => s.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 const cut = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-/** A sentence found this long in two parts is the same thing said twice; a shorter one may be two parts' own words. */
-const LONG = { chars: 25, words: 4 };
 const isLong = (t: string) => t.length >= LONG.chars && t.split(/\s+/).length >= LONG.words;
 const apart = (a: Section, b: Section) => a.n !== b.n && !a.within.includes(b.n) && !b.within.includes(a.n);
 /** «Los tuyos (3)» is still «Los tuyos». */
@@ -168,7 +166,8 @@ function shotsOf(a: Asked, proof: Shot | null, places: { r: Reading; at: Found }
 /** Each asked thing against every page that was read. extra: what the reviewer proposed and the page confirmed. */
 export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = [], unopened: Unopened[] = []): Item[] {
   const w = say(VERDICT_WORDS);
-  const sizes = [...new Set([...readings, ...unopened].map((r) => r.viewport))];
+  const broke = unopened.filter((u) => u.owner === "change");
+  const sizes = [...new Set([...readings, ...broke].map((r) => r.viewport))];
   const items = asked.map((a): Item => {
     const base = { key: a.key, step: a.step, name: a.name, words: a.words, checks: a.checks };
     // Its own step's pages first: they were opened to show it.
@@ -176,12 +175,16 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
     const places = pages.flatMap((r) => { const at = find(a, r); return at ? [{ r, at }] : []; });
     const own = pages.find((r) => r.step === a.step && r.still) ?? pages.find((r) => r.still);
     // Its own pages did not open: another step's page not showing it says nothing.
-    const shut = unopened.filter((u) => u.step === a.step);
+    const shut = broke.filter((u) => u.step === a.step);
+    // A view of its step that nobody saw on any size, for a reason that is not the change's: what is not on the others may
+    // be on that one, so nothing is said to be missing.
+    const blind = unopened.some((u) => u.step === a.step && u.owner !== "change" && !readings.some((r) => r.step === u.step && r.view === u.view));
     if (!places.length && shut.length && !readings.some((r) => r.step === a.step)) {
       const f: Finding = { kind: "unopened", asked: a.key, id: `unopened|${a.key}|`, sentence: upper(w.unopened(a.name)), viewports: sizes, still: null, part: null, by: "page" };
       return { ...base, state: "missing", sentence: f.sentence, findings: [f], proof: null };
     }
     const read = readings.some((r) => r.step === a.step);
+    if (!places.length && blind) return { ...base, state: "unsure", sentence: null, findings: [], unsure: { reason: "not_opened", owner: "you" }, proof: own?.step === a.step ? { still: own.still!, part: null } : null };
     // Nobody opened a page of its own step: that the others do not show it says nothing about it.
     if (!places.length && !read) return { ...base, state: "unsure", sentence: null, findings: [], unsure: { reason: "no_page", owner: "you" }, proof: null };
     if (!places.length && (a.visible || a.selector)) {
@@ -194,7 +197,8 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
     for (const { r } of places) for (const o of pages) if (o.path === r.path && o.view === r.view && o.step === r.step && o.viewport !== r.viewport && !find(a, o)) raws.push(raw(a, o, "missing", "size", w.missing(a.name), null));
     if (shut.length && places.length) for (const u of shut) if (!readings.some((r) => r.step === u.step && r.view === u.view && r.viewport === u.viewport)) raws.push({ kind: "unopened", asked: a.key, id: `unopened|${a.key}|`, say: w.unopened(a.name), viewport: u.viewport, still: null, part: null, by: "page" });
     const texts = pages.filter((r) => r.step === a.step || places.some((x) => x.r === r)).map((r) => ` ${flat(r.page.text)} `);
-    if (texts.length) for (const t of a.promises) if (!texts.some((x) => x.includes(` ${flat(t)} `))) raws.push(...sizes.map((v) => ({ ...raw(a, own ?? pages[0]!, "missing", flat(t), w.promise(t, a.name), places[0]?.at.box ?? null), viewport: v })));
+    // PLA-I125-7: of a thing nobody located nothing is half done: the promise may be kept in words the page writes its way.
+    if (places.length && !blind) for (const t of a.promises) if (!texts.some((x) => x.includes(` ${flat(t)} `))) raws.push(...sizes.map((v) => ({ ...raw(a, own ?? pages[0]!, "missing", flat(t), w.promise(t, a.name), places[0]?.at.box ?? null), viewport: v })));
     const findings = [...merge(raws, sizes), ...extra.filter((f) => f.asked === a.key)].filter((f, i, all) => all.findIndex((x) => x.id === f.id) === i).sort((x, y) => ORDER.indexOf(x.kind) - ORDER.indexOf(y.kind));
     const best = places.find((x) => x.r.still && x.r.viewport === "desktop") ?? places.find((x) => x.r.still);
     const shown = findings.find((f) => f.still);
@@ -225,7 +229,7 @@ export function judge(asked: Asked[], readings: Reading[], extra: Finding[] = []
   return items;
 }
 
-export type Refusal = "not_on_page" | "part_not_found" | "says_too_little" | "asked_for" | "agrees" | "already_found";
+export type Refusal = "not_on_page" | "part_not_found" | "says_too_little" | "not_whole_line" | "asked_for" | "agrees" | "already_found";
 /** Checks one proposal against the pages: the finding, in Plania's words, or why the page does not bear it out. */
 export function confirm(p: Proposal, asked: Asked[], readings: Reading[], have: Finding[]): { finding: Finding } | { why: Refusal } {
   const a = asked.find((x) => x.key === p.asked)!;
@@ -243,12 +247,15 @@ export function confirm(p: Proposal, asked: Asked[], readings: Reading[], have: 
     if (p.kind === "covered" && s.covered) raws.push(raw(a, r, "covered", s.covered.when, w.covered(a.name, s.covered.by, s.covered.when), s.box, "reviewer"));
     if (p.kind === "overlap" && s.under) raws.push(raw(a, r, "overlap", flat(s.under.text), w.overlap(a.name, cut(s.under.text), s.under.by === null ? null : nameOf(r.page.sections[s.under.by])), s.box, "reviewer"));
     if (p.kind === "repeated") {
-      // The page's own rule (wrongWith): long enough to be one thing said twice, and in one other part only. What is shown
-      // is what the page says there, never what was sent.
+      // The page's own rule (wrongWith): long enough to be one thing said twice, a whole line, and in one other part only.
+      // What the page cannot tell alone is that line inside a longer one, so it has to be whole in one of the two. What is
+      // shown is what the page says there, never what was sent.
       if (!p.text || !isLong(p.text)) { why = "says_too_little"; continue; }
       const mine = asShown(textsOf(r, s), p.text);
+      const whole = (o: Section) => textsOf(r, o).some((t) => flat(t) === flat(p.text!));
       const also = r.page.sections.filter((o) => apart(o, s) && asShown(o.texts, p.text!));
-      if (mine && also.length === 1 && others.includes(also[0]!)) raws.push(repeated(a, r, s, also[0]!, mine, "reviewer"));
+      if (mine && also.length === 1 && !whole(s) && !whole(also[0]!)) why = have.some((f) => f.id === repeated(a, r, s, also[0]!, mine).id) ? "already_found" : "not_whole_line";
+      else if (mine && also.length === 1 && others.includes(also[0]!)) raws.push(repeated(a, r, s, also[0]!, mine, "reviewer"));
       else if (mine && also.length > 1) why = "says_too_little";
     }
     if (p.kind === "disagree") {

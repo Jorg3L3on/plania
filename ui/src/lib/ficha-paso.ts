@@ -15,7 +15,7 @@ const w = () => words(FICHA_PASO_WORDS);
 
 // PLA-I101-5: waived, a check nobody proved (the owner or the team let it go): its reason, never a green dot.
 // PLA-I105-3: waiting, a visual item the delivery's photos will close.
-export type ListoItem = { text: string; done: boolean | null; waived?: string; waiting?: true };
+export type ListoItem = { text: string; done: boolean | null; waived?: string; waiting?: true; owner?: true };
 export type PasoView = {
   key: string;
   n: number;
@@ -57,7 +57,7 @@ export function pasoOf(
   d: Pick<IdeaDetail, "built" | "plan">,
   riel: Pick<Riel, "steps" | "total">,
   key: string,
-  checks: { text: string; done: boolean; waived?: unknown; waiting_photos?: boolean }[] | null = null,
+  checks: { text: string; done: boolean; waived?: unknown; waiting_photos?: boolean; waiting_owner?: boolean }[] | null = null,
   fmt: ((iso: string) => string) | null = null,
   pasos: readonly string[] | null = null,
 ): PasoView | null {
@@ -71,7 +71,7 @@ export function pasoOf(
   const pr = b.pr;
   const eye = [r.eyebrow.paso(s.n, riel.total), pr ? r.pr(pr.number) : null, pr ? (w().prState[pr.state] ?? null) : null, time].filter(Boolean).join(" · ");
   // PLA-I106-2: the step's own checks come first, each with its state; the plan's paragraph only when it has none.
-  const own: ListoItem[] = (checks ?? []).map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const } : { text: k.text, done: k.done }));
+  const own: ListoItem[] = (checks ?? []).map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const, ...(k.waiting_owner ? { owner: true as const } : {}) } : { text: k.text, done: k.done }));
   const listo: ListoItem[] = own.length ? own : plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : [];
   return {
     key,

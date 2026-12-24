@@ -182,8 +182,9 @@ async function take(db: Db, { project: p, initiative: i, room, branch, base_url,
     await kept.close();
   }
   unopened = unopened.filter((u) => !readings.some((r) => r.step === u.step && r.view === u.view && r.viewport === u.viewport));
-  // A page nobody could open for a reason that is not the code's proves nothing about the code.
-  const own = unopened.find((u) => u.owner !== "change");
+  // A page nobody could open for a reason that is not the code's proves nothing about the code. When some page was read the
+  // round stands, and what was on the others is «could not check» (judge); with none read there is no round (PLA-I125-7).
+  const own = readings.length ? undefined : unopened.find((u) => u.owner !== "change");
   // With no page named in the plan there was nothing to open, which is said thing by thing and is nobody's failure.
   if (own || (steps.length && !(readings.length + unopened.length))) return { ...base, items: [], stills, error: own ? own.error.split("\n")[0]!.slice(0, 200) : say(ROUND_WORDS).noRead, reason: own?.reason ?? "setup_failed" };
   const round: Round = { commit: room.commit, room: room.id, asked, readings, unopened };

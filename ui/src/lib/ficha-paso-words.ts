@@ -20,6 +20,7 @@ export const FICHA_PASO_WORDS = defineWords({
     // PLA-I101-5
     waived: "Sin comprobar",
     waitingPhotos: "Espera las fotos de la entrega",
+    waitingOwner: "Te toca a ti, en la revisión final",
     waivedWhy: (why: string) => `Sin comprobar: ${why}`,
     noTiempo: "Todavía no hay tiempo que medir.",
     readingTask: "Leyendo el paso…",
@@ -100,6 +101,7 @@ export const FICHA_PASO_WORDS = defineWords({
     docNames: { idea: "Idea", research: "Research", design: "Design", plan: "Plan" } as Record<string, string>,
     waived: "Not checked",
     waitingPhotos: "Waiting for the delivery's photos",
+    waitingOwner: "Yours to settle, on the final review",
     waivedWhy: (why: string) => `Not checked: ${why}`,
     noTiempo: "No time to measure yet.",
     readingTask: "Reading the step…",

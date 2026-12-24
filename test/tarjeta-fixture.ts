@@ -7,7 +7,7 @@ import type { Db } from "../src/db/client.js";
 import { tasks } from "../src/db/schema.js";
 
 type Json = Record<string, any>;
-export type Cosa = { name: string; words: string; state: "there" | "half" | "missing"; sentence?: string; part?: { x: number; y: number; w: number; h: number }; phone?: { x: number; y: number; w: number; h: number } };
+export type Cosa = { name: string; words: string; state: "there" | "half" | "missing" | "unsure"; sentence?: string; part?: { x: number; y: number; w: number; h: number }; phone?: { x: number; y: number; w: number; h: number } };
 export const sha = (c: string) => c.repeat(40);
 export const COSAS: Cosa[] = [
   { name: "Tu función", words: "Lo tuyo va primero.", state: "there", part: { x: 80, y: 420, w: 620, h: 190 }, phone: { x: 16, y: 380, w: 358, h: 170 } },
@@ -74,6 +74,7 @@ export async function tarjeta(raw: pg.Client, db: Db, project: string, title: st
             words: x.words,
             checks: [1],
             state: x.state,
+            ...(x.state === "unsure" ? { unsure: { reason: "not_named", owner: "you" } } : {}),
             sentence: x.sentence ?? null,
             findings: x.sentence ? [{ kind: x.state === "missing" ? "missing" : "disagree", asked: `${steps[k]}#1`, sentence: x.sentence, id: `f${k}`, viewports: ["desktop", "phone"], still: at.stills.desktop, part: x.part ?? null, by: "page" }] : [],
             proof: shots[0],

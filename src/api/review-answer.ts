@@ -13,19 +13,22 @@
 //                                   a stop between the answer and the tickets loses nothing
 // What it leaves is read in src/runner/review-marks.ts: the landing lands the approved version and no other.
 import path from "node:path";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { finalResult } from "../captures/proof.js";
 import { cleanMarcas, foundText, marcasText, type Marca } from "../captures/preguntas.js";
 import { capturesDir, stillsById } from "../captures/store.js";
+import { verdictAt } from "../captures/veredicto/leer.js";
 import { fromPage } from "../captures/veredicto/texto.js";
 import type { ResultItem } from "../captures/veredicto/tipos.js";
 import { initiativeHead, sameCommit } from "../captures/version.js";
 import type { Db } from "../db/client.js";
-import { agents, events, tasks, type Project, type Task } from "../db/schema.js";
+import { agents, checks, events, tasks, type Project, type Task } from "../db/schema.js";
+// oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
+import { waiveCheckInTx } from "../mcp/checks.js";
 // oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
 import { answerInTx } from "../mcp/questions.js";
 // oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
-import { webCtx, writeTx } from "../mcp/tx.js";
+import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 // oxlint-disable-next-line import/no-cycle -- every writer under src/api is in the loop writeTx makes (tx > loop/act > company-*); only functions cross it, none at load
 import { createTask, setTask } from "../mcp/writes.js";
 import { ownerName } from "../owner.js";
@@ -57,6 +60,8 @@ export const REVIEW_ANSWER_WORDS = defineWords({
     check: (name: string, sentence: string) => `Ya no pasa en «${name}»: ${sentence}`,
     unsure: "Plania no pudo comprobar si está; quien revisó lo miró y pide arreglarlo.",
     checkUnsure: (name: string) => `Se ve «${name}»`,
+    settledUnsure: "Plania no pudo comprobarlo. Se dio por bueno en la revisión final.",
+    settledAsIs: "Así está bien: se dejó como quedó en la revisión final.",
   },
   en: {
     moved: "There is a newer version than the one you were looking at. See its result before you decide.",
@@ -79,6 +84,8 @@ export const REVIEW_ANSWER_WORDS = defineWords({
     check: (name: string, sentence: string) => `No longer true of «${name}»: ${sentence}`,
     unsure: "Plania could not check whether it is there; the reviewer looked and asks for it to be fixed.",
     checkUnsure: (name: string) => `«${name}» shows`,
+    settledUnsure: "Plania could not check it. It was taken as good on the final review.",
+    settledAsIs: "Fine as it is: it was left as it ended up on the final review.",
   },
 });
 
@@ -188,6 +195,7 @@ export async function answerReview(db: Db, p: Project, q: { id: string; taskId: 
       const room = r?.room?.id ?? null;
       if (fixes.length) await emit(REVIEW_EV.fixes, on, { question_id: q.id, commit, room, steps: fixes });
       for (const i of fine) await emit(REVIEW_EV.waived, on, { question_id: q.id, commit, room, item: i.key, step: i.step, name: i.name, state: i.state, sentence: i.sentence });
+      if (commit) await settleChecks(tx, emit, p, ini!.id, commit, new Set([...fineKeys, ...(input.kind === "approve" ? open.filter((i) => i.state === "unsure").map((i) => i.key) : [])]));
       if (input.kind === "approve" && commit) await emit(REVIEW_EV.approved, on, { question_id: q.id, commit, room, count: r!.count });
       await answerInTx(tx, emit, p, { question_id: q.id, answer: text }, webCtx);
     });
@@ -197,6 +205,25 @@ export async function answerReview(db: Db, p: Project, q: { id: string; taskId: 
   }
   if (fixes.length) await deliverFixes(db, p, q.id, true);
   return { ok: true, answer: text };
+}
+
+/** PLA-I125-7: the Done when items behind what the owner took as it is. Plania never ticks them (it did not see the thing,
+ *  or saw it wrong) and no builder may, so they stayed waiting for photos for good. They are the owner's to settle: a
+ *  waiver of theirs, with why, never a proof. An item that is also about something they did not accept stays open. */
+async function settleChecks(tx: Q, emit: Emit, p: Project, initiativeId: string, commit: string, accepted: Set<string>): Promise<void> {
+  const items = accepted.size ? ((await verdictAt(tx as unknown as Db, initiativeId, commit))?.items ?? []) : [];
+  const w = say(REVIEW_ANSWER_WORDS);
+  for (const step of new Set(items.filter((i) => accepted.has(i.key)).map((i) => i.step))) {
+    const mine = items.filter((i) => i.step === step);
+    const [t] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, step))).limit(1);
+    if (!t) continue;
+    for (const c of await tx.select().from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt)))) {
+      const about = mine.filter((i) => i.checks.includes(c.n));
+      if (!about.some((i) => accepted.has(i.key)) || !about.every((i) => i.state === "there" || accepted.has(i.key))) continue;
+      const reason = about.some((i) => i.state === "half" || i.state === "missing") ? w.settledAsIs : w.settledUnsure;
+      await waiveCheckInTx(tx, emit, p, { project: p.slug, key: step, n: c.n, reason }, { ...webCtx, tool: "screen.review_settle" });
+    }
+  }
 }
 
 /** Takes a review's fixes to their tickets: a step waiting for its approval goes back to Ready with the note; one that is

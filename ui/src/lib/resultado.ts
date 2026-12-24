@@ -23,7 +23,7 @@ export type ResultadoItem = {
   state: ItemState;
   sentence: string | null;
   /** Why it could not be checked, with state unsure. owner: whose turn it is. */
-  unsure?: { reason: "not_named" | "no_page"; owner: "you" } | null;
+  unsure?: { reason: "not_named" | "no_page" | "not_opened"; owner: "you" } | null;
   photo: FotoLeida | null;
   photos: FotoLeida[];
   findings: { kind: string; sentence: string; viewports: string[]; photo: FotoLeida | null }[];
@@ -86,7 +86,7 @@ export const RESULTADO_WORDS = defineWords({
             ? `Está construida y ya la probé. Ninguna de las ${total} cosas quedó bien.`
             : `Está construida y ya la probé. De ${total} cosas, ${wrong === 1 ? "1 no quedó" : `${wrong} no quedaron`}.`,
     lead: (wrong: number) => (wrong === 1 ? "No tienes que probar nada. Solo mira esta y dime qué hacemos." : `No tienes que probar nada. Solo mira estas ${enLetra(wrong, DOS_A_NUEVE)} y dime qué hacemos.`),
-    leadUnsure: (wrong: number, unsure: number) => `${wrong ? "Mira lo que no quedó y dime qué hacemos. " : ""}${unsure === 1 ? "La que no pude comprobar te toca mirarla a ti." : "Las que no pude comprobar te toca mirarlas a ti."}`,
+    leadUnsure: (wrong: number, unsure: number) => `${wrong ? "Mira lo que no quedó y dime qué hacemos. " : ""}${unsure === 1 ? "La que no pude comprobar te toca mirarla a ti: si apruebas, la das por buena." : "Las que no pude comprobar te toca mirarlas a ti: si apruebas, las das por buenas."}`,
     leadLive: "Úsala tú y decide. Lo que encontré está aquí por si te sirve.",
     waitingTitle: "Está construida, pero esta versión todavía no la he probado.",
     waitingText: "Cuando la pruebe verás aquí qué quedó y qué no. Si no quieres esperar, puedes decidir ya.",
@@ -102,6 +102,7 @@ export const RESULTADO_WORDS = defineWords({
     unsure: {
       not_named: "No pude comprobarlo: el plan no dice con qué nombre sale en la página ni en qué parte está. Te toca a ti buscarlo en la foto.",
       no_page: "No pude comprobarlo: el plan no dice en qué página se ve. Te toca a ti buscarlo en la app.",
+      not_opened: "No pude comprobarlo: su página no se dejó abrir, y no es por el cambio. Te toca a ti buscarlo en la app.",
     },
     notOnPage: "No está en la página",
     noPhoto: "Sin foto",
@@ -185,7 +186,7 @@ export const RESULTADO_WORDS = defineWords({
             ? `It is built and I tested it. None of the ${total} things came out right.`
             : `It is built and I tested it. Of ${total} things, ${wrong === 1 ? "1 is not right" : `${wrong} are not right`}.`,
     lead: (wrong: number) => (wrong === 1 ? "You don't have to test anything. Just look at this one and tell me what to do." : `You don't have to test anything. Just look at these ${enLetra(wrong, TWO_TO_NINE)} and tell me what to do.`),
-    leadUnsure: (wrong: number, unsure: number) => `${wrong ? "Look at what is not right and tell me what to do. " : ""}${unsure === 1 ? "The one I could not check is yours to look at." : "The ones I could not check are yours to look at."}`,
+    leadUnsure: (wrong: number, unsure: number) => `${wrong ? "Look at what is not right and tell me what to do. " : ""}${unsure === 1 ? "The one I could not check is yours to look at: approving takes it as good." : "The ones I could not check are yours to look at: approving takes them as good."}`,
     leadLive: "Use it yourself and decide. What I found is here if it helps.",
     waitingTitle: "It is built, but I have not tested this version yet.",
     waitingText: "Once I test it you will see here what is right and what is not. If you would rather not wait, you can decide now.",
@@ -201,6 +202,7 @@ export const RESULTADO_WORDS = defineWords({
     unsure: {
       not_named: "I could not check it: the plan does not say what it is called on the page or which part it is. It is yours to look for in the photo.",
       no_page: "I could not check it: the plan does not say which page it shows on. It is yours to look for in the app.",
+      not_opened: "I could not check it: its page would not open, and not because of the change. It is yours to look for in the app.",
     },
     notOnPage: "Not on the page",
     noPhoto: "No photo",

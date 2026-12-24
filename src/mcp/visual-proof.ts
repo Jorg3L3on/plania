@@ -24,7 +24,7 @@ export const stillIdsOf = (attachments: readonly string[] | undefined): string[]
 export const VISUAL_NEEDS_PHOTO_HINT =
   "a visual item is proven by photos: call look {views}, open the stills, then add_result kind visual with commit (the one they were taken at), attachments (the stills' image_url) and check_ns, or name it in finish's check_ns with those photos taken. Never ask the owner to accept them unseen";
 
-export const BY_VERDICT_HINT = "leave these open: Plania closes them itself when it tests the whole initiative on its page. They do not stop finish";
+export const BY_VERDICT_HINT = "leave these open: Plania closes them itself when it tests the whole initiative on its page. They do not stop finish. One it cannot check is the owner's, on the final review";
 
 /** A ticket's items about its screen (about), and the ones only the initiative's verdict closes (byVerdict). muestra: the
  *  one being delivered, when the ticket does not hold it yet. */

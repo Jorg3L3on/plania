@@ -163,7 +163,7 @@ type Ticket = {
   key: string;
   title: string;
   status: string;
-  checks: { text: string; done: boolean; waived?: unknown; waiting_photos?: boolean }[];
+  checks: { text: string; done: boolean; waived?: unknown; waiting_photos?: boolean; waiting_owner?: boolean }[];
   results: { kind: string; cite: string; verdict?: string; at?: string; branch?: string | null }[];
   branch?: string | null;
   pr?: { number: number | null; url: string; state?: string | null } | null;
@@ -177,7 +177,7 @@ export function sueltoPaso(t: Ticket, e: Etapa | null, ahora: { tone: PasoTone; 
   const language = opts.language ?? getLanguage();
   const x = w(language);
   // A waived check says who let it go and why on its own line (the page adds it), so the card's «Sin comprobar» is bare.
-  const listo: ListoItem[] = t.checks.map((k) => (k.waived ? { text: k.text, done: false, waived: "" } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const } : { text: k.text, done: k.done }));
+  const listo: ListoItem[] = t.checks.map((k) => (k.waived ? { text: k.text, done: false, waived: "" } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const, ...(k.waiting_owner ? { owner: true as const } : {}) } : { text: k.text, done: k.done }));
   const time = tiempoOf(t.log, t.log_total, opts.now, language);
   const icon: RielIcon = ahora.tone === "you" ? "you" : stepIcon({ etapa: e?.etapa ?? null, status: t.status });
   const pr = t.pr?.url && t.pr.number ? { number: t.pr.number, url: t.pr.url, state: t.pr.state ?? "open" } : null;

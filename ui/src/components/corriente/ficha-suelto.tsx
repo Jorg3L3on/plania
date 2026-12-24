@@ -174,7 +174,7 @@ export const checkExtra = (t: TaskDetail, slug: string, mayWaive: boolean, fmt: 
     if (c.waiting_photos && !c.done)
       return (
         <span className="fs-waived fu-quiet" data-waiting-photos-why>
-          {words(WAIVER_WORDS).waitingPhotosWhy}
+          {c.waiting_owner ? words(WAIVER_WORDS).waitingOwnerWhy : words(WAIVER_WORDS).waitingPhotosWhy}
         </span>
       );
     return !c.done && mayWaive ? <Eximir slug={slug} k={t.key} n={c.n} /> : null;

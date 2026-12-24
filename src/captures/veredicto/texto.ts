@@ -18,6 +18,12 @@ export function asShown(texts: string[], wanted: string): string | null {
   return line;
 }
 
+/** A sentence found this long in two parts is the same thing said twice; a shorter one may be two parts' own words. */
+export const LONG = { chars: 25, words: 4 };
+/** PLA-I125-7: what a reviewer is told «repeated» needs, in the tool and in the brief; kit/roles/qa.md says the same (a
+ *  test holds them together). */
+export const REPEATED_NEEDS = `a whole line of one of the two parts, copied, at least ${LONG.words} words and ${LONG.chars} characters`;
+
 /** PLA-I125-7: a sentence with words read from a page, for text an agent reads. Whoever wrote the page wrote them, so they
  *  go between marks no page can close, on one line; the text around them says what the marks mean. */
 export const fromPage = (s: string): string => `⟦${s.replace(/[⟦⟧]/g, "").replace(/\s+/g, " ").trim()}⟧`;

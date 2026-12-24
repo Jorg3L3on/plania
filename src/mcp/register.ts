@@ -1,5 +1,6 @@
 import { MAX_PROPOSALS, proposeFindings } from "../captures/veredicto/proponer.js";
 import { PROPOSAL_KINDS } from "../captures/veredicto/tipos.js";
+import { REPEATED_NEEDS } from "../captures/veredicto/texto.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { appSecrets } from "./app-secrets.js";
 import { refuseSecretText } from "./secret-text.js";
@@ -1240,8 +1241,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     {
       description: [
         "The QA run of an initiative's close: propose what is wrong on a screen, about the things that were asked (the keys in your brief). You propose, the page decides.",
-        "Plania checks each proposal against the page it photographed: kept ones reach the owner in Plania's own words; dropped ones are counted and never shown, with why (not_on_page, part_not_found, says_too_little, asked_for, agrees, already_found). Do not send a dropped one again.",
-        "kind leftover: an old part still there that shows the same things as the asked one (other: its heading as the page shows it); the page confirms it when both lists share items. repeated: one other part says the same sentence (text, copied from the page, four words or more; other optional). disagree: one value with two figures (label, copied). covered: a fixed bar hides it. overlap: something is painted over it. What is missing is not proposed: the page already said it. viewport when it is only on one size.",
+        "Plania checks each proposal against the page it photographed: kept ones reach the owner in Plania's own words; dropped ones are counted and never shown, with why (not_on_page, part_not_found, says_too_little, not_whole_line, asked_for, agrees, already_found). Do not send a dropped one again.",
+        `kind leftover: an old part still there that shows the same things as the asked one (other: its heading as the page shows it); the page confirms it when both lists share items. repeated: one other part says the same sentence (text: ${REPEATED_NEEDS}; the other part may say it inside a longer line; other optional). disagree: one value with two figures (label, copied). covered: a fixed bar hides it. overlap: something is painted over it. What is missing is not proposed: the page already said it. viewport when it is only on one size.`,
         "Errors: REVIEWER_ONLY, VERDICT_NOT_OPEN, ASKED_NOT_FOUND, TOO_MANY_PROPOSALS.",
       ].join(" "),
       inputSchema: {

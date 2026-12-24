@@ -8,6 +8,8 @@ export const WAIVER_WORDS = defineWords({
     // PLA-I105-3: a visual item that Plania's own photos of the delivery will close.
     waitingPhotos: "Espera fotos",
     waitingPhotosWhy: "Plania lo cierra con las fotos de la entrega",
+    // PLA-I125-7: Plania looked and could not tell.
+    waitingOwnerWhy: "Plania no pudo comprobarlo: lo cierras tú en la revisión final",
     line: (who: string, reason: string) => (reason ? `Eximido por ${who}: ${reason}` : `Eximido por ${who}`),
     you: "ti",
     qa: "QA",
@@ -17,6 +19,7 @@ export const WAIVER_WORDS = defineWords({
     state: "Waived",
     waitingPhotos: "Waiting for photos",
     waitingPhotosWhy: "Plania closes it with the delivery's photos",
+    waitingOwnerWhy: "Plania could not check it: you settle it on the final review",
     line: (who: string, reason: string) => (reason ? `Waived by ${who}: ${reason}` : `Waived by ${who}`),
     you: "you",
     qa: "QA",
