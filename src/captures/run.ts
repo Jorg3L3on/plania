@@ -430,7 +430,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   const real = async () => {
     await lost();
     // PLA-I125-7: some apps draw the sign-in in place, at the address that was asked for.
-    if (pg.session && (await page.evaluate<boolean>(SIGN_IN_FORM_SCRIPT).catch(() => false)) === true) throw new LoginAgain(w.asksLogin(pg.path));
+    if (pg.session && (await page.evaluate<boolean>(signInFormScript(login)).catch(() => false)) === true) throw new LoginAgain(w.asksLogin(pg.path));
   };
   // PLA-I92-3 (guided test 7): an app answers 200 with its not-found page too (Next's notFound() once streaming began);
   // its title or heading says so.
@@ -537,15 +537,28 @@ async function whiteScreen(page: BrowserPage): Promise<string | null> {
   return say(RUN_WORDS).blank(error.slice(0, 160));
 }
 const BLANK_SCRIPT = `!((document.body && document.body.innerText) || '').trim() && !document.querySelector('img, svg, canvas, video, iframe')`;
-/** PLA-I125-7: a sign-in form and nothing else to fill in: who you are and one password. A form that changes a password or
- *  adds an account asks for more. */
-const SIGN_IN_FORM_SCRIPT = `(() => { /* __planiaSignIn */
+/** PLA-I125-7: the app drew its sign-in at the address that was asked for. Who you are and one password is also how a
+ *  signed-in page asks to change an address or to add a user, so the form alone does not say it: it is a sign-in when it
+ *  goes to the login's address, when its button says so, or when its button says nothing («Continuar») and the page is
+ *  only that. A way to sign out on the page, or a password asked for as a new one, means the session was accepted. */
+const signInFormScript = (login: string | undefined) => `(() => { /* __planiaSignIn */
   const seen = (e) => !e.checkVisibility || e.checkVisibility();
-  return [...document.querySelectorAll('input[type=password]')].filter(seen).some((p) => {
-    if (!p.form) return false;
-    const fields = [...p.form.querySelectorAll('input, select, textarea')].filter((e) => seen(e) && !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox'].includes(e.type));
-    return fields.length === 2 && fields[1] === p && ['text', 'email', 'tel'].includes(fields[0].type) && !fields[0].readOnly && !fields[0].disabled;
-  });
+  const plain = (s) => (s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const says = (e) => plain(e.innerText || e.value || e.getAttribute('aria-label') || e.title);
+  const IN = /^(entrar|entra|inicia(r)? (la )?sesion|ingresar|ingresa|acceder|accede|log ?in|sign ?in)\\b/;
+  const OUT = /^(cerrar (la )?sesion|salir|log ?out|sign ?out)\\b/;
+  const NEUTRAL = /^(continuar|siguiente|enviar|aceptar|continue|next|submit|ok|go)?[^a-z]*$/;
+  const typed = (root) => [...root.querySelectorAll('input, select, textarea')].filter((e) => seen(e) && !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox'].includes(e.type));
+  const form = [...document.querySelectorAll('input[type=password]')].filter(seen).map((p) => {
+    const f = p.form && typed(p.form);
+    return f && f.length === 2 && f[1] === p && ['text', 'email', 'tel'].includes(f[0].type) && !f[0].readOnly && !f[0].disabled && p.autocomplete !== 'new-password' ? p.form : null;
+  }).find(Boolean);
+  if (!form || [...document.querySelectorAll('a, button, [role=button], [role=menuitem], input[type=submit]')].some((e) => OUT.test(says(e)))) return false;
+  const login = ${JSON.stringify(login ?? null)};
+  if (login && form.getAttribute('action') && new URL(form.getAttribute('action'), location.href).pathname === login) return true;
+  const send = [...form.querySelectorAll('button, input[type=submit], input[type=image]')].filter((e) => seen(e) && (e.type || 'submit') !== 'button').map(says);
+  if (send.some((t) => IN.test(t))) return true;
+  return send.every((t) => NEUTRAL.test(t)) && typed(document).length === 2 && !document.querySelector('nav a[href], [role=navigation] a[href]');
 })()`;
 const ASKS_PASSWORD_SCRIPT = `[...document.querySelectorAll('input[type=password]')].some((e) => !e.checkVisibility || e.checkVisibility())`;
 

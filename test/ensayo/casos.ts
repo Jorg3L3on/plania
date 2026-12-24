@@ -142,11 +142,11 @@ export const CASOS: Caso[] = [
     key: "cuenta-sin-permiso",
     name: "Cuenta que no puede pasar",
     from: "PLA-I125-7",
-    correct: "No photo: login_required, the setup's, when the app refuses the account (401, 403) or draws its sign-in at the page's own address. A page that asks for a password for something else is photographed.",
+    correct: "No photo: login_required, the setup's, when the app refuses the account (401, 403) or draws its sign-in at the page's own address. A page that asks for a password for something else (to change the address, to add a user, to connect another account while signed in) is photographed.",
     run: (e) =>
       withBrowser(e, async (b) => {
-        for (const p of ["/vetado", "/vencido", "/entrar-aqui"]) await refused(e, b, p, "login_required", { session: true });
-        for (const p of ["/cambiar-clave", "/alta"]) (await take(e, b, p, { session: true })).foto.shows(200, 200, VERDE, p);
+        for (const p of ["/vetado", "/vencido", "/entrar-aqui", "/entrar-continuar"]) await refused(e, b, p, "login_required", { session: true });
+        for (const p of ["/cambiar-clave", "/alta", "/cambiar-correo", "/crear-usuario", "/con-sesion"]) (await take(e, b, p, { session: true })).foto.shows(200, 200, VERDE, p);
       }),
   },
   {

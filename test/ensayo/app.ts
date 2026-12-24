@@ -163,6 +163,11 @@ const PAGES: Record<string, string> = {
   "/entrar-aqui": page(`<h1>Bienvenido</h1><form><input name="correo" type="email"><input name="clave" type="password"><label><input type="checkbox">Recordarme</label><button>Entrar</button></form>`),
   "/cambiar-clave": page(`${block(VERDE, 300)}<form><input name="actual" type="password"><input name="nueva" type="password"><button>Cambiar</button></form>`),
   "/alta": page(`${block(VERDE, 300)}<form><input name="nombre"><input name="correo" type="email"><input name="clave" type="password"><button>Crear cuenta</button></form>`),
+  // An ordinary form may ask for an address and the password too; and a sign-in's button may say nothing of its own.
+  "/cambiar-correo": page(`${block(VERDE, 300)}<h1>Tu cuenta</h1><form><input name="correo" type="email"><input name="clave" type="password"><button>Guardar</button></form>`),
+  "/crear-usuario": page(`${block(VERDE, 300)}<form><input name="correo" type="email"><input name="clave" type="password" autocomplete="new-password"><button>Continuar</button></form>`),
+  "/con-sesion": page(`${block(VERDE, 300)}<nav><a href="/inicio">Inicio</a><button>Cerrar sesión</button></nav><h1>Conectar otra cuenta</h1><form><input name="correo" type="email"><input name="clave" type="password"><button>Entrar</button></form>`),
+  "/entrar-continuar": page(`<h1>Hola de nuevo</h1><form><input name="correo" type="email"><input name="clave" type="password"><button>Continuar</button></form>`),
   "/desvio-entrar": page(`<p>Un momento</p><script>setTimeout(() => location.replace('${LOGIN}'), 200)</script>`),
 };
 
