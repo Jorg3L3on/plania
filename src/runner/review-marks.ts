@@ -3,6 +3,10 @@
 import { and, asc, desc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { events, questions } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
+import { defineWords } from "../words.js";
+
+/** The answer that approves a finished initiative, in either language: a stored one keeps the language it was given in. */
+export const REVIEW_OK = defineWords({ es: { ok: "Se ve bien" }, en: { ok: "Looks good" } });
 
 export const REVIEW_EV = {
   // The version a review was approved at.
@@ -35,7 +39,7 @@ export async function ownerReviews(db: Q, initiativeId: string, before: Date | n
     .orderBy(asc(questions.answeredAt));
   return rows
     .filter((r) => (r.by as { agent?: string } | null)?.agent !== SYSTEM && r.answer && r.at)
-    .map((r) => ({ id: r.id, at: r.at!, answer: r.answer!, approved: r.answer!.trim() === r.options[0]?.trim() }))
+    .map((r) => ({ id: r.id, at: r.at!, answer: r.answer!, approved: [r.options[0]?.trim(), REVIEW_OK.es.ok, REVIEW_OK.en.ok].includes(r.answer!.trim()) }))
     .reverse();
 }
 

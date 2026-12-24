@@ -141,7 +141,7 @@ describe("what is stored", () => {
   test("a good photo is stored with where it ended, what was answered and what broke on the way", async () => {
     const { still, rows, proof } = await take({ errors: ["Warning: key"] });
     assert.deepEqual([still.status, still.reason, rows.length, rows[0].status], ["ok", undefined, 1, "ok"]);
-    assert.deepEqual([still.proof, rows[0].proof, rows[0].reason], [proof, proof, null]);
+    assert.deepEqual([still.proof, rows[0].proof, rows[0].reason], [proof, { ...proof, account: null, state: null, whole: false, timings: {} }, null]);
   });
 
   const refusals: [string, Screen, string, string, RegExp, object?][] = [
@@ -195,7 +195,7 @@ describe("the nightly rehearsal", () => {
   };
 
   test("there is a case for each of the ten failures and the poster colour, each saying what a correct photo is", () => {
-    assert.equal(CASOS.length, 12);
+    assert.equal(CASOS.length, 14);
     assert.equal(new Set(CASOS.map((c) => c.key)).size, CASOS.length);
     for (const c of CASOS) assert.ok(c.correct.length > 20 && c.from, c.key);
   });
@@ -204,7 +204,7 @@ describe("the nightly rehearsal", () => {
     const run = async () => (runs++, cases());
     assert.deepEqual(await runRehearsal(handle.db, at("2026-12-22T06:30:00Z"), { run, tz: TZ }), {});
     assert.equal((await buildFacts(handle.db, W)).camera_rehearsal, null);
-    assert.deepEqual(await runRehearsal(handle.db, at("2026-12-22T07:10:00Z"), { run, tz: TZ }), { rehearsed: 12, failed: 0 });
+    assert.deepEqual(await runRehearsal(handle.db, at("2026-12-22T07:10:00Z"), { run, tz: TZ }), { rehearsed: 14, failed: 0 });
     assert.deepEqual(await runRehearsal(handle.db, at("2026-12-22T07:20:00Z"), { run, tz: TZ }), {});
     assert.equal(runs, 1);
     assert.equal((await lastRehearsal(handle.db))?.ok, true);
@@ -213,10 +213,10 @@ describe("the nightly rehearsal", () => {
   test("a case that fails is in the Brief's data and is an item of its own", async () => {
     await runRehearsal(handle.db, at("2026-12-23T07:10:00Z"), { run: async () => cases("barra-fija"), tz: TZ });
     const { camera_rehearsal: r } = await buildFacts(handle.db, W);
-    assert.deepEqual([r?.cases, r?.failed.map((c) => [c.key, c.reason, c.detail]), r?.error], [12, [["barra-fija", "camera_not_ready", "nunca"]], null]);
+    assert.deepEqual([r?.cases, r?.failed.map((c) => [c.key, c.reason, c.detail]), r?.error], [14, [["barra-fija", "camera_not_ready", "nunca"]], null]);
     const [item] = await items();
     assert.equal(item?.status, "needs_you");
-    assert.match(item?.detail ?? "", /1 de 12 pruebas: Barra fija/);
+    assert.match(item?.detail ?? "", /1 de 14 pruebas: Barra fija/);
   });
   test("one that could not run says so; an install without the rehearsal app is left alone", async () => {
     await runRehearsal(handle.db, at("2026-12-24T07:10:00Z"), { run: async () => Promise.reject(new Error("stopped by SIGTERM")), tz: TZ });

@@ -2,6 +2,7 @@
 // Ajustes (canvas «Fotos V2», boards 19 and 18). What they say was read by the server (src/captures/detalles.ts); why and
 // whose turn it is are the same sentences the review's card uses (lib/escalera.ts, lib/sala.ts). No "@/" imports: a test
 // reads this file with node.
+import { FALLBACK_LOCALES } from "./locale.js";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import { escaleraWords } from "./escalera.js";
 import { cuandoProbo } from "./resultado.js";
@@ -95,6 +96,8 @@ export const CAMARA_WORDS = defineWords({
     took: (t: string) => `en ${t}`,
     each: "Cada una dice por qué y a quién le toca.",
     noReason: "No quedó anotado por qué.",
+    // The live app's sentence speaks of its first screen; here it is about the one in the row.
+    pageNotFound: "La app dice que esta pantalla no existe.",
     noRoom: (initiative: string) => `«${initiative}»: la copia para probarla no se pudo preparar`,
     chip: { camera: "La cámara", setup: "Preparación", data: "Los datos", change: "La app" } as Record<Owner, string>,
     chipUnknown: "Sin anotar",
@@ -152,6 +155,7 @@ export const CAMARA_WORDS = defineWords({
     took: (t: string) => `in ${t}`,
     each: "Each one says why and whose turn it is.",
     noReason: "Why was not written down.",
+    pageNotFound: "The app says this screen does not exist.",
     noRoom: (initiative: string) => `«${initiative}»: the copy to test it could not be prepared`,
     chip: { camera: "The camera", setup: "Setup", data: "The data", change: "The app" } as Record<Owner, string>,
     chipUnknown: "Not noted",
@@ -173,7 +177,7 @@ export function dura(ms: number, language: Language = getLanguage()): string {
   const s = (ms / 1000).toFixed(1);
   return `${language === "es" ? s.replace(".", ",") : s} s`;
 }
-const px = (k: number, language: Language) => k.toLocaleString(language === "es" ? "es-MX" : "en-US");
+const px = (k: number, language: Language) => k.toLocaleString(FALLBACK_LOCALES[language]);
 
 /** Where a photo's details are, from its own address; null for a picture that is not one of the camera's. */
 export const detallesUrl = (image: string): string | null => {
@@ -220,14 +224,12 @@ export type FilaCamara = { key: string; name: string; where: string | null; why:
 export function sinFotoDe(c: CamaraRead, language: Language = getLanguage()): FilaCamara[] {
   const w = camaraWords(language);
   const s = words(SALA_WORDS, language);
-  const why = (reason: Reason | null, owner: Owner | null) => (reason ? `${reason === "page_not_found" ? pageNotFound[language] : s.reasons[reason]} ${s.owners[owner!]}` : w.noReason);
+  const why = (reason: Reason | null, owner: Owner | null) => (reason ? `${reason === "page_not_found" ? w.pageNotFound : s.reasons[reason]} ${s.owners[owner!]}` : w.noReason);
   return [
     ...c.rooms.map((r, i) => ({ key: `r${i}`, name: w.noRoom(r.initiative), where: null, why: why(r.reason, r.owner), chip: w.chip[r.owner], owner: r.owner })),
     ...c.failed.map((f, i) => ({ key: `f${i}`, name: f.page, where: `${f.path} · ${f.viewports.map((v) => w.size[v] ?? v).join(", ")}`, why: why(f.reason, f.owner), chip: f.owner ? w.chip[f.owner] : w.chipUnknown, owner: f.owner })),
   ];
 }
-// The live app's sentence speaks of its first screen; here it is about the one in the row.
-const pageNotFound: Record<Language, string> = { es: "La app dice que esta pantalla no existe.", en: "The app says this screen does not exist." };
 
 export const lineaCamara = (c: CamaraRead, language: Language = getLanguage()): string => (c.settings ? camaraWords(language).line(c.failed.length, c.rooms.length, c.ok) : escaleraWords(language).reasons.no_settings);
 /** The last rehearsal, in one sentence. */

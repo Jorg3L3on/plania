@@ -25,7 +25,7 @@ import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-ready.js";
 import { closeShownOf } from "../runner/close-qa.js";
 import { isOneBranch } from "../runner/one-branch.js";
-import { MODULE_REVIEW, ownerReviews } from "../runner/review-marks.js";
+import { MODULE_REVIEW, ownerReviews, REVIEW_OK } from "../runner/review-marks.js";
 import { anyAtEnd } from "../asking/levels.js";
 import { mismatchedOf, ownerLooks } from "../asking/at-end.js";
 import type { Assumed } from "../asking/assumed.js";
@@ -47,7 +47,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
     // PLA-I108-6: «Al final». The product owner approved the steps; this is the owner's one card for the initiative.
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
       `«${title}» está terminada: PO aprobó ${byPo === n ? (n === 1 ? "su paso" : `sus ${n} pasos`) : `${byPo} de sus ${n} pasos`} con las comprobaciones en verde, sin pedirte nada. Mira las fotos del cambio y lo que se asumió. ${landed ? "Ya está en la copia de prueba; publicar sigue siendo tuyo." : "Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo."}`,
-    ok: "Se ve bien",
+    ok: REVIEW_OK.es.ok,
     changes: "Quiero cambios",
     // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
     sinFoto: (titles: string[]) => ` Sin foto del cambio (míralos en la copia de prueba): ${titles.map((t) => `«${t}»`).join(", ")}.`,
@@ -63,7 +63,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
       `«${title}» is complete: ${n === 1 ? "its step is approved" : `its ${n} steps are approved`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module: with «Looks good» it goes into the test copy whole.`,
     questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
       `«${title}» is finished: the product owner approved ${byPo === n ? (n === 1 ? "its step" : `its ${n} steps`) : `${byPo} of its ${n} steps`} on green checks, without asking you anything. Look at the pictures of the change and at what was assumed. ${landed ? "It is already in the test copy; publishing is still yours." : "With «Looks good» it goes into the test copy whole; publishing is still yours."}`,
-    ok: "Looks good",
+    ok: REVIEW_OK.en.ok,
     changes: "I want changes",
     sinFoto: (titles: string[]) => ` No photo of the change (look at them in the test copy): ${titles.map((t) => `«${t}»`).join(", ")}.`,
     sinComprobar: (items: string) => ` Points the team left unchecked: ${items}.`,

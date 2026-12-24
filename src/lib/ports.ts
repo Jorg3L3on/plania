@@ -13,7 +13,9 @@ export const portHeld = (port: number, now = Date.now()): boolean => {
 };
 export const holdPort = (port: number, now = Date.now()): void => void held.set(port, now + HOLD_MS);
 /** Its app is listening, or never will. */
-export const letGoPort = (port: number | null | undefined): void => void (port && held.delete(port));
+export const letGoPort = (port: number | null | undefined): void => {
+  if (port) held.delete(port);
+};
 
 let turn: Promise<unknown> = Promise.resolve();
 /** Looks for a port one at a time, and holds the one it finds before the next one looks. */
