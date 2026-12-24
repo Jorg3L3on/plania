@@ -5,7 +5,7 @@ import { projects, tasks } from "../db/schema.js";
 import { STAGE_DOCS, skippedOf, STAGES, type Stage } from "../mcp/ideas.js";
 import { DONE_LIKE, ST } from "../state/status.js";
 
-// PLA-74: what the stream (/) draws, without the per-project digest: open ideas and open tickets with their title
+// PLA-74: what the stream (/ceo) draws, without the per-project digest: open ideas and open tickets with their title
 // and stage, and how many tickets are in review and done. The full read (GET /api/projects in routes.ts) weighed 1.3 MB and took up to 7 s.
 // "Cancelled" is no status Plania writes today; old rows may still carry it.
 const STREAM_CLOSED = [...DONE_LIKE, ST.wontDo, "Cancelled"];
@@ -17,12 +17,12 @@ const doneList = sql.join(DONE_LIKE.map((x) => sql`${x}`), sql`, `);
 export const LANDED_HOURS = 26;
 
 /**
- * PLA-I120-1: the idea stages a thing does not go through: the ones its route leaves out, also those still ahead, and
- * of the ones before `until`, those that left no doc (an idea ordered straight to the board has no research to show).
+ * PLA-I120-1: the idea stages a thing did not go through, of those before `until`: the ones its route leaves out, and
+ * the ones that left no doc (an idea ordered straight to the board has no research to show).
  */
 export function stagesSkipped(route: readonly string[] | null, docTitles: ReadonlySet<string>, until: Stage): Stage[] {
   const out: readonly Stage[] = skippedOf(route);
-  return STAGES.slice(1).filter((s) => out.includes(s) || (STAGES.indexOf(s) < STAGES.indexOf(until) && !docTitles.has(STAGE_DOCS[s as Exclude<Stage, "ready">].doc)));
+  return STAGES.slice(1, STAGES.indexOf(until)).filter((s) => out.includes(s) || !docTitles.has(STAGE_DOCS[s as Exclude<Stage, "ready">].doc));
 }
 
 export async function streamRead(db: Db, now = new Date()) {

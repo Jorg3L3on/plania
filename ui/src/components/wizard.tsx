@@ -12,8 +12,8 @@ import { WIZARD_WORDS, type WizardPaso } from "@/lib/wizard-words";
 // a time, Atrás and the step's own action at the foot. The first-delivery guide (components/home/guia-wizard.tsx) and
 // «Agregar un proyecto» (components/agregar/agregar-wizard.tsx) are both this one: each says its steps, its two buttons
 // and what the current step holds; the frame, the motion, the focus and the night look live here.
-// The page behind it is night in both themes, so it carries the dark tokens itself (DESIGN.md, Noche): it is drawn
-// outside the page and would turn white with the light theme.
+// The page behind it is night in both themes, so it carries its own colours, the floating sheets' navy (wizard.css): it
+// is drawn outside the page and would turn white with the light theme.
 
 // Motion. A wizard is seen a handful of times, so it may take a little care, but never hold the owner up: entrances
 // ease out under 250ms, exits are quicker, and only opacity, transform and a 2px blur move. Reduced motion keeps the

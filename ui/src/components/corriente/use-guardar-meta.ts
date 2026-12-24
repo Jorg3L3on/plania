@@ -1,5 +1,4 @@
-// ADR 0025: saving a project's main goal. One call for its two places: the sheet Meta (hojas.tsx) and the field a
-// project with no goal opens in its own row (fijar-meta.tsx).
+// ADR 0025: saving a project's main goal. The sheet Meta (hojas.tsx) calls it.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { GoalWrite } from "@/components/goals/model";

@@ -1,4 +1,4 @@
-// PLA-I120: Todos (/, the home page). The rows, the paths, what is overdue, what landed today and the one count of what waits on the
+// PLA-I120: Todos (/ceo). The rows, the paths, what is overdue, what landed today and the one count of what waits on the
 // owner are pure (ui/src/lib/todos.ts); the page is rendered to HTML. Looks were checked in a browser at 1440 and 390.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,8 +12,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const lib = await load("lib/todos.ts");
 const ui = await load("components/corriente/stream.tsx");
-const via = await load("components/corriente/via.tsx");
-const { stagesSkipped } = (await import("../src/api/stream-read.js")) as Record<string, any>;
 const { placeBy } = await load("components/corriente/ancla.tsx");
 const h = React.createElement;
 const html = (el: React.ReactElement) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, null, el)));
@@ -91,37 +89,12 @@ test("PLA-I120-2: with the company stopped nothing can be started, what he can a
   assert.ok(!out.includes("data-start="));
 });
 
-test("«Las vías»: a busy row never hides what waits or is being worked on, and one leftover takes its link's place", () => {
-  const item = (id: string, kind: string) => ({ id, kind, decisions: [] });
-  const many = [item("a", "you"), item("b", "you"), item("c", "agent"), item("d", "ready"), item("e", "wait")];
-  const cut = (n: number) => { const c = lib.cutItems(many, n); return [c.shown.map((i: J) => i.id).join(""), c.hidden]; };
-  assert.deepEqual([cut(1), cut(3), cut(4), cut(9)], [["abc", 2], ["abc", 2], ["abcde", 0], ["abcde", 0]]);
-});
-
-test("«Las vías»: the stage that follows is the next one its route keeps; what has no road claims none", () => {
-  assert.equal(lib.pathOf("investigacion", true, ["design"]).next, "plan");
-  assert.equal(lib.pathOf("lista", false, []).next, "construccion");
-  assert.equal(lib.pathOf("revision", true, []).next, null);
-  const t = todosOf([project("micasa", { goal: null, team: [member("po", "product-owner")] })]);
-  assert.equal(t.active[0].items[0].next, null, "a missing goal is on no road");
-  // The server names the stages a route leaves out also while they are still ahead, and a missing doc only behind.
-  assert.deepEqual(stagesSkipped(["idea", "research", "planning", "ready"], new Set(["Research"]), "planning"), ["design"]);
-  assert.deepEqual(stagesSkipped(["idea", "research", "planning", "ready"], new Set(), "research"), ["design"]);
-  assert.deepEqual(stagesSkipped(null, new Set(), "design"), ["research"]);
-});
-
-test("«Las vías»: one kind at a time, counted as the headline counts; with one kind there is nothing to choose", () => {
-  const ps = [project("filmia", { tablero: board([tk("FIL-2", "lista"), tk("FIL-3", "lista")]) }), project("workia")];
-  const t = todosOf(ps, { decisions: [decision("d1", "filmia", "question", "FIL-2"), decision("d2", "filmia", "question", "FIL-2")] });
-  const kinds = lib.kindsOf(t.active) as { kind: string; n: number }[];
-  assert.deepEqual(kinds, [{ kind: "you", n: 2 }, { kind: "ready", n: 1 }]);
-  assert.equal(kinds[0]!.n, t.waiting);
-  const ready = lib.onlyKind(t.active, "ready");
-  assert.deepEqual(ready.map((r: J) => [r.slug, r.shown.map((i: J) => i.id)]), [["filmia", ["filmia:FIL-3"]]]);
-  assert.equal(lib.onlyKind(t.active, null), t.active);
-  assert.deepEqual(lib.kindsOf(todosOf([project("filmia", { tablero: board([tk("FIL-2", "lista")]) })]).active), []);
-  const out = page(t);
-  assert.match(out, /aria-label="Ver solo"[^]*aria-pressed="false" data-only="you"[^>]*><i aria-hidden="true"><\/i>Te esperan<span>2<\/span>/);
+test("PLA-I120-1: two things share a line when they do not touch; a busy row never hides what waits or is being worked on", () => {
+  const item = (id: string, col: string, kind: string) => ({ id, col, kind, done: [], skipped: [] });
+  assert.deepEqual(lib.linesOf([item("a", "idea", "you"), item("b", "lista", "ready"), item("c", "plan", "wait")]).map((l: J[]) => l.map((i) => i.id)), [["a", "b"], ["c"]]);
+  const many = [item("a", "plan", "you"), item("b", "plan", "you"), item("c", "plan", "agent"), item("d", "plan", "ready"), item("e", "plan", "wait")];
+  const cut = lib.cutLines(many, 2);
+  assert.deepEqual([cut.lines.length, cut.hidden], [3, 2]);
 });
 
 function acts(calls: unknown[][] = []): J {
@@ -130,80 +103,45 @@ function acts(calls: unknown[][] = []): J {
 }
 const links = { project: (s: string) => `/p/${s}`, list: (s: string) => `/l/${s}`, thing: (s: string, i: J) => `/t/${i.id}`, open: (s: string, i: J) => `/o/${i.id}`, idea: (s: string, k: string) => `/i/${k}`, step: (s: string, k: string) => `/s/${k}`, reason: (_s: string, x: string) => x, toca: "/tt" };
 function page(t: J, over: J = {}) {
-  return html(h(ui.Stream, { todos: t, projects: [], timeZone: TZ, acts: acts(), links, pendLinks: {}, onResume: () => {}, onNew: () => {}, onGoal: () => {}, resuming: null, pedir: null, ...over }));
+  return html(h(ui.Stream, { todos: t, projects: [], now: NOW, timeZone: TZ, acts: acts(), links, pendLinks: {}, onResume: () => {}, onNew: () => {}, onGoal: () => {}, resuming: null, pedir: null, ...over }));
 }
 
-test("PLA-I120-2: the page draws the table, one amber action per waiting thing, its track and the paused strip", () => {
+test("PLA-I120-2: the page draws the panel, one amber action per waiting thing, the path and the paused strip", () => {
   const ps = [project("filmia", { pedidos: [pedido("FIL-IDEA9", "lista")] }), project("workia"), project("zigzag", { paused: true })];
   const t = todosOf(ps, { decisions: [decision("d1", "filmia", "question", "FIL-4"), decision("d2", "zigzag", "deliverable", "ZIG-2")], summaries: [summary("filmia", { paths: [{ key: "FIL-IDEA9", idea: "FIL-IDEA9", skip: ["design"] }], landed: [{ key: "FIL-8", title: "Hoy", at: "2026-12-21T18:30:00Z" }] })] });
   const out = page(t);
   assert.match(out, /<h1 data-headline="true">Nadie trabaja ahora\. <a href="\/tt"[^>]*>Tres cosas te esperan\.<\/a><\/h1>/);
-  for (const c of ["Idea", "Investigación", "Diseño", "Plan", "Lista", "Construcción", "Revisión"]) assert.ok(out.includes(`<b>${c}</b>`), c);
+  for (const c of ["Idea", "Investigación", "Diseño", "Plan", "Lista", "Construcción", "Revisión"]) assert.ok(out.includes(`>${c}</span>`), c);
   const row = out.slice(out.indexOf('data-row="filmia"'), out.indexOf('data-row="workia"'));
   assert.equal((row.match(/class="tds-act"/g) ?? []).length, 2);
   assert.match(row, /data-act="construir"[^>]*>Constrúyelo</);
-  assert.match(row, /aria-expanded="false"[^>]*data-act="answer"[^>]*>Responder</);
-  assert.match(row, /class="tds-via" style="--desde:0;--hasta:4" aria-hidden="true"/);
-  assert.equal((row.match(/class="tds-parada saltada"/g) ?? []).length, 1);
-  // The track is for the eye: the line's one button says where the thing stands.
-  assert.match(row, /<button type="button" class="tds-cosa" aria-expanded="false"><b>Ficha FIL-IDEA9<\/b>[^]*?<span class="sr-only">Está en Lista<\/span><\/button>/);
+  assert.match(row, /aria-haspopup="dialog"[^>]*data-act="answer"[^>]*>Responder</);
+  assert.match(row, /aria-label="Idea: ver lo que se hizo"[^>]*href="\/i\/FIL-IDEA9"/);
+  assert.match(row, /role="img" aria-label="Diseño: se saltó"/);
   assert.match(row, /aria-label="Una cosa hecha hoy en Filmia"/);
   assert.match(out, /data-row="workia"[^]*?Nada en camino\. Pídele algo abajo\./);
   assert.match(out, /data-paused="zigzag"[^]*?>Revisar<[^]*?aria-label="Reanudar Zigzag"/);
   assert.ok(!/Plania|Hoy \/ Después/.test(out));
 });
 
-test("the home page's slots: the guide first, La máquina beside the headline under Reanudar; with no project the guide is the page", () => {
-  const slots = { guia: h("i", { id: "guia" }), maquina: h("i", { id: "maquina" }) };
-  const out = page(todosOf([project("filmia")], { companyPaused: true }), { ...slots, stopped: { busy: false, onResume: () => {} } });
-  const orden = ['id="guia"', "data-headline", 'data-control="reanudar-compania"', 'id="maquina"', 'data-control="nuevo-proyecto"', 'data-row="filmia"'].map((t) => out.indexOf(t));
-  assert.ok(orden.every((n, k) => n > 0 && (k === 0 || n > orden[k - 1]!)), String(orden));
-  const nada = todosOf([]);
-  const bienvenida = page(nada, { ...slots, bienvenida: true });
-  assert.match(bienvenida, /id="guia"/);
-  assert.doesNotMatch(bienvenida, /data-headline|id="maquina"|nuevo-proyecto/);
-  // No project and no guide to show: the empty state with its one button.
-  const vacio = page(nada, slots);
-  assert.match(vacio, /cn-empty-co[^]*data-control="nuevo-proyecto"/);
-  assert.doesNotMatch(vacio, /id="maquina"|data-headline/);
-  // The guide's wizard is open while the first project lands: both shapes of the page keep it in one place.
-  const src = readFileSync(new URL("../ui/src/components/corriente/stream.tsx", import.meta.url), "utf8");
-  assert.equal(src.match(/<div key="todos" className="tds-page"[^>]*>\s*\{guia\}/g)?.length, 2);
-});
-
 test("PLA-I120-2: one press runs today's call; a ready step starts exactly that step", () => {
   const calls: unknown[][] = [];
   const t = todosOf([project("filmia", { pedidos: [pedido("FIL-IDEA9", "lista")] })]);
-  via.runTodo("filmia", itemOf(t, "FIL-IDEA9"), acts(calls));
+  ui.runTodo("filmia", itemOf(t, "FIL-IDEA9"), acts(calls));
   assert.deepEqual(calls, [["pedido", "filmia", "FIL-IDEA9", "construir"]]);
   // A delivery is reviewed before it is accepted; a question is answered in place.
   const d = (kind: string) => lib.actOf(todosOf([project("filmia")], { decisions: [decision("d", "filmia", kind, "FIL-1")] }).active[0].items[0], "es");
   assert.deepEqual([d("deliverable"), d("question")], [{ kind: "open", word: "Revisar" }, { kind: "answer", word: "Responder" }]);
 });
 
-test("«Las vías»: an open line says what was done, what it skipped and what follows, and is answered in place", () => {
-  const ps = [project("filmia", { pedidos: [pedido("FIL-IDEA9", "lista")] }), project("micasa", { goal: null, team: [member("po", "product-owner")] })];
-  const t = todosOf(ps, { decisions: [decision("d1", "filmia", "question", "FIL-4", { body: "¿Rojo o azul?" })], summaries: [summary("filmia", { paths: [{ key: "FIL-IDEA9", idea: "FIL-IDEA9", skip: ["design"] }] })] });
-  const line = (slug: string, item: J) =>
-    html(h(via.Linea, { p: ps.find((p) => p.slug === slug), slug, title: slug, item, hands: { acts: acts(), links, pendLinks: {}, onGoal: () => {}, abierta: { id: item.id, campo: false }, onAbrir: () => {}, borradores: { [item.id]: "a medias" }, onBorrador: () => {} } }));
-  const nine = line("filmia", itemOf(t, "FIL-IDEA9"));
-  assert.match(nine, /href="\/i\/FIL-IDEA9"[^>]*data-past="idea"|data-past="idea"[^>]*href="\/i\/FIL-IDEA9"/);
-  assert.match(nine, /aria-label="Idea: ver lo que se hizo"/);
-  assert.match(nine, /data-skip="diseno"[^]*?<b>Diseño<\/b><span>Se saltó<\/span>/);
-  assert.match(nine, /aria-current="step"[^]*?<b>Lista<\/b><span>Te espera<\/span>[^]*?<b>Construcción<\/b><span>Sigue<\/span>[^]*?<b>Revisión<\/b><span><\/span>/);
-  const asked = t.active[0].items.find((i: J) => i.decisions.length);
-  const answer = line("filmia", asked);
-  assert.match(answer, /data-answer="[^"]+"><p>¿Rojo o azul\?<\/p><textarea[^>]*>a medias<\/textarea>/);
-  assert.equal((answer.match(/>Responder</g) ?? []).length, 1, "open, the button is beside its field");
-  const goal = line("micasa", t.active[1].items[0]);
-  assert.match(goal, /data-goal="micasa"[^]*value="a medias"[^]*data-act="meta"[^>]*>Fijar meta<[^]*>Añadir fecha y porqué</);
-  assert.doesNotMatch(goal, />Sigue</);
-});
-
-test("PLA-I120-3: the panel beside its button stays inside the window; reduced motion stops the track", () => {
+test("PLA-I120-3: the phone shows every waiting thing with its action, and the panel stays inside the window", () => {
+  const t = todosOf([project("filmia", { pedidos: [pedido("FIL-IDEA9", "lista")] })], { decisions: [decision("d1", "filmia", "question", "FIL-4")] });
+  const out = page(t);
+  const row = out.slice(out.indexOf('data-mrow="filmia"'));
+  assert.equal((row.match(/data-mitem=/g) ?? []).length, 2);
   const win = { width: 1440, height: 900 };
   assert.deepEqual(placeBy({ left: 600, right: 700, top: 200, bottom: 234 }, { width: 440, height: 300 }, win), { left: 260, top: 244 });
   assert.deepEqual(placeBy({ left: 20, right: 90, top: 800, bottom: 834 }, { width: 440, height: 300 }, win), { left: 16, top: 490 });
   const css = readFileSync(new URL("../ui/src/todos.css", import.meta.url), "utf8");
-  assert.match(css, /prefers-reduced-motion: reduce\) \{[^@]*\.agent \.aqui > \.tds-punto \{ animation: none; \}/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
 });

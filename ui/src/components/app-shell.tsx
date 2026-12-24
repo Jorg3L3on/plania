@@ -21,21 +21,23 @@ import { ThemeChoices } from "@/components/theme-toggle";
 import { api, screenApi } from "@/lib/api";
 import { disablePush, enablePush, PushError, pushHint, pushStatus, type PushStatus } from "@/lib/push";
 import { LiveProvider, useLive } from "@/lib/live";
-import { Ico, MenuIco } from "@/components/noche-ico";
+import { Ico } from "@/components/noche-ico";
 import { words } from "@/lib/i18n";
 import { SHELL } from "@/lib/shell-words";
 
-// The live dot (board La barra), inside the bar's capsule. It is a light and not a control: nothing opens or lights up
-// under the pointer, and its word is only read aloud. When the network or the stream is down for good, a banner under
-// the bar says so in words (OfflineBanner, StaleBanner).
+// The live dot (board La barra), inside the bar's capsule. PLA-I124-1: its word opens beside it on hover or focus, like
+// a place's name; it is its accessible name too. When the network or the stream is down for good, a banner under the
+// bar says so in words (OfflineBanner, StaleBanner).
 function LiveIndicator() {
   const { connected, online } = useLive();
   const w = words(SHELL);
   const label = !online ? w.offline : connected ? w.live : w.reconnecting;
   return (
-    <span className="bi-live" role="status" data-live-state={!online ? "offline" : connected ? "live" : "reconnecting"}>
+    <span className="bi-place bi-abre bi-live" role="status" aria-label={label} tabIndex={0} data-live-state={!online ? "offline" : connected ? "live" : "reconnecting"}>
       <span aria-hidden className="bi-live-dot" />
-      <span className="sr-only">{label}</span>
+      <span className="bi-abre-t" aria-hidden>
+        {label}
+      </span>
     </span>
   );
 }
@@ -132,7 +134,7 @@ function PushSwitch() {
 // PLA-I30-2: everything that is not one of the four destinations lives in this menu, on every width:
 // agent tokens (the old key icon), Plania Light, push, theme and logout.
 // PLA-I86-11, PLA-373: Bandeja, Progreso and Máquina live here too (the header is Proyectos · Te toca · Brief).
-// The night look (board BarraMas): a floating sheet under its button, icons in the soft ink, the theme as three pills.
+// The night look (board BarraMas): a floating sheet under the «…», icons in the soft ink, the theme as three pills.
 // PLA-I124-1 (canvas «Inicio, mejor», board «El menú Más»): a count is a chip with its words, the tokens have their key
 // again, and the notify row and the theme sit together with no heading.
 function MoreMenu({ onLogout, counts }: { onLogout: (all?: boolean) => void; counts: NavCounts }) {
@@ -142,8 +144,11 @@ function MoreMenu({ onLogout, counts }: { onLogout: (all?: boolean) => void; cou
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="bi-mas" aria-label={w.more} data-control="mas">
-          <MenuIco size={18} />
+        <button type="button" className="bi-place bi-abre bi-mas" aria-label={w.more} data-control="mas">
+          <Ico name="more" size={16} />
+          <span className="bi-abre-t" aria-hidden>
+            {w.more}
+          </span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={14} className="bi-menu">
@@ -232,7 +237,7 @@ export function AppShell() {
             <span className="flex-1" />
             {/* PLA-31: a page may put its own control here (Compañía's Asistente on Oficina). */}
             <div id="shell-actions" className="flex items-center empty:hidden" />
-            {/* PLA-I124-1: one capsule for the places, the live dot and «Más». */}
+            {/* PLA-I124-1: one capsule for the places, the live dot and «…». */}
             <div className="bi-capsula">
               <ScreenHeaderNav waiting={waiting} brief={brief} />
               <span className="bi-sep hidden sm:block" aria-hidden />

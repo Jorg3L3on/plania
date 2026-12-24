@@ -349,7 +349,7 @@ describe("PLA-I108-10 #2: a look at a copy that is up is quick", () => {
     assert.equal(seen.closes, 2);
   });
 
-  test("measured: two views of a copy that is up, with a real Chrome on a tiny local app, in under 20 seconds", { skip: missingFor("stills") ? "no Chrome on this system" : false }, async () => {
+  test("measured: two views of a copy that is up, with a real Chrome on a tiny local app, in under 20 seconds", { skip: !supported("stills") ? "no Chrome on this system" : false }, async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "plania-i108-10-app-"));
     made.push(dir);
     writeFileSync(

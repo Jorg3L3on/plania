@@ -8,10 +8,10 @@ PLA-373 made the new screen the only one and removed the switch from the header'
 (Compañía · Bandeja · Progreso · Máquina) and the old phone tab bar. The screen no longer reads the setting:
 
 - the header nav is Proyectos (`/`, the home page), Te toca and Brief (PLA-I123-1): icons in one capsule, counts beside them. A
-  name opens beside its icon on hover or keyboard focus, and the page he is on keeps its own open (`ScreenHeaderNav`); on
+  name opens beside its icon on hover or keyboard focus (`ScreenHeaderNav`); on
   the phone a tab bar with the names always shown
   (`ScreenTabBar`). Pedir is not in the bar: the round button at the bottom right (`PedirFlotante`), ⌘K and `/` open it;
-- Bandeja, Progreso and Máquina live in the «Más» menu (`data-menu`);
+- Bandeja, Progreso and Máquina live in «…» (`data-menu`);
 - `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/?v=pedir`).
 - `/ceo`, the page's address before it became the home, and `/corriente` redirect to `/` with their search and hash, so
   saved links and the notices already sent still open the same thing. The old home page (Inicio) is gone.
@@ -27,48 +27,30 @@ Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned 
 `/` with no project is Todos, the home page: every project on one page. The header holds only its three places, Todos,
 Metas (`/?v=metas`, the one place for goals, ADR 0025) and Plomería (PLA-I123-3: Te toca and Brief are pages of their own, and the clock and the date are gone). It has no page name, no «N te esperan» and no Pedir (the floating button is the one).
 
-- **Rows** (`ui/src/lib/todos.ts`, pure): one per project, and in it a line per thing (`cosasOf`, the project list's own
-  rule), «Las vías» (`components/corriente/via.tsx`). A line is the thing's name, a track of seven stops with the one
-  where it stands lit, and its one action. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red),
-  `ready` (a button that starts exactly that step, or puts it first) and `wait`; each lit stop also has its own sign, so
-  no kind depends on the colour alone. A busy row says «Ver N más», and never hides what waits on the owner or is being
-  worked on.
-- **The track**: a filled stop per stage it went through, a ring per one it skipped: left out by its route, or passed
-  with no stage doc (`stagesSkipped`, `src/api/stream-read.ts`, which also names the ones its route leaves out ahead).
-  Work that came from no idea starts at Lista. Under the mouse, a stop says its name.
-- **An open line**: a press anywhere on a line but its action opens it in place, one at a time: the track large, with a
-  link to what was done at each stop behind it and «Sigue» on the next, then what it waits for. Esc closes it and gives
-  the focus back. What was typed and not sent stays while the page is open.
-- **One kind at a time** (`kindsOf`, `onlyKind`): buttons beside «Activos», only when there is more than one kind. They
-  count as the headline does.
+- **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
+  on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
+  (a play that starts exactly that step, or puts it first) and `wait`. Things whose paths do not touch share a line. A
+  busy row says «Ver N más», and never hides what waits on the owner or is being worked on.
+- **The path**: a check per stage it went through, a ring per one it skipped: left out by its route, or passed with no
+  stage doc (`stagesSkipped`, `src/api/stream-read.ts`). Work that came from no idea starts at Lista.
 - **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline
   reads it. The app bar's Te toca (`/te-toca`, below; the old `/?v=tetoca` lands there) has its own.
-- **Hecho hoy** (`ancla.tsx`): the server sends what landed in the last 26 h and the screen keeps the owner's own day. Its
-  list opens in a panel beside the count; on a phone the project's line only says how many.
-- **Answers in place** (`responder.tsx`, `fijar-meta.tsx`): inside the open line, with the calls Te toca makes: a question
-  is one field, a choice or a plan brings its card, and a missing goal is one sentence, with «Añadir fecha y porqué» to
-  the whole sheet. Deliveries still open where they are reviewed.
+- **Hecho hoy**: the server sends what landed in the last 26 h and the screen keeps the owner's own day.
+- **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
+  makes. Deliveries still open where they are reviewed.
 - **Stopped**: the headline and one «Reanudar la compañía»; nothing can be started, questions can be answered.
-- **La máquina** (`components/home/la-maquina.tsx`, `ui/src/lib/ciudad.ts`): a small city on the right of the headline,
-  above «Agregar proyecto»: a tower for the live ports, one for the databases and one for the working copies, a window per
-  thing. Amber has no owner or is stale, green is a live port, blue-grey is in use. A fourth tower appears only when
-  something else (a container, a browser) needs a look. More than fit end in «+N», which opens the machine's page
-  (`/machine`), as «Ver la máquina» does; that link also counts the findings no window stands for (a failed backup).
-  Pressing a window, or «N sin dueño», opens its card (`la-maquina-ficha.tsx`): what it is, whose, and the command that
-  removes it, to copy. Plania never runs it. On a phone the databases' tower goes in front and the card is a sheet.
-  It sits centred on the headline, under «Reanudar la compañía» while the company is stopped, and after the projects on a
-  phone.
+- **La máquina** (`components/home/la-maquina.tsx`, `ui/src/lib/puertos-vivos.ts`): quiet, on the right of the headline
+  (PLA-I124-1): its name and «Ver la máquina» with the count of warnings. The live ports, the databases and the last
+  review's findings open over the page while it is pointed at or holds the focus. On a phone it comes after the projects.
 - **The first delivery** (`components/home/guia-primera-entrega.tsx`, `ui/src/lib/inicio-secciones.ts`): with no project
   the guide is the page, under its own welcome; with one it is a line above the headline until the first task goes out.
   Its wizard is `components/home/guia-wizard.tsx`.
 - **Agregar un proyecto** (`/?hoja=nuevo`, `components/agregar/agregar-wizard.tsx`): three steps, where the code is, its
   name and goal, and the project with its team and what stops it. A press outside closes it only while nothing is typed.
 - **The wizard** (`components/wizard.tsx`): the one step-by-step dialog, shared by those two: header with its steps, one
-  step at a time, Atrás and the step's own action at the foot. It carries the dark tokens itself, so it stays night in
-  the light theme too. Both also share the fields that add a project (`components/agregar/campos.tsx`), their state
+  step at a time, Atrás and the step's own action at the foot. It wears the floating sheets' navy itself (`ui/src/wizard.css`),
+  so it stays night in the light theme too. Both also share the fields that add a project (`components/agregar/campos.tsx`), their state
   (`use-agregar-proyecto.ts`) and the added project (`proyecto-agregado.tsx`).
-
-Under 1240 px the track goes below its thing, and on a phone the project's name goes over its lines.
 
 Styles: `ui/src/todos.css` (`tds-*`; `td-*` is the project's own list). Tests: `test/i120-todos.test.ts`,
 `test/inicio-secciones.test.ts` (the guide and La máquina), `test/guia-wizard.test.ts` (the wizard) and

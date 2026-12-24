@@ -1,7 +1,6 @@
 // PLA-I120: the words of Todos (components/corriente/stream.tsx), in both languages (lib/i18n.ts).
 // No "@/" imports: a test reads this file with node directly.
 import { defineWords } from "./i18n.js";
-import type { TodoKind } from "./todos.js";
 
 export const TODOS_WORDS = defineWords({
   es: {
@@ -24,20 +23,12 @@ export const TODOS_WORDS = defineWords({
     doneTodayIn: (project: string) => `Hecho hoy en ${project}`,
     doneTodayAria: (n: number, project: string) => (n === 1 ? `Una cosa hecha hoy en ${project}` : `${n} cosas hechas hoy en ${project}`),
     noneToday: "Nada hoy",
-    // Over the table: one kind at a time. In a row: the thing, and the road it follows.
-    onlyShow: "Ver solo",
-    whatsNext: "Lo que sigue",
-    road: "Recorrido",
-    kindN: { you: (n: number) => (n === 1 ? "Te espera" : "Te esperan"), agent: () => "Trabajando", late: (n: number) => (n === 1 ? "Vencida" : "Vencidas"), ready: (n: number) => (n === 1 ? "Lista" : "Listas"), wait: () => "En camino" } as Record<TodoKind, (n: number) => string>,
-    kindHere: { you: "Te espera", agent: "Trabajando", late: "Venció", ready: "Lista para empezar", wait: "En camino" } as Record<TodoKind, string>,
-    standsAt: (stage: string) => `Está en ${stage}`,
-    seeDone: "Ver lo que se hizo",
-    skippedHere: "Se saltó",
-    follows: "Sigue",
     // The path: a stage it went through, one it did not.
     stagePast: (stage: string) => `${stage}: ver lo que se hizo`,
-    // What a thing says under its title.
+    stageSkipped: (stage: string) => `${stage}: se saltó`,
+    // What a card says under its title.
     ago: (span: string) => `Hace ${span}`,
+    waitsAgo: (span: string) => `Espera hace ${span}`,
     waits: "Te espera",
     waitsHere: (n: number, span: string | null) => (span ? `${n} te esperan · hace ${span}` : `${n} te esperan`),
     overdue: (days: number) => (days === 1 ? "Venció ayer" : `Venció hace ${days} días`),
@@ -53,8 +44,6 @@ export const TODOS_WORDS = defineWords({
     ofSteps: (done: number, total: number) => `${done} de ${total}`,
     setGoal: "Fijar la meta",
     goalWhy: "El PO no empieza sin una meta",
-    goalField: "Meta, en una oración",
-    goalMore: "Añadir fecha y porqué",
     // Buttons.
     act: { construir: "Constrúyelo", empezar: "Empezar", despertar: "Despertar", reenviar: "Reenviar", cerrar: "Cerrar", entregar: "Entregar así", publicar: "Publicar", responder: "Responder", revisar: "Revisar", meta: "Fijar meta", abrir: "Abrir" },
     start: "Empezar",
@@ -62,6 +51,7 @@ export const TODOS_WORDS = defineWords({
     resume: "Reanudar",
     resumeProject: (project: string) => `Reanudar ${project}`,
     // The answer, in place.
+    answerTitle: "Responder",
     yourAnswer: "Tu respuesta",
     yourAnswerHint: "Escribe tu respuesta…",
     send: "Responder",
@@ -88,17 +78,10 @@ export const TODOS_WORDS = defineWords({
     doneTodayIn: (project: string) => `Done today in ${project}`,
     doneTodayAria: (n: number, project: string) => (n === 1 ? `One thing done today in ${project}` : `${n} things done today in ${project}`),
     noneToday: "Nothing today",
-    onlyShow: "Show only",
-    whatsNext: "What is next",
-    road: "Road",
-    kindN: { you: (n: number) => (n === 1 ? "Waits for you" : "Wait for you"), agent: () => "Working", late: (_n: number) => "Overdue", ready: (_n: number) => "Ready", wait: () => "On the way" } as Record<TodoKind, (n: number) => string>,
-    kindHere: { you: "Waits for you", agent: "Working", late: "Overdue", ready: "Ready to start", wait: "On the way" } as Record<TodoKind, string>,
-    standsAt: (stage: string) => `It is in ${stage}`,
-    seeDone: "See what was done",
-    skippedHere: "Skipped",
-    follows: "Next",
     stagePast: (stage: string) => `${stage}: see what was done`,
+    stageSkipped: (stage: string) => `${stage}: skipped`,
     ago: (span: string) => `${span} ago`,
+    waitsAgo: (span: string) => `Waiting for ${span}`,
     waits: "Waits for you",
     waitsHere: (n: number, span: string | null) => (span ? `${n} wait for you · ${span} ago` : `${n} wait for you`),
     overdue: (days: number) => (days === 1 ? "Due yesterday" : `${days} days overdue`),
@@ -114,13 +97,12 @@ export const TODOS_WORDS = defineWords({
     ofSteps: (done: number, total: number) => `${done} of ${total}`,
     setGoal: "Set the goal",
     goalWhy: "The PO does not start without a goal",
-    goalField: "Goal, in one sentence",
-    goalMore: "Add a date and why",
     act: { construir: "Build it", empezar: "Start", despertar: "Wake it", reenviar: "Resend", cerrar: "Close", entregar: "Deliver as is", publicar: "Publish", responder: "Answer", revisar: "Review", meta: "Set goal", abrir: "Open" },
     start: "Start",
     first: "Do it first",
     resume: "Resume",
     resumeProject: (project: string) => `Resume ${project}`,
+    answerTitle: "Answer",
     yourAnswer: "Your answer",
     yourAnswerHint: "Write your answer…",
     send: "Answer",

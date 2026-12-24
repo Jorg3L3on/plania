@@ -1,29 +1,89 @@
-// PLA-I120 (canvas «Plania · Todos rediseño», approved 2026-12-21; its table, canvas «Plania · Tabla de proyectos», «Las
-// vías», approved 2026-12-23): Todos, every project on one page. The headline says who works and what waits on the owner.
-// One panel holds the active projects, one row each, with a line per thing: where it stands on its seven stages, and its
-// one action (via.tsx); a line opens in place. Amber waits on him, violet is being worked on, red is overdue, green is
-// what was done today. Over the table, one kind at a time. Paused projects sit in one strip. What each row holds is
-// lib/todos.ts; this file only draws it. A phone (todos.css) gets the same lines, stacked.
+// PLA-I120 (canvas «Plania · Todos rediseño», approved 2026-12-21): Todos, every project on one page. The headline says
+// who works and what waits on the owner. One panel holds the active projects, one row each, across seven stages: a card
+// per thing on the stage where it stands, with the path it took (a check per stage it went through, a ring per one it
+// skipped). Amber waits on him and carries its one action; violet is being worked on; red is overdue; green is what was
+// done today. Paused projects sit in one strip. What each row holds is lib/todos.ts; this file only draws it.
+// A phone (todos.css) gets the same rows in its own shape: seven bars and what waits on him.
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { OrgProject } from "@/lib/api";
+import { COLUMNS, columnName, type Column } from "@/lib/corriente-stream";
 import { words } from "@/lib/i18n";
 import { NEW_PROJECT_CONTROL, STREAM_WORDS } from "@/lib/stream-words";
-import { kindsOf, onlyKind, type TodoKind, type TodoRow, type Todos } from "@/lib/todos";
+import { actOf, type TodoItem, type TodoRow, type Todos } from "@/lib/todos";
 import { TODOS_WORDS } from "@/lib/todos-words";
 import type { CorrienteActs } from "./acts";
 import { Ancla } from "./ancla";
+import { busyKey } from "./palanca";
 import { Btn, Logo } from "./parts";
 import { CnIcon, CnRh } from "./cn-icons";
 import { CnState } from "./cn-states";
 import type { PendLinks } from "./pendiente";
-import { Linea, type Abierta, type Hands, type StreamLinks } from "./via";
+import { Responder } from "./responder";
 
 // The night look draws the plus as an icon; the words keep their «+» for the places that still print it.
 const plusless = (s: string) => s.replace(/^\+\s*/, "");
 
-/** The list of what was done today, open beside its count. */
-type Hecho = { slug: string; anchor: HTMLElement };
+export type StreamLinks = {
+  project: (slug: string) => string;
+  /** The project's list, where everything of a long row is. */
+  list: (slug: string) => string;
+  /** Where a thing opens (its ficha, its step, the teammate). */
+  thing: (slug: string, item: TodoItem) => string;
+  /** Where its action is taken, when that is not one press here. */
+  open: (slug: string, item: TodoItem) => string;
+  idea: (slug: string, key: string) => string;
+  step: (slug: string, key: string) => string;
+  /** An action of the server's "why nobody works" (a path, or a #hash this screen handles). */
+  reason: (slug: string, href: string) => string;
+  toca: string;
+};
+
+/** Runs what one press does: today's calls (acts.ts), nothing new. */
+export function runTodo(slug: string, item: TodoItem, acts: CorrienteActs): void {
+  const l = item.cosa?.palanca;
+  if (!l) return;
+  if (l.kind === "construir") acts.pedido(slug, l.key, "construir");
+  else if (l.kind === "empezar") acts.empezar(slug, l.key);
+  else if (l.kind === "despertar") acts.despertar(slug, l.key);
+  else if (l.kind === "reenviar") acts.resend(slug, l.key);
+  else if (l.kind === "entregar") acts.entregar(slug, l.key);
+  else if (l.kind === "cerrar" && l.version != null) acts.cerrar(slug, l.key, l.version);
+  else if (l.kind === "jugada" && l.action.kind === "start") acts.start(slug, l.action.agent, false, l.action.key ?? null);
+  else if (l.kind === "jugada" && l.action.kind === "plan") acts.plan(slug, l.action.text);
+}
+
+type Opened = { slug: string; anchor: HTMLElement } & ({ kind: "answer"; item: TodoItem } | { kind: "landed" });
+type Hands = { acts: CorrienteActs; links: StreamLinks; onGoal: (slug: string) => void; onOpen: (o: Opened) => void; opened: Opened | null };
+
+/** The one action of something that waits on him: a press, the answer panel, or the place where it is reviewed. */
+export const YouAction = ({ slug, item, hands }: { slug: string; item: TodoItem; hands: Pick<Hands, "acts" | "links" | "onGoal" | "onOpen"> }) => {
+  const w = words(TODOS_WORDS);
+  const act = actOf(item);
+  const label = w.actionFor(act.word, item.title);
+  if (act.kind === "open")
+    return (
+      <Link className="tds-act" to={hands.links.open(slug, item)} aria-label={label} data-act="open">
+        {act.word}
+      </Link>
+    );
+  const l = item.cosa?.palanca ?? null;
+  const key = l ? busyKey(slug, l) : null;
+  const busy = act.kind === "call" && !!key && hands.acts.busy === key;
+  return (
+    <button
+      type="button"
+      className="tds-act"
+      aria-label={label}
+      aria-haspopup={act.kind === "answer" ? "dialog" : undefined}
+      disabled={busy}
+      data-act={act.kind === "call" ? l?.kind : act.kind}
+      onClick={(e) => (act.kind === "goal" ? hands.onGoal(slug) : act.kind === "answer" ? hands.onOpen({ kind: "answer", slug, item, anchor: e.currentTarget }) : runTodo(slug, item, hands.acts))}
+    >
+      {busy ? "…" : act.word}
+    </button>
+  );
+};
 
 const Play = ({ label, title, disabled, onClick, ...rest }: { label: string; title: string; disabled?: boolean; onClick: () => void } & Record<`data-${string}`, string | undefined>) => (
   <button type="button" className="tds-play" aria-label={label} title={title} disabled={disabled} onClick={onClick} {...rest}>
@@ -31,7 +91,61 @@ const Play = ({ label, title, disabled, onClick, ...rest }: { label: string; tit
   </button>
 );
 
-const Landed = ({ row, on, onOpen }: { row: TodoRow; on: boolean; onOpen: (h: Hecho) => void }) => {
+/** Start a ready step now; when nobody can take it now, put it first. */
+const StartNow = ({ slug, item, acts }: { slug: string; item: TodoItem; acts: CorrienteActs }) => {
+  const w = words(TODOS_WORDS);
+  if (!item.start) return null;
+  const { key, agent } = item.start;
+  const word = agent ? w.start : w.first;
+  return <Play label={w.actionFor(word, item.title)} title={word} disabled={acts.busy === (agent ? `${slug}:start` : `next-${key}`)} onClick={() => (agent ? acts.start(slug, agent, false, key) : acts.pickNext(slug, key))} data-start={key} />;
+};
+
+const Mark = ({ kind }: { kind: TodoItem["kind"] }) => (kind === "you" ? <CnRh /> : <span className="tds-dot" aria-hidden />);
+
+export const TodoCard = ({ slug, item, hands }: { slug: string; item: TodoItem; hands: Hands }) => {
+  const on = hands.opened?.kind === "answer" && hands.opened.item.id === item.id;
+  return (
+    <div className={`tds-card ${item.kind}${on ? " on" : ""}`} data-item={item.id} data-kind={item.kind}>
+      <Mark kind={item.kind} />
+      <Link className="tds-card-t" to={hands.links.thing(slug, item)} title={item.hint ?? undefined}>
+        <b>{item.title}</b>
+        <span>{item.sub}</span>
+      </Link>
+      {item.kind === "you" ? <YouAction slug={slug} item={item} hands={hands} /> : <StartNow slug={slug} item={item} acts={hands.acts} />}
+    </div>
+  );
+};
+
+const at = (c: Column) => COLUMNS.indexOf(c) + 1;
+const IDEA_COLS: ReadonlySet<Column> = new Set(["idea", "investigacion", "diseno", "plan"]);
+
+/** One thing on its line: the stages behind it, the line that joins them, and its card. */
+const Path = ({ slug, item, hands }: { slug: string; item: TodoItem; hands: Hands }) => {
+  const w = words(TODOS_WORDS);
+  const here = at(item.col);
+  const past = [...item.done, ...item.skipped].sort((a, b) => at(a) - at(b));
+  return (
+    <>
+      {past[0] && <i className={`tds-line ${item.kind}`} aria-hidden style={{ gridColumn: `${at(past[0])} / ${here}` }} />}
+      {past.map((c) => (
+        <span key={c} className="tds-step" style={{ gridColumn: at(c) }}>
+          {item.skipped.includes(c) ? (
+            <span className="tds-skip" role="img" aria-label={w.stageSkipped(columnName(c))} title={w.stageSkipped(columnName(c))} data-skip={c} />
+          ) : (
+            <Link className="tds-past" to={IDEA_COLS.has(c) && item.idea ? hands.links.idea(slug, item.idea) : hands.links.thing(slug, item)} aria-label={w.stagePast(columnName(c))} title={columnName(c)} data-past={c}>
+              <CnIcon name="check" size={10} />
+            </Link>
+          )}
+        </span>
+      ))}
+      <div className="tds-at" style={{ gridColumn: `${here} / ${here === COLUMNS.length ? -1 : Math.min(here + 3, COLUMNS.length + 1)}` }}>
+        <TodoCard slug={slug} item={item} hands={hands} />
+      </div>
+    </>
+  );
+};
+
+const Landed = ({ row, hands }: { row: TodoRow; hands: Hands }) => {
   const w = words(TODOS_WORDS);
   const n = row.landed.length;
   if (!n)
@@ -40,8 +154,9 @@ const Landed = ({ row, on, onOpen }: { row: TodoRow; on: boolean; onOpen: (h: He
         0
       </span>
     );
+  const on = hands.opened?.kind === "landed" && hands.opened.slug === row.slug;
   return (
-    <button type="button" className={`tds-landed${on ? " on" : ""}`} aria-label={w.doneTodayAria(n, row.title)} aria-haspopup="dialog" aria-expanded={on} onClick={(e) => onOpen({ slug: row.slug, anchor: e.currentTarget })} data-landed={row.slug}>
+    <button type="button" className={`tds-landed${on ? " on" : ""}`} aria-label={w.doneTodayAria(n, row.title)} aria-haspopup="dialog" aria-expanded={on} onClick={(e) => hands.onOpen({ kind: "landed", slug: row.slug, anchor: e.currentTarget })} data-landed={row.slug}>
       <CnIcon name="check" size={14} />
       {n}
     </button>
@@ -60,58 +175,91 @@ const Idle = ({ row, links }: { row: TodoRow; links: StreamLinks }) =>
     </p>
   ) : null;
 
-const Row = ({ row, p, hands, hecho, onHecho }: { row: TodoRow; p: OrgProject | undefined; hands: Hands; hecho: boolean; onHecho: (h: Hecho) => void }) => {
+const Row = ({ row, hands }: { row: TodoRow; hands: Hands }) => {
   const w = words(TODOS_WORDS);
   return (
     <div className="tds-row" data-row={row.slug} data-items={row.items.length}>
-      <Link className="tds-name" to={hands.links.project(row.slug)}>
-        <Logo slug={row.slug} title={row.title} />
-        <span>
-          <b>{row.title}</b>
+      <div className="tds-name">
+        <Link to={hands.links.project(row.slug)}>
+          <Logo slug={row.slug} title={row.title} />
           <span>
-            {row.items.length ? w.onWay(row.items.length) : w.noWork}
-            {row.landed.length > 0 && <span className="tds-name-hoy"> · {w.doneTodayN(row.landed.length)}</span>}
+            <b>{row.title}</b>
+            <span>{row.items.length ? w.onWay(row.items.length) : w.noWork}</span>
           </span>
-        </span>
-        <CnIcon name="next" size={18} />
-      </Link>
-      <div className="tds-cosas">
-        {row.shown.length > 0 && (
-          <ul>
-            {row.shown.map((i) => (
-              <Linea key={i.id} p={p} slug={row.slug} title={row.title} item={i} hands={hands} />
-            ))}
-          </ul>
-        )}
+        </Link>
         {row.hidden > 0 && (
-          <Link className="cor-inline tds-more" to={hands.links.list(row.slug)} data-more={row.hidden}>
+          <Link className="tds-more" to={hands.links.list(row.slug)} data-more={row.hidden}>
             {w.seeMore(row.hidden)}
-            <CnIcon name="next" size={14} />
           </Link>
         )}
+      </div>
+      <div className="tds-lines">
+        {row.lines.map((l) => (
+          <div key={l[0]!.id} className="tds-lane">
+            {l.map((i) => (
+              <Path key={i.id} slug={row.slug} item={i} hands={hands} />
+            ))}
+          </div>
+        ))}
         {!row.items.length && !row.idle && <p className="tds-idle">{w.nothing}</p>}
         <Idle row={row} links={hands.links} />
       </div>
       <div className="tds-today">
-        <Landed row={row} on={hecho} onOpen={onHecho} />
+        <Landed row={row} hands={hands} />
       </div>
     </div>
   );
 };
 
-/** One kind at a time: what waits on him, what is being worked on… Pressing the chosen one shows everything again. */
-const Tipos = ({ kinds, only, onOnly }: { kinds: { kind: TodoKind; n: number }[]; only: TodoKind | null; onOnly: (k: TodoKind | null) => void }) => {
+/** A phone's row: the project, its seven stages as bars, what waits on him, who works, what is overdue. */
+const PhoneRow = ({ row, hands }: { row: TodoRow; hands: Hands }) => {
   const w = words(TODOS_WORDS);
-  if (!kinds.length) return null;
+  const first = row.items[0];
+  const you = row.items.filter((i) => i.kind === "you");
+  const agent = row.items.find((i) => i.kind === "agent");
+  const late = row.items.find((i) => i.kind === "late");
   return (
-    <div className="tds-tipos" role="group" aria-label={w.onlyShow}>
-      {kinds.map(({ kind, n }) => (
-        <button key={kind} type="button" className={kind} aria-pressed={only === kind} onClick={() => onOnly(only === kind ? null : kind)} data-only={kind}>
-          <i aria-hidden />
-          {w.kindN[kind](n)}
-          <span>{n}</span>
-        </button>
+    <div className="tds-mrow" data-mrow={row.slug}>
+      <Link className="tds-mname" to={hands.links.project(row.slug)}>
+        <Logo slug={row.slug} title={row.title} />
+        <span>
+          <b>{row.title}</b>
+          <span>{[row.items.length ? w.onWay(row.items.length) : w.noWork, row.landed.length ? w.doneTodayN(row.landed.length) : null].filter(Boolean).join(" · ")}</span>
+        </span>
+        <CnIcon name="next" size={18} />
+      </Link>
+      {first && (
+        <span className="tds-bars" aria-hidden>
+          {COLUMNS.map((c) => (
+            <i key={c} className={c === first.col ? first.kind : first.done.includes(c) ? "past" : undefined} />
+          ))}
+        </span>
+      )}
+      {you.map((i) => (
+        <div key={i.id} className="tds-mitem you" data-mitem={i.id}>
+          <Mark kind="you" />
+          <Link to={hands.links.thing(row.slug, i)}>
+            <b>{i.title}</b>
+            <span>{i.sub}</span>
+          </Link>
+          <YouAction slug={row.slug} item={i} hands={hands} />
+        </div>
       ))}
+      {agent && (
+        <div className="tds-mitem agent">
+          <Mark kind="agent" />
+          <Link to={hands.links.thing(row.slug, agent)}>
+            <b>{agent.title}</b>
+            <span>{agent.sub}</span>
+          </Link>
+        </div>
+      )}
+      {late && (
+        <Link className="tds-mlate" to={hands.links.thing(row.slug, late)}>
+          {late.title} · {late.sub[0]!.toLowerCase() + late.sub.slice(1)}
+        </Link>
+      )}
+      <Idle row={row} links={hands.links} />
     </div>
   );
 };
@@ -151,6 +299,7 @@ const clock = (iso: string, timeZone?: string) => new Intl.DateTimeFormat("en-GB
 export const Stream = ({
   todos,
   projects,
+  now,
   timeZone,
   acts,
   links,
@@ -166,6 +315,7 @@ export const Stream = ({
 }: {
   todos: Todos;
   projects: OrgProject[];
+  now: number;
   timeZone?: string;
   acts: CorrienteActs;
   links: StreamLinks;
@@ -176,7 +326,7 @@ export const Stream = ({
   resuming: string | null;
   /** The company is stopped: its one button resumes it. */
   stopped?: { busy: boolean; onResume: () => void } | null;
-  /** La máquina's strip, on the right of the headline (on a phone, after the projects). */
+  /** La máquina, on the right of the headline (on a phone, after the projects). */
   maquina?: ReactNode;
   /** The first-delivery guide, first in the page. It keeps its place in the tree whatever the page shows under it, so its
    *  wizard stays open while the first project lands. */
@@ -186,10 +336,7 @@ export const Stream = ({
 }) => {
   const w = words(TODOS_WORDS);
   const sw = words(STREAM_WORDS);
-  const [abierta, setAbierta] = useState<Abierta | null>(null);
-  const [borradores, setBorradores] = useState<Record<string, string>>({});
-  const [chosen, setChosen] = useState<TodoKind | null>(null);
-  const [hecho, setHecho] = useState<Hecho | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(null);
   const { active, paused, headline } = todos;
   if (bienvenida || (!active.length && !paused.length && onNew))
     return (
@@ -214,13 +361,13 @@ export const Stream = ({
         )}
       </div>
     );
-  const hands: Hands = { acts, links, pendLinks, onGoal, abierta, onAbrir: setAbierta, borradores, onBorrador: (id, text) => setBorradores((b) => ({ ...b, [id]: text })) };
-  const kinds = kindsOf(active);
-  // The last thing of the chosen kind can leave while he looks: the table shows everything again.
-  const only = kinds.some((k) => k.kind === chosen) ? chosen : null;
-  const abrirHecho = (h: Hecho) => setHecho((was) => (was?.anchor === h.anchor ? null : h));
+  const hands: Hands = { acts, links, onGoal, opened, onOpen: (o) => setOpened((was) => (was?.anchor === o.anchor ? null : o)) };
+  const busyCols = new Set(active.flatMap((r) => r.lines.flat().map((i) => i.col)));
   const pausedYou = paused.reduce((n, r) => n + r.items.filter((i) => i.kind === "you").length, 0);
-  const openRow = hecho ? active.find((r) => r.slug === hecho.slug) : undefined;
+  const openRow = opened ? [...active, ...paused].find((r) => r.slug === opened.slug) : undefined;
+  const openProject = opened ? projects.find((p) => p.slug === opened.slug) : undefined;
+  // The panel follows the live thing (its answer, its error), and leaves with it.
+  const openItem = opened?.kind === "answer" ? (openRow?.items.find((i) => i.id === opened.item.id) ?? null) : null;
   const strip = paused.map((r) => <PausedRow key={r.slug} row={r} links={links} onResume={onResume} resuming={resuming} />);
   return (
     <>
@@ -256,7 +403,6 @@ export const Stream = ({
           <div className="tds-sec-h">
             <h2>{w.active}</h2>
             <span>{active.length}</span>
-            <Tipos kinds={kinds} only={only} onOnly={(k) => (setChosen(k), setAbierta(null))} />
             {onNew && (
               <Btn kind="quiet" small onClick={onNew} data-control={NEW_PROJECT_CONTROL}>
                 <CnIcon name="plus" size={15} />
@@ -267,18 +413,31 @@ export const Stream = ({
           {active.length === 0 ? (
             <p className="tds-panel tds-idle tds-alone">{w.allPaused}</p>
           ) : (
-            <div className="tds-panel tds-tabla">
-              <div className="tds-cols" aria-hidden>
-                <div>
-                  <span>{w.whatsNext}</span>
-                  <span>{w.road}</span>
+            <>
+              <div className="tds-scroll">
+                <div className="tds-panel">
+                  <div className="tds-cols" aria-hidden>
+                    <span />
+                    <div className="tds-lane">
+                      {COLUMNS.map((c) => (
+                        <span key={c} className={busyCols.has(c) ? "on" : undefined}>
+                          {columnName(c)}
+                        </span>
+                      ))}
+                    </div>
+                    <span>{w.doneToday}</span>
+                  </div>
+                  {active.map((r) => (
+                    <Row key={r.slug} row={r} hands={hands} />
+                  ))}
                 </div>
-                <span>{w.doneToday}</span>
               </div>
-              {onlyKind(active, only).map((r) => (
-                <Row key={r.slug} row={r} p={projects.find((p) => p.slug === r.slug)} hands={hands} hecho={hecho?.slug === r.slug} onHecho={abrirHecho} />
-              ))}
-            </div>
+              <div className="tds-panel tds-phone">
+                {active.map((r) => (
+                  <PhoneRow key={r.slug} row={r} hands={hands} />
+                ))}
+              </div>
+            </>
           )}
         </section>
 
@@ -308,8 +467,9 @@ export const Stream = ({
           </>
         )}
       </div>
-      {hecho && openRow && openRow.landed.length > 0 && (
-        <Ancla anchor={hecho.anchor} label={w.doneTodayIn(openRow.title)} className="tds-done" onClose={() => setHecho(null)}>
+      {opened?.kind === "answer" && openItem && openProject && <Responder key={openItem.id} p={openProject} item={openItem} anchor={opened.anchor} now={now} acts={acts} links={pendLinks} openTo={links.open(opened.slug, openItem)} onClose={() => setOpened(null)} />}
+      {opened?.kind === "landed" && openRow && openRow.landed.length > 0 && (
+        <Ancla anchor={opened.anchor} label={w.doneTodayIn(openRow.title)} className="tds-done" onClose={() => setOpened(null)}>
           <div className="tds-pop-top">
             <Logo slug={openRow.slug} title={openRow.title} />
             <h2>{w.doneTodayIn(openRow.title)}</h2>

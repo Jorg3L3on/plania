@@ -1,8 +1,8 @@
-/* The outer bar, its «Más» menu, the live pill, the palette and the first-delivery guide in the night look (canvas boards
-   Barra, BarraMas, BarraSinConexion, MovilBarra, Paleta, PaletaNada, InicioPrimera).
+/* The outer bar, its «Más» menu, the live pill, the palette and the first-delivery guide in the night look (canvas boards Barra, BarraMas,
+   BarraSinConexion, MovilBarra, Paleta, PaletaNada, InicioPrimera).
    Navy ground with three glows, glass cards with radius 18, floating sheets with radius 28, one white button per view,
    amber for what waits on the owner, violet for work in progress, Geist and Geist Mono. Every rule is scoped to the
-   shell (.bi-shell), to the floating pieces' own classes (.bi-menu, .bi-pal, .bi-toast) or to the guide's (in-). */
+   shell (.bi-shell), to the floating pieces' own classes (.bi-menu, .bi-pal, .bi-toast) or to the guide's and La máquina's (in-). */
 
 .bi-shell, .bi-menu, .bi-pal {
   --bi-bg: #0b1222; --bi-ink: #f4f7fc; --bi-text: #dfe6f2; --bi-soft: #c6cfdf; --bi-mute: #a9b4c8; --bi-dim: #8b97ad;
@@ -27,58 +27,44 @@
     #0b1222;
 }
 
-/* ---- the bar: 48px, 24px in, the brand, the capsule of three places, the live dot and «Más» (board La barra) */
+/* ---- the bar: 48px, 24px in, the brand, the capsule of three places, the live dot and «…» (board La barra) */
 .bi-bar { border-bottom: 1px solid var(--bi-line2); background: rgba(11, 18, 34, 0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); padding-top: env(safe-area-inset-top); font-family: var(--bi-font); }
 .bi-bar-in { display: flex; align-items: center; gap: 10px; height: 48px; box-sizing: border-box; padding: 0 max(24px, env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left)); }
 .bi-logo { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; border-radius: 10px; text-decoration: none; color: var(--bi-ink); }
 .bi-logo > b { font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .bi-p { flex: none; width: 22px; height: 22px; }
 /* PLA-I124-1 (canvas «Inicio, mejor», board «Lo que se abre al pasar el cursor»): one capsule holds the three places, the
-   live dot and «Más». A place is 44px each way; what lights up is its ::before. Its name is beside its icon: open in
-   the place he is in, and in another while it is hovered or holds the keyboard's focus. The capsule sits at the bar's
-   right end, so it grows to the left and nothing else moves. */
+   live dot and «…». A place is 44px each way; what lights up is its ::before. Its name is beside its icon, closed, and
+   opens while the place is hovered or holds the keyboard's focus: the capsule sits at the bar's right end, so it grows
+   to the left and nothing else moves. */
 .bi-capsula { display: inline-flex; flex: none; align-items: center; gap: 10px; }
 .bi-nav { flex: none; align-items: center; gap: 2px; }
 .bi-sep { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--bi-line); }
 .bi-place { position: relative; isolation: isolate; display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--bi-mute); font: 500 13.5px/1 var(--bi-font); white-space: nowrap; text-decoration: none; cursor: pointer; transition: color 0.2s; }
 .bi-place::before { content: ""; position: absolute; z-index: -1; inset: 4px 1px; border-radius: 999px; transition: background-color 0.2s; }
 .bi-place > svg { flex: none; }
-.bi-place:hover, .bi-place:focus-visible, .bi-place[aria-current="page"] { color: #ffffff; }
-.bi-place:hover::before, .bi-place:focus-visible::before { background: rgba(255, 255, 255, 0.08); }
+.bi-place:hover, .bi-place:focus-visible, .bi-place[aria-current="page"], .bi-place[data-state="open"] { color: #ffffff; }
+.bi-place:hover::before, .bi-place:focus-visible::before, .bi-place[data-state="open"]::before { background: rgba(255, 255, 255, 0.08); }
 .bi-place[aria-current="page"]::before { background: rgba(143, 208, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(143, 208, 255, 0.38); }
-/* A name that opens beside its icon: the bar's places, Pedir and Lo pedido share it. Its one column
-   goes from nothing to the name's own width, so a short name takes the whole time too (a max-width past the name's end
-   opened it in a few frames). Its speed is --bi-abre-dur. */
-.bi-abre { --bi-abre-dur: 0.36s; --bi-abre-curva: cubic-bezier(0.215, 0.61, 0.355, 1); }
-.bi-abre-t { display: grid; grid-template-columns: minmax(0, 0fr); margin-left: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: grid-template-columns var(--bi-abre-dur) var(--bi-abre-curva), margin-left var(--bi-abre-dur) var(--bi-abre-curva), opacity calc(var(--bi-abre-dur) * 0.7) ease; }
-.bi-abre:focus-visible .bi-abre-t, .bi-abre[aria-current="page"] .bi-abre-t { grid-template-columns: minmax(0, 1fr); margin-left: 8px; opacity: 1; }
-@media (hover: hover) { .bi-abre:hover .bi-abre-t { grid-template-columns: minmax(0, 1fr); margin-left: 8px; opacity: 1; } }
+/* A name that opens beside its icon: the bar's places, Reanudar, «+», Metas' Nueva, Pedir and Lo pedido share it. */
+.bi-abre-t { max-width: 0; margin-left: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width 0.32s cubic-bezier(0.23, 1, 0.32, 1), margin-left 0.32s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.22s; }
+.bi-abre:focus-visible .bi-abre-t, .bi-abre[data-state="open"] .bi-abre-t { max-width: 160px; margin-left: 8px; opacity: 1; }
+@media (hover: hover) { .bi-abre:hover .bi-abre-t { max-width: 160px; margin-left: 8px; opacity: 1; } }
 .bi-place > .bi-n { margin-left: 7px; }
 @media (min-width: 640px) {
   .bi-capsula { gap: 2px; padding: 0 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.045); }
   /* A tablet has no hover and no tab bar: there the three places keep their names in sight. */
-  @media (hover: none) { .bi-nav .bi-abre-t { grid-template-columns: minmax(0, 1fr); margin-left: 8px; opacity: 1; } }
+  @media (hover: none) { .bi-nav .bi-abre-t { max-width: none; margin-left: 8px; opacity: 1; } }
 }
 @media (prefers-reduced-motion: reduce) { .bi-place, .bi-place::before, .bi-abre-t { transition: none; } }
 .bi-n { display: inline-flex; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bi-ink); }
 .bi-n.toca { color: var(--bi-amber); }
 .bi-kbd { padding: 1px 6px; border-radius: 6px; border: 1px solid var(--bi-line3); background: none; color: var(--bi-dim); font-family: var(--bi-mono); font-size: 11px; font-weight: 500; line-height: 1.45; }
-/* The light and the menu's button hold still under the pointer: no name opens and nothing lights up. */
-.bi-live { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 44px; cursor: default; }
+.bi-live { cursor: default; }
 .bi-live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }
 .bi-live[data-live-state="live"] .bi-live-dot { background: var(--bi-green); box-shadow: 0 0 0 4px rgba(127, 224, 168, 0.14), 0 0 12px rgba(127, 224, 168, 0.55); }
 .bi-live[data-live-state="offline"] .bi-live-dot { background: var(--bi-red); }
 .bi-live[data-live-state="reconnecting"] .bi-live-dot { background: var(--bi-amber); }
-.bi-mas { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--bi-text); cursor: pointer; }
-.bi-mas:focus-visible { outline-offset: -5px; }
-/* Its three lines (noche-ico.tsx, MenuIco): the last one is short, and open the outer two cross into an X. */
-.bi-mico > path { transition: transform 0.24s cubic-bezier(0.215, 0.61, 0.355, 1), opacity 0.16s ease, stroke-dasharray 0.24s cubic-bezier(0.215, 0.61, 0.355, 1); }
-.bi-mico > path:nth-child(1) { transform-origin: 12px 6px; }
-.bi-mico > path:nth-child(3) { transform-origin: 12px 18px; stroke-dasharray: 9 32; }
-.bi-mas[data-state="open"] .bi-mico > path:nth-child(1) { transform: translateY(6px) rotate(45deg); }
-.bi-mas[data-state="open"] .bi-mico > path:nth-child(2) { opacity: 0; }
-.bi-mas[data-state="open"] .bi-mico > path:nth-child(3) { transform: translateY(-6px) rotate(-45deg); stroke-dasharray: 16 32; }
-@media (prefers-reduced-motion: reduce) { .bi-mico > path { transition: none; } }
 /* A page's own control in the bar (#shell-actions) keeps its size; the bar only spaces it. */
 
 /* ---- the banners under the bar: no network (red), no live stream (amber) */
@@ -94,13 +80,15 @@
 .bi-b:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: var(--bi-ink); }
 .bi-b:disabled { opacity: 0.45; cursor: default; }
 
-/* ---- the phone: 52px bar, the dot and «Más» as a 44px circle; the tab bar floats over the page */
+/* ---- the phone: 52px bar, the dot and «…» as a 44px circle; the tab bar floats over the page */
 @media (max-width: 639px) {
   .bi-bar-in { height: 52px; gap: 10px; padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
   .bi-p { width: 24px; height: 24px; }
   .bi-logo > b { font-size: 15px; font-weight: 700; }
-  .bi-live { width: 28px; }
-  .bi-mas { border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.05); }
+  .bi-live { min-width: 28px; padding: 0; }
+  .bi-mas { width: 44px; padding: 0; border: 1px solid var(--bi-line); background: rgba(255, 255, 255, 0.05); color: var(--bi-text); }
+  .bi-mas::before { content: none; }
+  .bi-live .bi-abre-t, .bi-mas .bi-abre-t { display: none; }
 }
 /* Space the floating phone tabs take above the safe area: 64px bar + 12px lift. Other sheets read it as
    var(--bi-nav, 57px) (57px was the old flush bar), so set it only while the tabs are drawn. */
@@ -146,7 +134,7 @@
 /* It steps aside while something is open over the page: a sheet, a drawer, the project's Pedir panel. */
 body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota-back:not([hidden]), .mpn.open, .ob-box.sheet.open) .bi-flota { visibility: hidden; }
 
-/* ---- «Más»: a floating sheet 320px wide under its button, radius 20 (PLA-I124-1, board «El menú Más») */
+/* ---- «Más»: a floating sheet 320px wide under the «…», radius 20 (PLA-I124-1, board «El menú Más») */
 .bi-menu {
   width: 320px; min-width: 320px; box-sizing: border-box; padding: 8px !important; border-radius: 20px !important;
   border: 1px solid var(--bi-line3) !important; background: var(--bi-float) !important; box-shadow: var(--bi-float-shadow) !important;
@@ -312,3 +300,24 @@ body:has(main [role="dialog"], .eq-drawer:not(.sum-side), .mn-drawer, .cor-flota
   .in-enlace { min-height: 44px; }
   .in-guia { padding: 18px 16px; }
 }
+
+/* ======== La máquina, on Proyectos (components/home/la-maquina.tsx; PLA-I124-1): no box, a kicker and the way in; the rest
+   opens while it is pointed at. Where it sits is todos.css (tds-maq). ======== */
+.in-kicker { font-family: var(--bi-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: #9aa6bb; white-space: nowrap; }
+.in-maquina { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-family: var(--bi-font); }
+/* What opens while its block is pointed at or holds the focus; where there is no hover it is simply there. */
+.in-mas { max-height: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: max-height 0.32s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.22s, visibility 0s 0.32s; }
+.in-abre:focus-within .in-mas { max-height: var(--in-mas, 520px); opacity: 1; visibility: visible; transition-delay: 0s; }
+@media (hover: hover) { .in-abre:hover .in-mas { max-height: var(--in-mas, 520px); opacity: 1; visibility: visible; transition-delay: 0s; } }
+@media (hover: none) { .in-mas { max-height: none; opacity: 1; visibility: visible; } }
+@media (prefers-reduced-motion: reduce) { .in-mas { transition: none; } }
+.in-visto { padding-top: 8px; font-family: var(--bi-mono); font-size: 11.5px; color: var(--bi-mute); white-space: nowrap; }
+.in-puertos { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+.in-puertos > li { display: contents; }
+.in-puertos > li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-puertos > li > span:first-child { font-family: var(--bi-mono); font-size: 12.5px; line-height: 1.6; color: var(--bi-soft); }
+.in-puertos > li > span:last-child { color: var(--bi-mute); }
+.in-filas { display: flex; flex-direction: column; }
+.in-fila { display: flex; align-items: baseline; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 8px 0; border-bottom: 1px solid var(--bi-line2); }
+.in-fila > dt { flex: none; width: 116px; font-family: var(--bi-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bi-dim); white-space: nowrap; }
+.in-fila > dd { flex: 1; min-width: 0; font-size: 13.5px; color: var(--bi-text); }

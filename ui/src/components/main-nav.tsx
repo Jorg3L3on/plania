@@ -1,6 +1,6 @@
-// The header's nav: the logo (the home page, Proyectos) and Proyectos · Te toca · Brief; on a phone they move to a bottom tab bar, so the
+// The header's nav: the logo (Proyectos, the home page) and Proyectos · Te toca · Brief; on a phone they move to a bottom tab bar, so the
 // header never overflows at 390 px. PLA-373: this is the only screen; the old nav (Compañía · Bandeja · Progreso ·
-// Máquina) and the «Pantalla nueva» switch are gone, and Bandeja, Progreso and Máquina live in the «Más» menu.
+// Máquina) and the «Pantalla nueva» switch are gone, and Bandeja, Progreso and Máquina live in the «…» menu.
 // Presentational: the counts come in as props (test/compania-ui.test.ts renders it).
 // The night look (canvas boards Barra and MovilBarra): a count in its own colour beside its icon, and
 // on a phone a floating tab bar. Styles: barra-inicio.css (bi-).
@@ -27,9 +27,8 @@ export const Logo = () => (
 
 
 // PLA-I123-1 (boards La barra, Inicio en el teléfono): Proyectos · Te toca · Brief. On a computer they are three icons in
-// the bar's capsule. PLA-I124-1: the name of the place he is in stays open beside its icon, another's opens while it is
-// hovered or holds the keyboard's focus, and the capsule grows to the left. On a phone they are the tab bar's three tabs,
-// with their names always there.
+// the bar's capsule. PLA-I124-1: a place's name opens beside its icon while it is hovered or holds the keyboard's focus,
+// and the capsule grows to the left. On a phone they are the tab bar's three tabs, with their names always there.
 const SCREEN_ICON: Record<NavPlace, IcoName> = { teToca: "inbox", compania: "folder", brief: "brief" };
 
 export type ScreenCounts = { /** What waits on the owner in Te toca. */ waiting: number; /** What still waits on him in today's brief. */ brief: number };

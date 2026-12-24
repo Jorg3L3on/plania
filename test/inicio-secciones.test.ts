@@ -1,5 +1,5 @@
 // How the home page (Proyectos) opens by the first-delivery guide's stage (ui/src/lib/inicio-secciones.ts), and La
-// máquina's city beside its headline (components/home/la-maquina.tsx), rendered to HTML. No database.
+// máquina beside its headline (components/home/la-maquina.tsx), rendered to HTML. No database.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -73,53 +73,39 @@ const maquina = (items: J[], findings: J[] = []) => {
   return { machine: "mac", totals: { servers: 0, databases: 0, worktree_kb: 0, orphan: n("orphan"), stale: n("stale") }, findings, items };
 };
 const nowMs = Date.parse("2026-12-23T15:00:20Z");
-const draw = (props: J) => renderToStaticMarkup(React.createElement(MemoryRouter, null, React.createElement(ui.MaquinaFranja, { nowMs, ...props })));
+const draw = (props: J) => renderToStaticMarkup(React.createElement(MemoryRouter, null, React.createElement(ui.MaquinaCallada, { nowMs, ...props })));
 const texto = (out: string) => out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-const ventanas = (out: string) => out.match(/data-ventana=/g)?.length ?? 0;
+const css = (name: string) => readFileSync(new URL(`../ui/src/${name}`, import.meta.url), "utf8");
 
-test("La máquina's city: a window per thing, the counts under its towers, and one press to what has no owner", () => {
-  const out = draw({ machine: maquina([base("zigzag"), base("tienda"), suelta("vieja"), suelta("otra")]) });
-  assert.equal(texto(out), "La máquina vista hace un momento Ver la máquina 0 puertos 4 bases 2 sin dueño 0 copias");
-  assert.deepEqual(out.match(/href="[^"]*"/g), ['href="/machine"'], "one link, to the machine's page");
-  assert.equal(ventanas(out), 4);
-  // A window says all of it to a screen reader: what it is and what to do about it.
-  assert.match(out, /aria-label="vieja\. Base de datos, 34 MB\. Apareció hace 24 días y no es de ningún proyecto\."/);
-  assert.match(out, /aria-label="zigzag\. Base de datos, 34 MB\. Es de zigzag: no hay nada que hacer\."/);
-  // Tab stops once in the city: the arrows go from window to window.
-  assert.equal(out.match(/tabindex="0"/g)?.length, 1);
-  assert.equal(out.match(/tabindex="-1"/g)?.length, 3);
-  assert.doesNotMatch(out, /role="dialog"/);
+test("La máquina is quiet (PLA-I124-1): its name and one way in with the count of warnings; the rest is folded, with no command", () => {
+  const out = draw({ machine: maquina([base("zigzag"), suelta("vieja"), suelta("otra")]) });
+  assert.match(out, /<h2 id="la-mac-titulo" class="in-kicker">La máquina<\/h2><a class="in-enlace"[^>]*>Ver la máquina, 2 avisos<\/a><div class="in-mas">/);
+  assert.deepEqual(out.match(/href="[^"]*"/g), ['href="/machine"'], "one way to the machine");
+  assert.doesNotMatch(out, /<button|dropdb|data-ventana/, "no towers, and no command on the home page");
+  assert.match(out, /data-fila="orden" role="status"[^>]*data-aviso-maquina/);
+  assert.match(texto(out), /Orden 2 sin dueño/);
 });
 
-test("La máquina's other moments: live ports, in order, stale, findings, more than fit, nothing, reading, failed", () => {
-  const puertos = draw({ machine: maquina([item({ kind: "server", locator: "port:3069", project: "zigzag", details: { port: 3069 } }), base("zigzag")]) });
-  assert.match(texto(puertos), /1 puerto 1 base en orden 0 copias$/);
-  assert.match(puertos, /class="tds-cuenta puertos viva"/);
-  assert.match(texto(draw({ machine: maquina([suelta("a", { state: "stale" })]) })), /1 base 1 obsoleto 0 copias$/);
-  assert.match(texto(draw({ machine: maquina([suelta("a", { state: "stale" }), suelta("b")]) })), /2 bases 2 por revisar 0 copias$/);
-  // A finding no window stands for goes in the link's words, and then nothing says «en orden».
-  const f = (code: string) => ({ code, key: null, detail: "La copia de anoche falló", fix_hint: "" });
-  const hallazgo = draw({ machine: maquina([base("zigzag")], [f("BACKUP_FAILED")]) });
-  assert.match(texto(hallazgo), /Ver la máquina, 1 hallazgo 0 puertos 1 base 0 copias$/);
-  assert.match(hallazgo, /title="La copia de anoche falló"/);
-  assert.match(texto(draw({ machine: maquina([suelta("a")], [f("FOOTPRINT_ORPHAN")]) })), /Ver la máquina 0 puertos/, "an orphan row is its window, not a finding too");
-  const muchas = draw({ machine: maquina(Array.from({ length: 40 }, (_, i) => base(`b${i}`))) });
-  assert.match(texto(muchas), /\+29 0 puertos 40 bases/);
-  assert.equal(ventanas(muchas), 11);
-  assert.equal(muchas.match(/href="\/machine"/g)?.length, 2, "«+29» goes to the machine's page");
-  assert.equal(texto(draw({ machine: maquina([]) })), "La máquina Ver la máquina Nada corriendo todavía.");
-  // Before it is read it claims nothing; when it cannot be read it says so, and its page is still one press away.
-  assert.equal(texto(draw({ machine: undefined })), "La máquina Mirando la máquina…");
+test("La máquina's rows: the live ports by owner, the figures only when there are any", () => {
+  const puerto = (port: number, over: J = {}) => item({ kind: "server", locator: `port:${port}`, project: "zigzag", details: { port }, first_seen_at: "2026-12-23T06:00:00Z", ...over });
+  const m = maquina([puerto(3074), puerto(3069), puerto(5173, { state: "gone" }), puerto(3737, { project: null })]);
+  const out = draw({ machine: m });
+  assert.deepEqual([...out.matchAll(/<li><span>(:\d+)<\/span><span>([^<]+)<\/span><span>([^<]+)<\/span>/g)].map((x) => x.slice(1)), [[":3737", "sistema", "9 h"], [":3069", "zigzag", "9 h"], [":3074", "zigzag", "9 h"]]);
+  assert.doesNotMatch(out, /data-fila="bases"|data-fila="orden"/, "a row of zeros says nothing");
+  assert.match(texto(draw({ machine: { ...m, totals: { ...m.totals, databases: 12 } } })), /Bases 12 bases de datos/);
+  assert.match(texto(draw({ machine: maquina([]) })), /^La máquina Ver la máquina Puertos vivos Ningún puerto vivo$/);
+});
+
+test("La máquina claims nothing before it is read, and says so when it cannot be", () => {
+  assert.equal(texto(draw({ machine: undefined })), "La máquina Ver la máquina");
   assert.equal(texto(draw({ machine: undefined, failed: true })), "La máquina Ver la máquina No se pudo leer la máquina.");
 });
 
-test("a window's card says what it is, and shows the command only when it needs a look; Plania never runs it", async () => {
-  const { queEs } = (await import(new URL("../ui/src/components/home/la-maquina-ficha.tsx", import.meta.url).href)) as J;
-  const di = (over: J) => queEs(item(over), nowMs);
-  assert.equal(di({ state: "system", locator: "db:postgres" }), "Base de datos. Es de la propia máquina: no hay nada que hacer.");
-  assert.equal(di({ state: "orphan" }), "Base de datos. No es de ningún proyecto.");
-  assert.match(di({ kind: "worktree", state: "stale", project: "zigzag", details: { stale_reason: "rama fusionada" } }), /^Copia de trabajo\. Ya no hace falta: .+\.$/);
-  const src = readFileSync(new URL("../ui/src/components/home/la-maquina-ficha.tsx", import.meta.url), "utf8");
-  assert.match(src, /if \(lugar\) pie = it\.teardown \? <Comando/);
-  assert.doesNotMatch(src, /api\./, "the card changes nothing on the machine");
+test("La máquina's rows open over the page, so the table under the headline never moves", () => {
+  assert.match(css("todos.css"), /@media \(min-width: 640px\) \{\s*\.tds-maq \.in-mas \{ position: absolute;[^}]*max-height: 0;/);
+  assert.match(css("barra-inicio.css"), /\.in-abre:focus-within \.in-mas \{ max-height: /);
+});
+
+test("the wizard wears the app's floating sheet, in both themes", () => {
+  assert.match(css("wizard.css"), /\[data-wizard\]\.dark \{[^}]*border-radius: 28px; background: linear-gradient\(180deg, #1f2c48, #131c32\)/);
 });

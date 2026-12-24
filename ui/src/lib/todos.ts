@@ -1,4 +1,4 @@
-// PLA-I120-1: what Todos (/) draws, from the reads the page already has. Pure: test/i120-todos.test.ts calls it with
+// PLA-I120-1: what Todos (/ceo) draws, from the reads the page already has. Pure: test/i120-todos.test.ts calls it with
 // fixtures. One row per project; in it one item per thing (cosasOf, the rule the project's own list uses), each on the
 // column where it stands now, with the path it took to get there:
 //   you    it waits on the owner; it carries its one action
@@ -18,9 +18,7 @@ import { sinMeta } from "./sin-meta";
 import { TODOS_WORDS } from "./todos-words";
 import { pending } from "./v2";
 
-/** In the order he reads them: what waits on him first. */
-const KINDS = ["you", "agent", "late", "ready", "wait"] as const;
-export type TodoKind = (typeof KINDS)[number];
+export type TodoKind = "you" | "agent" | "late" | "ready" | "wait";
 export type TodoItem = {
   id: string;
   title: string;
@@ -32,8 +30,6 @@ export type TodoItem = {
   /** The columns before this one it went through, and the ones it did not. */
   done: Column[];
   skipped: Column[];
-  /** The stage after this one, when its road is known; null at the end and for what follows none (a missing goal). */
-  next: Column | null;
   /** The idea it was born from, when it has one: where its idea stages open. */
   idea: string | null;
   /** The thing behind it; null for an agent with no thing and for a missing goal. */
@@ -53,8 +49,9 @@ export type TodoRow = {
   title: string;
   paused: boolean;
   items: TodoItem[];
-  /** The items the row shows, and how many a busy day leaves out. */
-  shown: TodoItem[];
+  /** The items as lines: two share one when their paths do not touch. */
+  lines: TodoItem[][];
+  /** Items left out of the lines on a busy day. */
   hidden: number;
   landed: StreamLanded[];
   open: number;
@@ -91,42 +88,46 @@ function focusOf(c: Cosa): Tramo | null {
 const before = (from: Column, to: Column): Column[] => COLUMNS.slice(COLUMNS.indexOf(from), Math.max(COLUMNS.indexOf(from), COLUMNS.indexOf(to)));
 
 /** The stages a thing left behind: all of them from its idea, else from Lista (work ordered straight to the board). */
-export function pathOf(col: Column, idea: boolean, skip: readonly string[]): Pick<TodoItem, "done" | "skipped" | "next"> {
+export function pathOf(col: Column, idea: boolean, skip: readonly string[]): { done: Column[]; skipped: Column[] } {
   const out = new Set(skip.map((s) => STAGE_COL[s]));
   const cols = before(idea ? "idea" : "lista", col);
-  return { done: cols.filter((c) => !out.has(c)), skipped: cols.filter((c) => out.has(c)), next: COLUMNS.slice(COLUMNS.indexOf(col) + 1).find((c) => !out.has(c)) ?? null };
+  return { done: cols.filter((c) => !out.has(c)), skipped: cols.filter((c) => out.has(c)) };
 }
 
-/** A thing on no road of its own: a teammate's work that is no thing of the list, a missing goal. */
-const NO_PATH: Pick<TodoItem, "done" | "skipped" | "next"> = { done: [], skipped: [], next: null };
+const RANK: Record<TodoKind, number> = { you: 0, agent: 1, late: 2, ready: 3, wait: 4 };
+/** How many columns a card covers (its width over a column's, compania-night.css .tds-card). */
+const CARD_COLS = 3;
 
-/** How many things a row shows before «Ver N más»: more when there are few active projects. */
+/** The first and last column an item takes on its line, path and card. */
+const spanOf = (i: TodoItem): [number, number] => {
+  const at = COLUMNS.indexOf(i.col);
+  return [Math.min(at, ...[...i.done, ...i.skipped].map((c) => COLUMNS.indexOf(c))), Math.min(at + CARD_COLS - 1, COLUMNS.length - 1)];
+};
+
+/** Items in order, each on the first line where it touches nothing. */
+export function linesOf(items: TodoItem[]): TodoItem[][] {
+  const lines: TodoItem[][] = [];
+  for (const i of items) {
+    const [a, b] = spanOf(i);
+    const line = lines.find((l) => l.every((o) => ((x) => b < x[0] || a > x[1])(spanOf(o))));
+    if (line) line.push(i);
+    else lines.push([i]);
+  }
+  return lines;
+}
+
+/** With this many active projects or fewer there is room for longer rows. */
 const ROOMY = 3;
-const SHOWN_ROOMY = 5;
-const SHOWN_BUSY = 3;
+const LINES_ROOMY = 4;
+const LINES_BUSY = 2;
 
-/** The things a row shows, in order; what waits on him or is being worked on is never the part left out, and one alone
- *  takes the place of its own «Ver 1 más». */
-export function cutItems(items: TodoItem[], max: number): { shown: TodoItem[]; hidden: number } {
-  const must = items.reduce((n, x, i) => (x.kind === "you" || x.kind === "agent" ? i + 1 : n), 0);
-  const n = Math.max(max, must);
-  const shown = items.slice(0, items.length === n + 1 ? n + 1 : n);
-  return { shown, hidden: items.length - shown.length };
+/** The lines a row shows; what waits on him or is being worked on is never the part left out. */
+export function cutLines(items: TodoItem[], max: number): { lines: TodoItem[][]; hidden: number } {
+  const all = linesOf(items);
+  const must = all.reduce((n, l, i) => (l.some((x) => x.kind === "you" || x.kind === "agent") ? i + 1 : n), 0);
+  const lines = all.slice(0, Math.max(max, must));
+  return { lines, hidden: items.length - lines.reduce((n, l) => n + l.length, 0) };
 }
-
-/** What waits on him inside one thing: its decisions, or the thing itself when it has none (the headline's own count). */
-const weightOf = (i: TodoItem): number => (i.kind === "you" ? Math.max(1, i.decisions.length) : 1);
-
-/** The kinds to choose from over the table, with how many of each. With one kind there is nothing to choose. */
-export function kindsOf(rows: TodoRow[]): { kind: TodoKind; n: number }[] {
-  const items = rows.flatMap((r) => r.items);
-  const out = KINDS.map((kind) => ({ kind, n: items.reduce((n, i) => (i.kind === kind ? n + weightOf(i) : n), 0) })).filter((x) => x.n > 0);
-  return out.length > 1 ? out : [];
-}
-
-/** Only the things of one kind, all of them, and only the projects that have one. */
-export const onlyKind = (rows: TodoRow[], kind: TodoKind | null): TodoRow[] =>
-  kind ? rows.map((r) => ({ ...r, shown: r.items.filter((i) => i.kind === kind), hidden: 0 })).filter((r) => r.shown.length > 0) : rows;
 
 type Ctx = { p: OrgProject; summary: StreamSummary | undefined; decisions: Decision[]; companyPaused: boolean; now: number; timeZone?: string; noGoal: boolean; language: Language };
 
@@ -173,7 +174,7 @@ export function itemsOf({ p, summary, decisions, companyPaused, now, timeZone, n
     if (!col) continue;
     const path = paths.get(c.key) ?? (c.idea_key ? { key: c.key, idea: c.idea_key, skip: [] } : null);
     const fromIdea = isIdea || !!path || ideaKeys.has(c.key);
-    const stages = isIdea || isWork || fromIdea ? pathOf(col, fromIdea, path?.skip ?? []) : NO_PATH;
+    const stages = isIdea || isWork || fromIdea ? pathOf(col, fromIdea, path?.skip ?? []) : { done: [], skipped: [] };
     const base = { id: `${p.slug}:${c.key}`, title: c.title, hint: c.espera || null, col, ...stages, idea: path?.idea ?? (fromIdea ? c.key : null), cosa: c, decisions: own, agent: null, goal: false, start: null, since: c.since };
     const count = c.tipo === "iniciativa" && c.hilo.tramos.length > 1 ? w.ofSteps(c.hilo.tramos.filter((t) => t.tono === "hecho").length, c.hilo.tramos.length) : null;
     const say = (s: string) => [count, s].filter(Boolean).join(" · ");
@@ -229,13 +230,13 @@ export function itemsOf({ p, summary, decisions, companyPaused, now, timeZone, n
 
   // Everyone who works shows, also on something that is no thing here or on one that waits on him for another step.
   for (const a of agentsLeft)
-    out.push({ id: `${p.slug}:@${a.agent}`, title: a.doing || w.works(a.seat), hint: null, sub: agentSub(a), col: a.col, kind: "agent", ...NO_PATH, idea: null, cosa: null, decisions: [], agent: a.agent, goal: false, start: null, since: agentSince(a) });
+    out.push({ id: `${p.slug}:@${a.agent}`, title: a.doing || w.works(a.seat), hint: null, sub: agentSub(a), col: a.col, kind: "agent", done: [], skipped: [], idea: null, cosa: null, decisions: [], agent: a.agent, goal: false, start: null, since: agentSince(a) });
 
   // A project whose PO waits for a goal, when the server's own move does not already ask for it.
   if (noGoal && !companyPaused && !out.some((i) => i.cosa?.palanca?.kind === "jugada" && i.cosa.palanca.action.kind === "fijar"))
-    out.push({ id: `${p.slug}:meta`, title: w.setGoal, hint: w.goalWhy, sub: w.goalWhy, col: "idea", kind: "you", ...NO_PATH, idea: null, cosa: null, decisions: [], agent: null, goal: true, start: null, since: null });
+    out.push({ id: `${p.slug}:meta`, title: w.setGoal, hint: w.goalWhy, sub: w.goalWhy, col: "idea", kind: "you", done: [], skipped: [], idea: null, cosa: null, decisions: [], agent: null, goal: true, start: null, since: null });
 
-  return out.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  return out.sort((a, b) => RANK[a.kind] - RANK[b.kind]);
 }
 
 /** The whole page, and the one count of what waits on the owner. */
@@ -261,7 +262,7 @@ export function todosOf({ projects, summaries, decisions, companyPaused, now, ti
       };
     });
   const live = rows.filter((r) => !r.paused);
-  const cut = (r: (typeof rows)[number]): TodoRow => ({ ...r, ...cutItems(r.items, live.length <= ROOMY ? SHOWN_ROOMY : SHOWN_BUSY) });
+  const cut = (r: (typeof rows)[number]): TodoRow => ({ ...r, ...cutLines(r.items, live.length <= ROOMY ? LINES_ROOMY : LINES_BUSY) });
 
   const waitingD = decisions.filter(pending);
   const things = rows.flatMap((r) => r.items.filter((i) => i.kind === "you" && !i.decisions.length).map((item) => ({ slug: r.slug, item })));
@@ -280,11 +281,11 @@ export function todosOf({ projects, summaries, decisions, companyPaused, now, ti
   return { active: live.map(cut), paused: rows.filter((r) => r.paused).map(cut), waiting, things: things.filter((x) => !isGoal(x)), headline };
 }
 
-/** What a thing's one button does. */
+/** What a card's one button does. */
 export type TodoAct =
   /** An existing call (acts.ts), or a move of the server's. */
   | { kind: "call"; word: string }
-  /** Answered in its own row, which it opens. */
+  /** The answer panel, in place. */
   | { kind: "answer"; word: string }
   /** It opens where it is reviewed. */
   | { kind: "open"; word: string }
