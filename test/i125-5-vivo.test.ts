@@ -5,9 +5,10 @@
 //   the room     it fronts the initiative's room (commit, database, test account); the owner's traffic keeps it on and
 //                reading its state does not; it says why it is off;
 //   the pins     what was touched reaches whoever builds, never the owner's screen; approving needs no live app.
-// A fake app on this machine's loopback, fake room and server; the throwaway test database. No browser, no network.
+// A fake app on this machine's loopback with a fake room and server, and one real room; throwaway databases. No browser, no network.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,11 +16,12 @@ import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import zlib from "node:zlib";
 import { eq } from "drizzle-orm";
-import type pg from "pg";
-import { resetTestDb, useTestEnv } from "./helpers.js";
+import pg from "pg";
+import { ADMIN_URL, PG_USER, resetTestDb, TEST_DB, useTestEnv } from "./helpers.js";
+import { needs } from "./platform.js";
 
 useTestEnv();
-const TMP = mkdtempSync(path.join(tmpdir(), "plania-i125-5-"));
+const TMP = realpathSync(mkdtempSync(path.join(tmpdir(), "plania-i125-5-")));
 process.env.PLANIA_CAPTURES_DIR = path.join(TMP, "captures");
 const { makeDb } = await import("../src/db/client.js");
 const { app } = await import("../src/app.js");
@@ -392,6 +394,64 @@ describe("the room", () => {
     assert.equal((await call({ action: "otra" })).status, 400);
     assert.equal((await call({ action: "cerrar" })).status, 200);
     assert.equal((await sala.leerSala(db, "tienda", i.key)).stopped, "closed");
+  });
+});
+
+describe("a real one: git, a database and a process", { skip: needs({ posix: true }) }, () => {
+  const APP_DB = `${TEST_DB}_vivo`;
+  const REPO = path.join(TMP, "repo");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: REPO, stdio: "pipe" }).toString().trim();
+  let admin: pg.Client;
+  let settings = "";
+  before(async () => {
+    admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query(`create database "${APP_DB}"`);
+    settings = JSON.stringify((await raw.query("select settings from projects where slug = 'tienda'")).rows[0].settings);
+  });
+  after(async () => {
+    await sala.stopAllSalas();
+    await raw.query("update projects set settings = $1::jsonb where slug = 'tienda'", [settings]);
+    // Only ever this file's own databases: the test database's name, then _vivo.
+    for (const { datname } of (await admin.query("select datname from pg_database where datname like $1", [`${APP_DB}%`])).rows) await admin.query(`drop database if exists "${datname}" with (force)`);
+    await admin.end();
+  });
+
+  test("the app that answers runs the initiative's commit, not the repository's, on a database of the room's own; it goes when it is closed", async () => {
+    mkdirSync(REPO, { recursive: true });
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(REPO, ".gitignore"), ".env.local\n");
+    writeFileSync(path.join(REPO, ".env.local"), `DATABASE_URL=postgres://${PG_USER}@localhost:5432/${APP_DB}\n`);
+    writeFileSync(
+      path.join(REPO, "app.mjs"),
+      `import http from "node:http"; import { readFileSync } from "node:fs";
+http.createServer((q, s) => s.end(JSON.stringify({ version: readFileSync("version.txt", "utf8"), db: process.env.DATABASE_URL, cookie: q.headers.cookie ?? null }))).listen(Number(process.argv[2]), "127.0.0.1");`,
+    );
+    const commits = ["uno", "dos"].map((v) => {
+      writeFileSync(path.join(REPO, "version.txt"), v);
+      git("add", "-A");
+      git("commit", "-q", "-m", v);
+      return git("rev-parse", "HEAD");
+    });
+    const capture = { start_command: `${process.execPath} app.mjs {port}`, port: 4100, pages: [], database: { env_var: "DATABASE_URL", migrate_command: "psql \"$DATABASE_URL\" -q -c 'create table if not exists pagos (id int)'" } };
+    await raw.query("update projects set settings = $1::jsonb where slug = 'tienda'", [JSON.stringify({ capture, local: { repo_path: REPO } })]);
+    const i = await initiative();
+    await raw.query("update events set payload = jsonb_set(payload, '{to}', to_jsonb($2::text)) where task_key = any($1) and type = $3", [i.steps, commits[0], one.STEP_COMMITS_EVENT]);
+
+    sala.setSalaDeps({ footprints: false, timers: false, room: { worktreeRoot: path.join(TMP, "worktrees"), footprints: false } });
+    await abrir(i.key);
+    let r: Json = {};
+    for (let k = 0; k < 300 && !["running", "failed"].includes(r.phase); k++) {
+      await new Promise((ok) => setTimeout(ok, 100));
+      r = await sala.leerSala(db, "tienda", i.key);
+    }
+    assert.equal(r.phase, "running", JSON.stringify(r));
+    assert.equal(r.commit, commits[0]);
+    const said = JSON.parse((await get(`${r.local_url}/`, { cookie: "plania_session=secreta; suya=1" })).body.toString()) as Json;
+    assert.deepEqual([said.version, said.cookie], ["uno", "suya=1"]);
+    assert.match(said.db, new RegExp(`/${APP_DB}.+$`), "a copy, not the project's own");
+    await sala.cerrarSala("tienda", i.key);
+    await assert.rejects(get(`${r.local_url}/`));
   });
 });
 
