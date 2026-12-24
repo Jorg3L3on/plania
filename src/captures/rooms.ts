@@ -73,17 +73,37 @@ class RoomError extends Error {
 // The initiatives with a room being made (one at a time each), and the rooms something is running in.
 const making = new Map<string, Promise<unknown>>();
 const held = new Map<string, number>();
+// PLA-I125-5: the owner's live app in a room (src/captures/sala-viva.ts): it holds the room, and leaves it when Plania
+// has work to do there, since two servers cannot run in one folder.
+const guests = new Map<string, () => Promise<void>>();
 
 /** Keeps a room while work runs in it: a branch that moves on meanwhile does not take its folder away. */
 export async function holdRoom<T>(id: string, work: () => Promise<T>): Promise<T> {
   held.set(id, (held.get(id) ?? 0) + 1);
   try {
+    await guests.get(id)?.();
     return await work();
   } finally {
-    const n = held.get(id)! - 1;
-    if (n) held.set(id, n);
-    else held.delete(id);
+    letGo(id);
   }
+}
+const letGo = (id: string) => {
+  const n = held.get(id)! - 1;
+  if (n) held.set(id, n);
+  else held.delete(id);
+};
+
+/** Holds a room for the owner's live app, until the returned function is called. Null while something else runs there.
+ *  leave: stops the app; called when Plania needs the room. */
+export function stayInRoom(id: string, leave: () => Promise<void>): (() => void) | null {
+  if (held.has(id)) return null;
+  held.set(id, 1);
+  guests.set(id, leave);
+  return () => {
+    if (guests.get(id) !== leave) return;
+    guests.delete(id);
+    letGo(id);
+  };
 }
 
 /** The room of one exact commit of an initiative. A live one is handed back; a second call for the same initiative waits

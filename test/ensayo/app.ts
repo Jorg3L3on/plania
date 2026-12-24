@@ -3,6 +3,7 @@
 // correct photo of it is. Parts are flat colours, so a case can read a photo by its pixels.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import zlib from "node:zlib";
 import sharp from "sharp";
 import { fichaDePelicula } from "./ficha.js";
 
@@ -99,6 +100,32 @@ const ENTRAR = page(`<form><input name="correo"><input name="clave" type="passwo
 
 const OVERLAY = page(`<h1>Citas</h1><nextjs-portal></nextjs-portal><script>document.querySelector('nextjs-portal').attachShadow({ mode: 'open' }).innerHTML = '<div><h1>Runtime Error</h1><p>Error: falta la tabla</p></div>';</script>`);
 
+// PLA-I125-5: pages the live proxy adds its script to, each sent in a way that breaks a careless one. The part is below
+// the first screen; a real press on its button turns it green, which must not happen while pointing. A message «press»
+// presses at a point, since the page around the frame cannot.
+const VIVA = (head = "", nonce = "") =>
+  page(
+    `<h1>Pagos</h1>${block("#ffffff", 1600)}<section id="pagos" style="width:100%;height:200px;background:${MORADO}"><button data-testid="pagar" style="width:300px;height:80px"><b>Pagar</b> ahora</button></section>${block("#ffffff", 900)}
+  <script${nonce}>
+    document.querySelector('button').onclick = () => { document.getElementById('pagos').style.background = '${VERDE}'; };
+    addEventListener('message', (e) => { if (e.data.press) document.elementFromPoint(...e.data.press).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: e.data.press[0], clientY: e.data.press[1] })); });
+  </script>`,
+    head,
+  );
+export const VIVAS: Record<string, { html: string; csp?: string; encoding?: "gzip" | "br"; parts?: boolean }> = {
+  "/vivo/llana": { html: VIVA() },
+  "/vivo/gzip": { html: VIVA(), encoding: "gzip" },
+  "/vivo/br": { html: VIVA(), encoding: "br" },
+  "/vivo/partes": { html: VIVA(), encoding: "gzip", parts: true },
+  "/vivo/partes-br": { html: VIVA(), encoding: "br", parts: true },
+  "/vivo/llave": { html: VIVA("", ' nonce="ensayo123"'), csp: "default-src 'self'; script-src 'nonce-ensayo123' 'strict-dynamic'; style-src 'unsafe-inline'; frame-ancestors 'none'" },
+  // No script of its own at all, and the page says so itself too.
+  "/vivo/cerrada": { html: VIVA(`<meta http-equiv="Content-Security-Policy" content="script-src 'none'">`), csp: "script-src 'none'; frame-ancestors 'self'" },
+  // It hides when it is framed: nothing a proxy can lift.
+  "/vivo/escondida": { html: VIVA("<script>if (self !== top) document.documentElement.insertAdjacentHTML('beforeend', '<style>body{display:none!important}</style>')</script>") },
+};
+const pack = { gzip: { whole: zlib.gzipSync, open: () => zlib.createGzip() }, br: { whole: zlib.brotliCompressSync, open: () => zlib.createBrotliCompress() } };
+
 const PAGES: Record<string, string> = {
   "/inicio": page(`<h1>Inicio</h1>${block(VERDE, 200)}`),
   "/lenta": LENTA,
@@ -169,6 +196,22 @@ export async function abrirEnsayo(): Promise<Ensayo> {
     if (at === "/roto") return html(page("<h1>Error interno</h1>"), 500);
     if (at === "/desvio") return void s.writeHead(302, { location: "/inicio" }).end();
     if (at === "/favicon.ico") return void s.writeHead(204).end();
+    const viva = VIVAS[at];
+    if (viva) {
+      const { html: body, csp, encoding, parts } = viva;
+      const head = { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY", etag: '"ensayo"', ...(csp ? { "content-security-policy": csp } : {}), ...(encoding ? { "content-encoding": encoding } : {}) };
+      const whole = encoding ? pack[encoding].whole(body) : Buffer.from(body);
+      if (!parts) return void s.writeHead(200, { ...head, "content-length": whole.length }).end(whole);
+      // The first part ends in the middle of the head's tag, the second one in the middle of the page.
+      const z = pack[encoding!].open();
+      z.pipe(s.writeHead(200, head));
+      const cuts = [body.indexOf("<head>") + 3, body.indexOf("</h1>") + 5];
+      z.write(body.slice(0, cuts[0]));
+      z.flush();
+      later(200, () => (z.write(body.slice(cuts[0], cuts[1])), z.flush()));
+      return later(900, () => z.end(body.slice(cuts[1])));
+    }
+    if (at === "/vivo/pagina.txt") return void s.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip", "x-frame-options": "DENY" }).end(zlib.gzipSync("<html><head></head></html>"));
     const known = PAGES[at];
     return known ? html(known) : html(page("<h1>Nada por aquí</h1>"), 404);
   };

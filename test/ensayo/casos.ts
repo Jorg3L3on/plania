@@ -7,7 +7,8 @@ import { ownerOf, type FailureReason } from "../../src/captures/reasons.js";
 import { CameraFailure, type Browser, type LaunchBrowser } from "../../src/captures/camara/tipos.js";
 import { logIn, prepareAccount, shoot, type Exec, type ViewPage } from "../../src/captures/run.js";
 import { VIEWPORTS, type CaptureSettings, type ViewportName } from "../../src/captures/settings.js";
-import { AMARILLO, AZUL, CANVAS, CUENTAS, LOGIN, MORADO, ROJO, VERDE, type Ensayo } from "./app.js";
+import { conFrente, type Oido } from "./frente.js";
+import { AMARILLO, AZUL, CANVAS, CUENTAS, LOGIN, MORADO, ROJO, VERDE, VIVAS, type Ensayo } from "./app.js";
 import { Foto } from "./foto.js";
 
 export type Escena = { app: Ensayo; launch: LaunchBrowser; keep?: (name: string, png: Buffer) => void };
@@ -214,5 +215,40 @@ export const CASOS: Caso[] = [
         assert.equal(whole.height, 3000);
         for (const [y, red] of [[100, 200], [630, 150], [1020, 100], [1530, 60], [2040, 20], [2520, 10]] as const) assert.ok(Math.abs(whole.at(10, y)[0] - red) <= 3, `at ${y} the page's own red is ${red}, and the photo has ${whole.at(10, y)[0]}`);
       }),
+  },
+  {
+    key: "app-en-vivo",
+    name: "App en vivo dentro de la revisión",
+    from: "PLA-I125-5",
+    correct: "The app draws inside another page whether it comes whole, compressed or in parts, and with any policy. It goes to the asked part, and says which element was touched without the app hearing the touch. One that hides itself says so.",
+    run: (e) =>
+      withBrowser(e, (b) =>
+        conFrente(e.app.url, b.page, async (f) => {
+          await b.page.setViewport(VIEWPORTS.desktop);
+          for (const at of Object.keys(VIVAS)) {
+            await f.open(at);
+            if (at === "/vivo/escondida") {
+              await f.hear("hidden");
+              continue;
+            }
+            assert.equal((await f.hear("ready")).route, at);
+            f.tell({ type: "part", selector: "#pagos", byId: true, id: "x" });
+            assert.equal((await f.hear("part")).ok, true, at);
+            const { foto } = await f.photo();
+            e.keep?.(at.slice(1).replaceAll("/", "-"), foto.png);
+            // Drawn, and with its part in the middle of the window (outlined just outside it).
+            foto.shows(1000, 400, MORADO, at);
+            if (at === "/vivo/cerrada") continue; // it has no script to press with
+            f.tell({ type: "point", on: true });
+            await f.press(100, 330);
+            const p: Oido = await f.hear("picked");
+            assert.deepEqual([p.selector, p.text, p.kind], ['button[data-testid="pagar"]', "Pagar ahora", "button"], at);
+            (await f.photo()).foto.shows(1000, 400, MORADO, `${at}: the app heard nothing`);
+            f.tell({ type: "point", on: false });
+            await f.press(100, 330);
+            (await f.photo()).foto.shows(1000, 400, VERDE, `${at}: used again, it answers`);
+          }
+        }),
+      ),
   },
 ];

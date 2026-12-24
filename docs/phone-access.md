@@ -114,3 +114,17 @@ has Tailscale, Plania also runs `tailscale serve --bg --https=<that port> http:/
 phone opens it at `https://<mac-name>.<tailnet>.ts.net:<port>`, and turns that entry off when the copy stops
 (after 20 minutes unused, or when a newer delivery replaces it). Without Tailscale the card says so and the link
 opens on the machine only. `PLANIA_TAILSCALE_BIN` points at the CLI when it is not in the usual places.
+
+## The live app of a final review (PLA-I125-5)
+
+«Probarla en vivo» on an initiative's final review opens `/ceo/sala/<project>/<initiative>`: the app inside Plania's
+own page, beside what was asked for. It runs in the initiative's room (`src/captures/rooms.ts`: the exact commit, with
+a database of its own) behind the same kind of proxy, so the phone reaches it through the tailnet the same way. What
+is different from the copy above:
+
+- Plania's own cookies (`plania_*`) are never forwarded to the app, and the app cannot set one. (Both proxies.)
+- It answers only as `localhost`, `127.0.0.1` or the machine's tailnet name, and only Plania's page may frame it:
+  `X-Frame-Options` and `frame-ancestors` are replaced in answers to that frame, and nowhere else.
+- HTML pages in the frame carry one script of Plania's (`src/captures/vivo-overlay.ts`) that scrolls to a part and says
+  which element was pointed at. A page opened in a tab of its own, and anything that is not HTML, passes untouched.
+- One is on at a time. It stops after 20 minutes without use, and at once when Plania needs the room.

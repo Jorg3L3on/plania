@@ -222,7 +222,7 @@ const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const SHA = /^[0-9a-f]{7,40}$/;
 
 export type StartedApp = { ok: boolean; error: string | null; stop: () => Promise<void> };
-export type StartApp = (input: { cwd: string; command: string; url: string; port: number; timeoutMs: number; env?: Record<string, string> }) => Promise<StartedApp>;
+export type StartApp = (input: { cwd: string; command: string; url: string; port: number; timeoutMs: number; env?: Record<string, string>; /** PLA-I125-5: the process, as soon as there is one. */ onPid?: (pid: number) => void }) => Promise<StartedApp>;
 
 export type QaDeps = {
   exec?: Exec;
@@ -515,11 +515,12 @@ export function freePort(): Promise<number> {
 }
 
 /** Starts the test copy in the checkout (its own process group), waits until url answers below 500. */
-export const startApp: StartApp = async ({ cwd, command, url, port, timeoutMs, env: extra }) => {
+export const startApp: StartApp = async ({ cwd, command, url, port, timeoutMs, env: extra, onPid }) => {
   // PLA-I2-19 (audit B5): cmd.exe and taskkill /T on Windows (src/lib/proc-tree.ts); sh and the group elsewhere.
   const env = checkoutEnv({ PORT: String(port), ...(extra ?? {}) });
   const sh = shellCommand(command, process.platform, env);
   const child = spawn(sh.file, sh.args, { ...sh.options, cwd, env, detached: true, stdio: "ignore" });
+  if (child.pid) onPid?.(child.pid);
   let exited = false;
   child.on("exit", () => (exited = true));
   child.on("error", () => (exited = true));

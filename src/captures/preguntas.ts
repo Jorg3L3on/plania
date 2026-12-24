@@ -16,10 +16,29 @@ import { ToolError } from "../mcp/errors.js";
 import { enqueueWake } from "../runner/events.js";
 import { cropRaster, decodePng, encodePng } from "./png.js";
 import { pinnedStill } from "./proof.js";
-import { capturesDir, imageUrl, readFile, recordStill } from "./store.js";
+import { capturesDir, imageUrl, readFile, recordStill, stillsById } from "./store.js";
 
 // PLA-I109-3: a pin sits on a photo of the change (the builder's own look, side 'mira'); there is no before.
-export type Marca = { vista: string; width: "desktop" | "phone"; x: number; y: number; note: string };
+// PLA-I125-5: what else is known of the thing pointed at. On the live app all of it: the address, the element (selector
+// and the first of its words), its box in the page and the window's size in CSS pixels, the test account, the commit,
+// and the crop kept when it was pointed at (still). On a photo, what the photo knows; step: the step whose photo it is,
+// when the pin is on an initiative's final review.
+export type Marca = {
+  vista: string;
+  width: "desktop" | "phone";
+  x: number;
+  y: number;
+  note: string;
+  step?: string;
+  route?: string;
+  selector?: string;
+  text?: string;
+  box?: { x: number; y: number; w: number; h: number };
+  viewport?: { w: number; h: number };
+  account?: string;
+  commit?: string;
+  still?: string;
+};
 export const PREGUNTA_MARK = "[pregunta]";
 // PLA-I2-10: the answer's marker in the owner's language («Respuesta:» or «Answer:»); both are read whatever the
 // language, so a switch never hides an older answer. A one-word marker, not a sentence.
@@ -35,6 +54,12 @@ export const PREGUNTAS_WORDS = defineWords({
     noNote: "(sin nota)",
     photo: " · foto: ",
     title: "Marcas en El Probador:",
+    live: "En la app en vivo",
+    window: (w: number, h: number) => `ventana de ${w}×${h}`,
+    element: (selector: string, text: string) => ` · elemento: ${selector}${text ? ` · dice: «${text}»` : ""}`,
+    box: (b: { x: number; y: number; w: number; h: number }) => ` · mide ${b.w}×${b.h}, en ${b.x},${b.y} de la página`,
+    account: (a: string) => ` · cuenta: ${a}`,
+    version: (c: string) => ` · versión: ${c.slice(0, 12)}`,
     writeIt: "escribe la pregunta",
     reason: (mark: string, key: string, q: string, slug: string) =>
       `${mark} El dueño pregunta sobre la entrega ${key}: «${q}». Contesta en español, en tres frases o menos, ` +
@@ -48,6 +73,12 @@ export const PREGUNTAS_WORDS = defineWords({
     noNote: "(no note)",
     photo: " · picture: ",
     title: "Pins in El Probador:",
+    live: "In the live app",
+    window: (w: number, h: number) => `${w}×${h} window`,
+    element: (selector: string, text: string) => ` · element: ${selector}${text ? ` · says: «${text}»` : ""}`,
+    box: (b: { x: number; y: number; w: number; h: number }) => ` · ${b.w}×${b.h}, at ${b.x},${b.y} of the page`,
+    account: (a: string) => ` · account: ${a}`,
+    version: (c: string) => ` · version: ${c.slice(0, 12)}`,
     writeIt: "write the question",
     reason: (mark: string, key: string, q: string, slug: string) =>
       `${mark} ${ownerName("en", { capital: true })} asks about delivery ${key}: «${q}». Answer in English, in three sentences or fewer, ` +
@@ -64,6 +95,28 @@ async function load(db: Db, slug: string, key: string): Promise<{ p: Project; t:
   return { p, t };
 }
 
+const one = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined);
+const nums = <K extends string>(v: unknown, keys: readonly K[]): Record<K, number> | undefined => {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (!keys.every((k) => typeof o[k] === "number" && Number.isFinite(o[k]) && Math.abs(o[k]) < 1e6)) return undefined;
+  return Object.fromEntries(keys.map((k) => [k, Math.round(o[k] as number)])) as Record<K, number>;
+};
+/** What else a pin says: only what is there and well formed. */
+function known(m: Partial<Marca>): Partial<Marca> {
+  const all: Partial<Marca> = {
+    step: typeof m.step === "string" && /^[A-Za-z0-9-]{1,40}$/.test(m.step) ? m.step : undefined,
+    route: typeof m.route === "string" && /^\/(?!\/)[^\s]*$/.test(m.route) ? m.route.slice(0, 500) : undefined,
+    selector: one(m.selector, 500),
+    text: one(m.text, 200),
+    box: nums(m.box, ["x", "y", "w", "h"]),
+    viewport: nums(m.viewport, ["w", "h"]),
+    account: one(m.account, 120),
+    commit: typeof m.commit === "string" && /^[0-9a-f]{7,40}$/.test(m.commit) ? m.commit : undefined,
+    still: typeof m.still === "string" && /^[0-9a-f-]{36}$/.test(m.still) ? m.still : undefined,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined));
+}
+
 export function cleanMarcas(v: unknown): Marca[] {
   if (!Array.isArray(v)) return [];
   return v
@@ -76,16 +129,33 @@ export function cleanMarcas(v: unknown): Marca[] {
       x: Math.max(0, Math.min(1, m.x!)),
       y: Math.max(0, Math.min(1, m.y!)),
       note: String(m.note ?? "").replace(/\s+/g, " ").trim().slice(0, 600),
+      ...known(m),
     }));
+}
+
+/** PLA-I125-5: what the owner wrote, without the pins' part: that one is for whoever builds (selectors, files on this
+ *  machine), and never goes back to his screen or to Light. */
+export function sinMarcas(text: string): string {
+  const cut = [PREGUNTAS_WORDS.es.title, PREGUNTAS_WORDS.en.title].map((t) => (text.startsWith(`${t}\n`) ? 0 : text.indexOf(`\n\n${t}\n`))).filter((i) => i >= 0);
+  return cut.length ? text.slice(0, Math.min(...cut)).trim() : text;
 }
 
 // The return note's part for the pins, and a crop of each (about a third of the picture, centred on the pin).
 export async function marcasText(db: Db, slug: string, key: string, marcas: Marca[]): Promise<{ text: string; crops: string[] }> {
   if (!marcas.length) return { text: "", crops: [] };
-  const { p, t } = await load(db, slug, key);
+  const { p, t: asked } = await load(db, slug, key);
   const lines: string[] = [];
   const crops: string[] = [];
   for (const [i, m] of marcas.entries()) {
+    if (m.selector && m.route) {
+      const live = await liveLine(db, p, asked, m);
+      lines.push(`${i + 1}. ${live.text}`);
+      if (live.crop) crops.push(live.crop);
+      continue;
+    }
+    // On an initiative's final review the photo is one of its steps'.
+    const [step] = m.step && m.step !== asked.key ? await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, m.step), eq(tasks.parentId, asked.id))).limit(1) : [];
+    const t = step ?? asked;
     const label = t.muestra?.vistas.find((v) => v.key === m.vista)?.label ?? m.vista;
     const s = await pinnedStill(db, t.id, m.vista, m.width);
     let where = "";
@@ -120,9 +190,20 @@ export async function marcasText(db: Db, slug: string, key: string, marcas: Marc
     }
     const w = say(PREGUNTAS_WORDS);
     const pos = w.pos(Math.round(m.x * 100), Math.round(m.y * 100));
-    lines.push(`${i + 1}. ${label} (${s?.path ?? m.vista}), ${m.width === "phone" ? w.phone : w.desktop}, ${pos}: ${m.note || w.noNote}${where}`);
+    lines.push(`${i + 1}. ${label} (${s?.path ?? m.vista}), ${m.width === "phone" ? w.phone : w.desktop}, ${pos}: ${m.note || w.noNote}${s?.commit ? w.version(s.commit) : ""}${where}`);
   }
   return { text: `${say(PREGUNTAS_WORDS).title}\n${lines.join("\n")}`, crops };
+}
+
+/** PLA-I125-5: a pin on the live app, with all it knows. Its crop was kept when it was put (src/captures/sala-viva.ts). */
+async function liveLine(db: Db, p: Project, t: Task, m: Marca): Promise<{ text: string; crop: string | null }> {
+  const w = say(PREGUNTAS_WORDS);
+  const kept = m.still ? (await stillsById(db, [m.still])).find((s) => s.projectId === p.id && s.taskId === t.id && s.file) : undefined;
+  const size = m.width === "phone" ? w.phone : w.desktop;
+  const where = [`${w.live} (${m.route})`, size, ...(m.viewport ? [w.window(m.viewport.w, m.viewport.h)] : []), w.pos(Math.round(m.x * 100), Math.round(m.y * 100))].join(", ");
+  const facts = w.element(m.selector!, m.text ?? "") + (m.box ? w.box(m.box) : "") + (m.account ? w.account(m.account) : "") + (m.commit ? w.version(m.commit) : "");
+  const photo = kept ? `${w.photo}${path.join(capturesDir(), p.slug, kept.file!)} (${imageUrl(p.slug, kept.id)})` : "";
+  return { text: `${where}: ${m.note || w.noNote}${facts}${photo}`, crop: kept?.id ?? null };
 }
 
 // The Taller that answers: the ticket's owner, else the project's Taller.

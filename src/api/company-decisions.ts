@@ -53,10 +53,10 @@ import { stackHold } from "../runner/stack.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { releaseSteps, type ReleaseStep } from "../captures/release-steps.js";
 import { photoHoldOf } from "../runner/review-run.js";
-import { finalFotos, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
+import { MODULE_REVIEW_WORDS, finalFotos, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
 import type { FotosDelCambio } from "../captures/proof.js";
 import { questionsWithPo } from "../asking/at-end.js";
-import { cleanMarcas, marcasText } from "../captures/preguntas.js";
+import { cleanMarcas, marcasText, sinMarcas } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
 import { defineWords, say } from "../words.js";
@@ -116,6 +116,7 @@ export const DECISION_WORDS = defineWords({
     notMoved: "Plania no dejó moverlo.",
     answered: "La pregunta ya tiene respuesta.",
     oneOption: "Una sola opción.",
+    okWithMarks: "Señalaste algo que cambiar. Pide los cambios, o quita lo señalado antes de aprobar.",
     questionHere: "Aquí: Elegir, Responder o Descartar.",
     answerRefused: "Plania no aceptó la respuesta.",
     stepHere: "Aquí: Hecho.",
@@ -179,6 +180,7 @@ export const DECISION_WORDS = defineWords({
     notMoved: "Plania did not allow moving it.",
     answered: "The question already has an answer.",
     oneOption: "Only one option.",
+    okWithMarks: "You pointed at something to change. Ask for the changes, or remove the marks before approving.",
     questionHere: "Here: Pick, Answer or Dismiss.",
     answerRefused: "Plania did not accept the answer.",
     stepHere: "Here: Done.",
@@ -846,7 +848,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       options: q.options.length ? q.options.map((label, i) => ({ n: i + 1, label, recommended: false })) : null,
       actions: q.answeredAt ? [] : q.options.length ? ["elegir", "responder", "descartar"] : ["responder", "descartar"],
       // PLA-197: a dismissed question reads as dismissed, never as an answer.
-      state: !q.answeredAt ? null : q.answer === DISMISSED_ANSWER ? { action: "descartar", at: q.answeredAt.toISOString(), result: {} } : { action: "responder", at: q.answeredAt.toISOString(), result: { answer: q.answer } },
+      state: !q.answeredAt ? null : q.answer === DISMISSED_ANSWER ? { action: "descartar", at: q.answeredAt.toISOString(), result: {} } : { action: "responder", at: q.answeredAt.toISOString(), result: { answer: q.answer === null ? null : sinMarcas(q.answer) } },
       at: q.askedAt.toISOString(),
       ref: key,
       detail: q.humanOnly ? say(DECISION_WORDS).onlyYou : null,
@@ -1328,6 +1330,14 @@ async function actOnQuestion(db: Db, id: string, qid: string, input: DecisionInp
     text = input.text?.trim() ?? "";
     if (!text) return refuse("TEXT_REQUIRED", say(DECISION_WORDS).writeAnswer);
   } else return refuse("INVALID_ACTION", say(DECISION_WORDS).questionHere, 400);
+  // PLA-I125-5: what he pointed at, on the review's photos or on the live app, goes with his answer to whoever builds.
+  // Approving with something pointed at would lose it, so it is not taken as an approval.
+  const marcas = cleanMarcas(input.marcas);
+  if (marcas.length) {
+    if (([MODULE_REVIEW_WORDS.es.ok, MODULE_REVIEW_WORDS.en.ok] as string[]).includes(text)) return refuse("INVALID_OPTION", say(DECISION_WORDS).okWithMarks, 400);
+    const [t] = await db.select({ key: tasks.key }).from(tasks).where(eq(tasks.id, q.taskId)).limit(1);
+    text = [text, (await marcasText(db, p!.slug, t!.key, marcas)).text].join("\n\n");
+  }
   try {
     await answer(db, { project: p!.slug, question_id: q.id, answer: text }, { ...webCtx, tool: "screen.decision_answer" });
   } catch (e) {
@@ -1337,7 +1347,7 @@ async function actOnQuestion(db: Db, id: string, qid: string, input: DecisionInp
   // PLA-I108-6: a module review answered lands its initiative now, not on the next heartbeat minute, so «Publicar» on
   // the same card finds it in the test copy.
   await (await import("./landing.js")).landAfterReview(db, q.id);
-  return after(db, id, { action: input.action, at: new Date().toISOString(), result: { answer: text } });
+  return after(db, id, { action: input.action, at: new Date().toISOString(), result: { answer: sinMarcas(text) } });
 }
 
 // PLA-I36-2: a manual step, marked done as Bandeja does (the ticket may go back to Ready at once).

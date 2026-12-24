@@ -28,6 +28,7 @@ import { isOneBranch } from "../runner/one-branch.js";
 import { anyAtEnd } from "../asking/levels.js";
 import { mismatchedOf, ownerLooks } from "../asking/at-end.js";
 import type { Assumed } from "../asking/assumed.js";
+import { sinMarcas } from "../captures/preguntas.js";
 import { closePhotos, finalProof, type FotoCambio, type FotosDelCambio } from "../captures/proof.js";
 
 export const MODULE_REVIEW = "modulo.revision";
@@ -325,7 +326,7 @@ export async function reviewRounds(db: Db, questionId: string): Promise<{ round:
     .innerJoin(events, and(eq(events.taskId, questions.taskId), eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questions.id}::text`))
     .where(and(eq(questions.taskId, q.taskId), ne(questions.id, questionId), isNotNull(questions.answeredAt), sql`${questions.askedAt} < ${q.askedAt.toISOString()}::timestamptz`))
     .orderBy(questions.answeredAt);
-  const said = rows.filter((r) => r.by?.agent !== SYSTEM_ACTOR.agent && r.answer && r.at).map((r, i) => ({ n: i + 1, at: r.at!, answer: r.answer! }));
+  const said = rows.filter((r) => r.by?.agent !== SYSTEM_ACTOR.agent && r.answer && r.at).map((r, i) => ({ n: i + 1, at: r.at!, answer: sinMarcas(r.answer!) }));
   return { round: said.length + 1, said: said.reverse() };
 }
 

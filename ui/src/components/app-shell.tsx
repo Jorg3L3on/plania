@@ -194,9 +194,9 @@ export function AppShell() {
   // PLA-29: Compañía (/ceo) is the building itself: it runs edge to edge under the header, with no gutter or
   // max width around it. The phone keeps room for the tab bar.
   // PLA-I62: La corriente (Compañía) and Plomería (/machine) too.
-  // PLA-I86-11, PLA-I123: Te toca and Brief too.
+  // PLA-I86-11, PLA-I123: Te toca and Brief too. PLA-I125-5: and the live app of a review.
   const path = useLocation().pathname;
-  const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path);
+  const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path) || path.startsWith("/ceo/sala/");
   // Te toca's count in the nav: the same read its page shows.
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
   const waiting = screenRead.data?.waiting ?? 0;
