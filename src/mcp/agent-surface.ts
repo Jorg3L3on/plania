@@ -494,22 +494,36 @@ const bigGit: GitFn = (args, cwd) =>
     });
   });
 
+// One finish reads GitHub for two checks (does it still merge, does its diff carry a secret), 1.3 s each time. The first
+// asks for the branches of both and says what it got and into which repository; the second then has them already. The
+// copy a run builds in shares its repository with the project's checkout; when it does not, the second asks for itself.
+type Fetched = { dir: string; branches: string[] };
+async function gitDirOf(git: GitFn, cwd: string): Promise<string | null> {
+  const r = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd).catch(() => null);
+  return r && r.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+/** The branch a delivery's diff is read against: its initiative's base, else where releases start from. */
+async function scanBaseOf(db: Db, p: Awaited<ReturnType<typeof findProject>>, t: { parentId: string | null }): Promise<string> {
+  if (t.parentId) {
+    const [parent] = await db.select({ base: tasks.baseBranch }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1);
+    if (parent?.base) return parent.base;
+  }
+  return p.settings?.release?.from ?? "main";
+}
+
 // PLA-I76-2: a delivery with a secret in its diff is refused before anything is written: token shapes, private keys,
 // a real password in a URL, an env file, or any secret value Plania holds (its own environment, the app's env file).
 // The error names file, line and rule, never the value. When the diff cannot be read, the finish goes on with a warning.
-async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, deps: FinishDeps): Promise<{ warning?: string }> {
+async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, deps: FinishDeps, fetched: Fetched | null = null): Promise<{ warning?: string }> {
   const t = await requireTask(db, p.id, input.key);
   if (t.kind !== "ticket" || !["code", "bug", "debt"].includes(t.workType ?? "code")) return {};
   const branch = input.branch?.trim() || t.branch || t.workspace?.branch;
   if (!branch) return {};
-  let base = p.settings?.release?.from ?? "main";
-  if (t.parentId) {
-    const [parent] = await db.select({ base: tasks.baseBranch }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1);
-    if (parent?.base) base = parent.base;
-  }
+  const base = await scanBaseOf(db, p, t);
   const repo = repoPathOf(p.slug, p.settings ?? null);
   const git = deps.git ?? bigGit;
-  await git(["fetch", "--quiet", "origin", base, branch], repo).catch(() => null);
+  const have = fetched && [base, branch].every((b) => fetched.branches.includes(b)) && (await gitDirOf(git, repo)) === fetched.dir;
+  if (!have) await git(["fetch", "--quiet", "origin", base, branch], repo).catch(() => null);
   let diff: string | null = null;
   const own = await ownRange(db, t, input);
   const pairs: (readonly [string, string])[] = own
@@ -713,26 +727,31 @@ function muestraPartCheck(muestra: Muestra | null | undefined): void {
 // origin without fetching, saw nothing to do and called finish on the same commit, so the owner got the same clashing
 // delivery again. The base is fetched in the ticket's own folder and merged in memory (git merge-tree, nothing written);
 // a clash names its files. Anything unreadable (no PR row yet, no folder here, a failed fetch) lets the finish through.
-async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, ctx: Ctx, deps: FinishDeps): Promise<void> {
-  if (ctx.system) return;
+async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, ctx: Ctx, deps: FinishDeps): Promise<Fetched | null> {
+  if (ctx.system) return null;
   const t = await requireTask(db, p.id, input.key);
-  if (t.kind !== "ticket" || (t.workType ?? "code") !== "code") return;
+  if (t.kind !== "ticket" || (t.workType ?? "code") !== "code") return null;
   // PLA-I99-11 (ADR 0022): a step of an initiative on one branch meets the start branch once, at the close.
-  if (t.parentId && (await oneBranchOf(db, t.id))) return;
+  if (t.parentId && (await oneBranchOf(db, t.id))) return null;
   const ws = t.workspace;
   const exists = deps.exists ?? existsSync;
-  if (!ws?.worktree_path || (ws.machine && ws.machine !== hostname()) || !exists(ws.worktree_path)) return;
+  if (!ws?.worktree_path || (ws.machine && ws.machine !== hostname()) || !exists(ws.worktree_path)) return null;
   const [pr] = await db.select().from(pullRequests).where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.taskId, t.id), eq(pullRequests.state, "open"))).limit(1);
   const base = pr?.baseBranch;
-  if (!base) return;
+  if (!base) return null;
   const git = deps.git ?? defaultGit;
   const cwd = ws.worktree_path;
-  const fetched = await git(["fetch", "--quiet", "origin", base], cwd).catch(() => null);
-  if (!fetched || fetched.code !== 0) return;
+  const branch = input.branch?.trim() || t.branch || ws.branch;
+  const wanted = [...new Set([base, ...(branch ? [await scanBaseOf(db, p, t), branch] : [])])];
+  const dir = await gitDirOf(git, cwd);
+  let got: Fetched | null = null;
+  // git fetches all the branches or none: with one GitHub does not have (not pushed yet), the base is asked for alone.
+  if (dir && wanted.length > 1 && (await git(["fetch", "--quiet", "origin", ...wanted], cwd).catch(() => null))?.code === 0) got = { dir, branches: wanted };
+  else if ((await git(["fetch", "--quiet", "origin", base], cwd).catch(() => null))?.code !== 0) return null;
   const merged = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", `origin/${base}`, "HEAD"], cwd).catch(() => null);
-  if (!merged || merged.code !== 1) return;
+  if (!merged || merged.code !== 1) return got;
   const files = merged.stdout.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
-  if (!files.length) return;
+  if (!files.length) return got;
   throw new ToolError("BRANCH_CONFLICTS_BASE", {
     key: t.key,
     base,
@@ -776,14 +795,14 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
 async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const p = await findProject(db, input.project);
   await checksLeftOpen(db, p, input, ctx);
-  await baseConflictCheck(db, p, input, ctx, deps);
+  const fetched = await baseConflictCheck(db, p, input, ctx, deps);
   // PLA-I108-12 (ADR 0024): a step built in a folder of its own is joined onto its initiative's branch here, by Plania
   // (src/runner/integrate-step.ts); a clash is refused with its files (STEP_NOT_INTEGRATED) and the builder resolves it
   // in this same run. From here on the delivery is the joined commit, on the initiative's branch.
   const { joinAtFinish, joinedQueue } = await import("../runner/integrate-step.js");
   const join = ctx.system ? null : await joinAtFinish(db, p, await requireTask(db, p.id, input.key), input.result?.commit, deps);
   if (join) input = { ...input, branch: join.one.branch, result: { ...input.result, commit: join.joined.commit, branch: join.one.branch } };
-  const secrets = await secretCheck(db, p, input, deps);
+  const secrets = await secretCheck(db, p, input, deps, fetched);
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
   await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);

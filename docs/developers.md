@@ -15,15 +15,18 @@
 pnpm dev     # API on 3738 (tsx watch) + Vite on http://localhost:5173 with hot reload
 pnpm build   # typecheck server and UI, then build the SPA into dist/ui
 pnpm start   # serve API, MCP and the built SPA on http://localhost:3737
-pnpm test    # MCP, API, live-event, hooks, seed and backup tests; rebuilds this checkout's local plania_test_<hash> database each run
+pnpm test    # MCP, API, live-event, hooks, seed and backup tests; each file rebuilds a local plania_test_<hash> database of its own; files run side by side
 pnpm test:critical  # only the files in test/critical.txt, what CI requires on a pull request
 pnpm test:exits     # each test file on its own without --test-force-exit; names any file that never exits
 pnpm camera:install   # once: the Chromium the photos are taken with (190 MB to download, free)
 pnpm camera:rehearse  # the camera against test/ensayo in that browser, one line per case (about half a minute)
 ```
 
-Running test files by hand, pass the package's flags: `node --import tsx --test --test-concurrency=1
---test-force-exit --test-timeout=300000 <files>`. Without `--test-force-exit`, a file that leaves a socket, pool or
+Running test files by hand, pass the package's flags: `node --import tsx --test
+--test-force-exit --test-timeout=300000 <files>`. Any number of files, runs and checkouts may go at once: each test
+process takes a free lane of its checkout, with a database of its own, and waits for one of the machine's slots
+(`takeLane` in `test/helpers.ts`). The slots are what Postgres' connections leave once the live server and the other
+apps have theirs, at most two thirds of the cores. `--test-concurrency=1` still runs one file at a time. Without `--test-force-exit`, a file that leaves a socket, pool or
 timer open keeps its process alive after its last test, and the whole run waits on it for good (PLA-332:
 `test/i52-vivo.test.ts` held a run for 72 minutes). `pnpm test:exits [files…]` finds such a file and names what is
 still open; run it after adding a test that opens a server, a pool or a timer, and close what it names where it was
@@ -40,7 +43,7 @@ a one-line fix; CI no longer does it for you.
 | `ci.yml` · Canary (ubuntu-latest) | `test/canary.test.ts`, beside the job above | every pull request; required | 2 min |
 | `install.yml` | the real installer on clean Linux, macOS and Windows runners | pull requests that touch the installers, by hand, before a release | 6 min |
 | `full.yml` · Full suite | every test file, in nine parts on nine runners | by hand (Actions → Full suite → Run workflow), before a release | 5 min |
-| this machine | `pnpm test`, every test file, including the macOS-only ones (`lsof`, keychain, file modes) | before a merge | 15 min |
+| this machine | `pnpm test`, every test file, including the macOS-only ones (`lsof`, keychain, file modes) | before a merge | 15 min on a very busy machine, less on a quiet one |
 
 The "Protect main" ruleset requires exactly two checks: `Build and tests (ubuntu-latest)` and `Canary (ubuntu-latest)`.
 
@@ -51,8 +54,8 @@ run in about a minute on a runner.
 Port 3737 avoids the 3000 that product repos use. The server only listens on 127.0.0.1.
 In dev, Vite proxies `/api` and `/mcp` to the dev API on 3738, so the service on 3737 keeps running.
 
-Each checkout and worktree gets its own test database, `plania_test_` plus a six-character hash of the repo's absolute path,
-so test runs in different worktrees can run at the same time. Tests only ever drop databases named `plania_test_*`, never `plania`.
+Each checkout and worktree gets its own test databases, `plania_test_` plus a six-character hash of the repo's absolute path
+and the lane, so test runs in different worktrees, and the files of one run, can run at the same time. Tests only ever drop databases named `plania_test_*`, never `plania`.
 Databases from deleted worktrees stay behind. To list and remove them:
 
 ```bash

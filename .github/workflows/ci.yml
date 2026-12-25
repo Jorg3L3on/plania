@@ -76,4 +76,4 @@ jobs:
         run: >-
           node --import tsx --test --test-force-exit --test-timeout=300000
           --test-reporter=spec --test-reporter-destination=stdout
-          test/canary.test.ts
+          test/canary*.test.ts

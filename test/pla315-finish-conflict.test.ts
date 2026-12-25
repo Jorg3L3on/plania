@@ -128,3 +128,54 @@ test("PLA-315 #3: no open PR row yet (a first delivery) and a branch that merges
   await surface.finish(db, input(clean.key, clean.url) as never, me as never, deps);
   assert.equal(await status(clean.key), "In review");
 });
+
+/** Finish with real git, counting its fetches; repo is the project's checkout. */
+async function fetchesOf(ws: string, repo: string, key: string, url: string): Promise<string[][]> {
+  const { defaultGit } = await import("../src/runner/worktree.js");
+  const fetches: string[][] = [];
+  const git = async (args: string[], cwd: string) => {
+    if (args[0] === "fetch") fetches.push(args.slice(3));
+    return defaultGit(args, cwd);
+  };
+  await raw.query(`update projects set settings = settings || jsonb_build_object('local', jsonb_build_object('repo_path', $2::text), 'release', jsonb_build_object('from', 'sandbox')) where id = $1`, [pid, repo]);
+  try {
+    await surface.finish(db, input(key, url) as never, me as never, { ...deps, git } as never);
+  } finally {
+    await raw.query(`update projects set settings = settings - 'local' - 'release' where id = $1`, [pid]);
+  }
+  return fetches;
+}
+/** origin with sandbox and a pushed step branch; ws is a worktree of repo, as a run's copy is. */
+function pushed(push = true): { repo: string; ws: string } {
+  const i = n++;
+  const [origin, repo, ws] = ["origin", "repo", "copy"].map((x) => path.join(scratch, `${x}-${i}`)) as [string, string, string];
+  mkdirSync(origin, { recursive: true });
+  run(origin, "init", "-q", "-b", "sandbox");
+  writeFileSync(path.join(origin, "a.txt"), "one\n");
+  run(origin, "add", ".");
+  run(origin, "commit", "-q", "-m", "base");
+  run(scratch, "clone", "-q", origin, repo);
+  run(repo, "worktree", "add", "-q", "-b", "step", ws);
+  writeFileSync(path.join(ws, "b.txt"), "new\n");
+  run(ws, "add", ".");
+  run(ws, "commit", "-qm", "step");
+  if (push) run(ws, "push", "-q", "origin", "step");
+  return { repo, ws };
+}
+
+test("finish asks GitHub once for both checks when the copy shares the project's repository", async () => {
+  const { repo, ws } = pushed();
+  const { key, url } = await delivered(ws);
+  assert.deepEqual(await fetchesOf(ws, repo, key, url), [["sandbox", "step"]]);
+  assert.equal(await status(key), "In review");
+});
+
+test("a branch GitHub does not have, or a copy with a repository of its own: each check asks for itself", async () => {
+  const a = pushed(false);
+  const one = await delivered(a.ws);
+  assert.deepEqual(await fetchesOf(a.ws, a.repo, one.key, one.url), [["sandbox", "step"], ["sandbox"], ["sandbox", "step"]]);
+  const b = pushed();
+  const apart = pushed();
+  const two = await delivered(b.ws);
+  assert.deepEqual(await fetchesOf(b.ws, apart.repo, two.key, two.url), [["sandbox", "step"], ["sandbox", "step"]]);
+});
