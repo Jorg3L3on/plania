@@ -14,7 +14,7 @@ import { until } from "./camara/esperar.js";
 import { FIXED_JS, MAX_TALL, UNROLL_JS } from "./camara/entera.js";
 import { ownerOf, type FailureReason } from "./reasons.js";
 import { launchCamera } from "./camara/playwright.js";
-import { CameraFailure, READY_TIMEOUT_MS, type BrowserPage, type LaunchBrowser, type Nav, type Proof, type SavedCookie, type Waiting } from "./camara/tipos.js";
+import { CameraFailure, READY_TIMEOUT_MS, type Browser, type BrowserPage, type LaunchBrowser, type Nav, type Proof, type SavedCookie, type Waiting } from "./camara/tipos.js";
 import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
 import { notFoundOf, notFoundUnder, PAGE_HEADS_SCRIPT, pageSaysNotFound, type PageHeads } from "./not-found.js";
@@ -213,6 +213,10 @@ export type CaptureInput = {
   // warm asks every page once (and the login) before Chrome opens, so a dev server compiles them first.
   nav_ms?: number;
   warm?: boolean;
+  // The sizes are photographed side by side, each in a window of its own, instead of one after another: most of a photo's
+  // time is waiting for the page to be quiet. A capture whose views act on the app (acciones) or that reads each page
+  // (deps.onPage) still goes one size at a time: there the order matters.
+  together?: boolean;
 };
 
 // A muestra's view as a page to shoot: the page fields plus what to do on it before the still.
@@ -698,6 +702,9 @@ export async function prepareAccount(
   return r.code === 0 ? { password } : { error: w.noUser(lastLine(r)), reason: "setup_failed" };
 }
 
+/** Windows open at once when a capture takes its sizes together: each one is a page of the app being drawn. */
+const SIZES_AT_ONCE = 3;
+
 export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps = {}): Promise<CaptureSummary> {
   const exec = deps.exec ?? shellExec;
   const launch = deps.launch ?? launchCamera;
@@ -823,7 +830,41 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     // photo on every pass.
     // PLA-346: held collects the views a reused session was sent back to the login on, unsaved: the caller signs in
     // once and takes them again.
+    type Taken = { pg: ViewPage; vp: string; again?: true; shot?: Awaited<ReturnType<typeof shoot>>; failed?: unknown; proof?: Proof };
+    const notTaken = (e: unknown) => ({ error: short(e), reason: reasonOf(e), ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}), ...(e instanceof ScriptStep ? { script: true } : {}) });
+    /** One size's views in its own window, nothing saved yet. */
+    const takeSize = async (page: BrowserPage, vp: string, list: ViewPage[], held: boolean): Promise<Taken[]> => {
+      const out: Taken[] = [];
+      for (const pg of list) {
+        try {
+          const shot = await shoot(page, base, pg, settings, deps.loadWaitMs);
+          out.push({ pg, vp, shot, proof: page.proof?.() });
+        } catch (e) {
+          out.push(held && e instanceof LoginAgain ? { pg, vp, again: true } : { pg, vp, failed: e, proof: page.proof?.() });
+        }
+      }
+      return out;
+    };
+    const shootTogether = async (list: ViewPage[], held?: { pg: ViewPage; vp: string }[]) => {
+      const windows = await Promise.allSettled(viewports.map(async (vp, i): Promise<Browser> => (i === 0 ? (await browser.page.setViewport(sizes[vp]!), { page: browser.page, close: async () => undefined }) : browser.page.beside!(sizes[vp]!))));
+      try {
+        const taken = await Promise.all(
+          viewports.map(async (vp, i): Promise<Taken[]> => {
+            const w = windows[i]!;
+            return w.status === "fulfilled" ? takeSize(w.value.page, vp, list, !!held) : list.map((pg): Taken => ({ pg, vp, failed: w.reason }));
+          }),
+        );
+        // Saved in the order they always were: size by size, each in the order of its views.
+        for (const t of taken.flat()) {
+          if (t.again) held!.push({ pg: t.pg, vp: t.vp });
+          else await save(t.pg, t.vp, t.shot ?? notTaken(t.failed), t.proof);
+        }
+      } finally {
+        for (const w of windows) if (w.status === "fulfilled") await w.value.close().catch(() => undefined);
+      }
+    };
     const shootAll = async (list: typeof pages, sessionError: Refused | null, held?: { pg: ViewPage; vp: string }[], only?: { pg: ViewPage; vp: string }[]) => {
+      if (input.together && !deps.onPage && !only && !sessionError && list.length && viewports.length > 1 && viewports.length <= SIZES_AT_ONCE && browser.page.beside && !list.some((pg) => pg.acciones?.length)) return shootTogether(list, held);
       for (const vp of viewports) {
         if (only && !only.some((h) => h.vp === vp)) continue;
         await browser.page.setViewport(sizes[vp]!);
@@ -842,7 +883,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
               held.push({ pg, vp });
               continue;
             }
-            await save(pg, vp, { error: short(e), reason: reasonOf(e), ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}), ...(e instanceof ScriptStep ? { script: true } : {}) }, browser.page.proof?.());
+            await save(pg, vp, notTaken(e), browser.page.proof?.());
           }
         }
       }

@@ -343,7 +343,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
         () =>
           (deps.capture ?? runCapture)(
             db,
-            { project: p.slug, checkout: wt, base_url: base, ...(commit ? { commit } : {}), ...(branch ? { branch } : {}), task_key: t.key, views, side: "mira", viewports: names, dirty, actor: ctx.actor, env: dbEnv, warm: true },
+            { project: p.slug, checkout: wt, base_url: base, ...(commit ? { commit } : {}), ...(branch ? { branch } : {}), task_key: t.key, views, side: "mira", viewports: names, dirty, actor: ctx.actor, env: dbEnv, warm: true, together: true },
             { ...deps.captureDeps, password: () => password, kept: keptBrowsers(live!) },
           ),
         wrote,
@@ -628,7 +628,7 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
       await stop(db, live, deps);
       throw new StartError("start", `the app did not answer at ${s.ready_path ?? "/"} in time`, tailOf(live.tail));
     }
-    await new Promise((r) => setTimeout(r, deps.pollMs ?? 1_000));
+    await new Promise((r) => setTimeout(r, deps.pollMs ?? 250));
   }
 }
 
