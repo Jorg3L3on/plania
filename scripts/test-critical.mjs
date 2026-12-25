@@ -16,7 +16,7 @@ if (missing.length) {
 }
 
 const args = [
-  "--import", "tsx", "--test", "--test-concurrency=1", "--test-force-exit", "--test-timeout=300000",
+  "--import", "tsx", "--test", "--test-force-exit", "--test-timeout=300000",
   ...process.argv.slice(2), ...list,
 ];
 const child = spawn(process.execPath, args, { stdio: "inherit" });

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import pg from "pg";
-import { ADMIN_URL, PG_USER, SEED_SQL, TEST_DB, resetTestDb, templateName, useTestEnv } from "./helpers.js";
+import { ADMIN_URL, CHECKOUT_DB, PG_USER, SEED_SQL, TEST_DB, resetTestDb, templateName, useTestEnv } from "./helpers.js";
 import { migrate, readMigrations } from "../src/db/migrate.js";
 
 useTestEnv();
@@ -76,7 +76,7 @@ test("the template is not connectable and a reset after the first is quick", asy
 test("adding, renaming or changing a migration file names a new template", () => {
   const files = readMigrations();
   const base = templateName(files);
-  assert.match(base, new RegExp(`^${TEST_DB}_tpl_[0-9a-f]{16}$`));
+  assert.match(base, new RegExp(`^${CHECKOUT_DB}_tpl_[0-9a-f]{16}$`));
   assert.ok(base.length <= 61, "room for the _b build suffix within Postgres' 63 characters");
   assert.equal(templateName(files), base);
   const changed = files.map((f, i) => (i === files.length - 1 ? { ...f, checksum: "0".repeat(64) } : f));
