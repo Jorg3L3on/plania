@@ -173,6 +173,16 @@ describe("domain events", () => {
     assert.ok(text.includes(`'${ST.merged}'`));
   });
 
+  /** The horizon is the oldest transaction open anywhere on this Postgres, another suite's database included, so an event
+   *  just committed may be held back for a moment: read again until it is there. */
+  async function readSince(cursor: Awaited<ReturnType<typeof readDomainEventsSince>>["cursor"] | null, has: (e: { type: string; runId: string | null }) => boolean = () => true) {
+    for (let i = 0; ; i++) {
+      const read = await readDomainEventsSince(db, { cursor, projectId: Z });
+      if (read.events.some((e) => has(e)) || i === 400) return read;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+
   test("safe horizon: a reader resuming at (xid, seq) never skips an event a concurrent transaction commits late", async () => {
     const a = new pg.Client({ connectionString: TEST_DATABASE_URL });
     const b = new pg.Client({ connectionString: TEST_DATABASE_URL });
@@ -180,7 +190,7 @@ describe("domain events", () => {
     await b.connect();
     try {
       const zRun = (await raw.query("insert into agent_runs (agent_id, project_id, role, status, started_at) values ($1, $2, 'taller', 'running', now()) returning id", [agentId, Z])).rows[0].id as string;
-      const start = await readDomainEventsSince(db, { cursor: null, projectId: Z });
+      const start = await readSince(null, (e) => e.runId === zRun);
       // A takes its xid first: the lower one.
       await a.query("begin");
       await a.query("select pg_current_xact_id()");
@@ -190,11 +200,11 @@ describe("domain events", () => {
       // A emits the higher seq and commits.
       await a.query("insert into domain_events (project_id, type) values ($1, 'change.approved')", [Z]);
       await a.query("commit");
-      const first = await readDomainEventsSince(db, { cursor: start.cursor, projectId: Z });
+      const first = await readSince(start.cursor);
       assert.deepEqual(first.events.map((e) => e.type), ["change.approved"]);
       const aSeq = first.events[0]!.seq;
       await b.query("commit");
-      const second = await readDomainEventsSince(db, { cursor: first.cursor, projectId: Z });
+      const second = await readSince(first.cursor);
       assert.deepEqual(second.events.map((e) => [e.type, e.runId]), [["run.ended", zRun]]);
       assert.ok(second.events[0]!.seq < aSeq, "B's row has the lower seq");
       // A seq cursor would have moved past B's row for good.
@@ -212,6 +222,7 @@ describe("domain events", () => {
       for (const type of ["change.accepted", "run.wanted", "change.accepted"] as const) await emitDomainEvent(tx, { type, projectId: Z, taskKey: "ZIG-9" });
       await emitDomainEvent(tx, { type: "change.accepted", projectId: P, taskKey: "MIC-9" });
     });
+    await readSince(null, (e) => e.type === "run.wanted");
     const all = await readDomainEventsSince(db, { cursor: null, projectId: Z, types: ["change.accepted", "run.wanted"] });
     assert.deepEqual(all.events.map((e) => e.type), ["change.accepted", "run.wanted", "change.accepted"]);
     assert.ok(all.events.every((e) => e.projectId === Z));

@@ -161,10 +161,12 @@ async function callTool(c: Client, name: string, args: Json): Promise<Json> {
   return { isError: res.isError === true, ...JSON.parse(res.content[0]!.text) };
 }
 const uses = () => store.find("deliberations", {});
+// A use turns done in the question's own write and gets its question id and its end just after, in a second one: ended is
+// the end.
 async function waitFor(id: string): Promise<Json> {
   for (let i = 0; i < 200; i++) {
     const d = await store.get("deliberations", { id });
-    if (d && (d.status === "done" || d.status === "failed")) return d;
+    if (d && d.endedAt && (d.status === "done" || d.status === "failed")) return d;
     await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error("the use did not end");

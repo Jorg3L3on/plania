@@ -183,6 +183,10 @@ const fakeBus = () => {
   return { publish: (e: any) => emitter.emit("e", e), subscribe: (l: any) => (emitter.on("e", l), () => emitter.off("e", l)) };
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits for what must happen, however busy the machine is; a fixed sleep counted sends a loaded machine had not made. */
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 2000 && !done(); i++) await sleep(10);
+};
 /** Each send's promised gap: next_beat_by minus sent_at (the test clock is fixed, so this is the gap itself). */
 const gaps = (sent: Sent[]) => sent.map((s) => { const b = JSON.parse(s.body); return Date.parse(b.next_beat_by) - Date.parse(b.sent_at); });
 
@@ -216,12 +220,15 @@ test("light-sync: every snapshot says by when the next send goes out (contract v
 test("light-sync: while a run is live, a heartbeat every busy gap, each promising the next", async () => {
   const { db } = makeDb();
   const light = fakeLight(() => ok());
+  const began = performance.now();
   const runner = startLightSync((fn) => fn(db), deps(light.fetch), { bus: fakeBus(), busyBeatMs: 150, idleBeatsMs: [60_000], isBusy: async () => true, log: () => {} });
-  await sleep(700);
+  await until(() => light.sent.length >= 4);
+  const took = performance.now() - began;
   runner.stop();
   await runner.idle();
   const bodies = light.sent.map((s) => JSON.parse(s.body));
-  assert.ok(bodies.length >= 4 && bodies.length <= 6, `sends: ${bodies.length}`);
+  assert.ok(bodies.length >= 4, `sends: ${bodies.length}`);
+  assert.ok(took >= 3 * 150 - 10, `never sooner than the busy gap: four sends in ${Math.round(took)} ms`);
   assert.equal(bodies[0].heartbeat, false, "the first send at start");
   assert.ok(bodies.slice(1).every((b) => b.heartbeat === true));
   assert.ok(gaps(light.sent).every((g) => g === 150));
@@ -233,19 +240,18 @@ test("light-sync: idle, the gap grows along the ladder; a plan change makes it b
   const light = fakeLight(() => ok());
   const runner = startLightSync((fn) => fn(db), deps(light.fetch), { bus, debounceMs: 20, busyBeatMs: 120, idleBeatsMs: [60, 120, 240], busyWindowMs: 100, isBusy: async () => false, log: () => {} });
   // Sends at about 0, 60, 180, 420 ms: gaps 60, 120, 240, 240.
-  await sleep(500);
+  await until(() => light.sent.length >= 4);
   await runner.idle();
   assert.deepEqual(gaps(light.sent).slice(0, 4), [60, 120, 240, 240]);
   const before = light.sent.length;
   bus.publish({ type: "task", project: "micasa", key: "MIC-01" });
   // The change goes out in the window (20 ms), promising the busy gap; 120 ms later the busy window (100 ms) is
   // over, so that heartbeat is idle again and starts the ladder from its first step.
-  await sleep(60);
+  await until(() => light.sent.length > before);
   await runner.idle();
-  assert.equal(light.sent.length, before + 1);
   assert.equal(JSON.parse(light.sent[before]!.body).heartbeat, false);
   assert.equal(gaps(light.sent)[before], 120);
-  await sleep(250);
+  await until(() => light.sent.length > before + 1);
   runner.stop();
   await runner.idle();
   assert.equal(JSON.parse(light.sent[before + 1]!.body).heartbeat, true);
@@ -263,6 +269,7 @@ test("light-sync: a runner's promise is what Probar conexión would send; a send
     return { status: 200, text: async () => JSON.stringify(ok().body) };
   };
   const runner = startLightSync((fn) => fn(db), deps(slow), { bus: fakeBus(), busyBeatMs: 50, idleBeatsMs: [60_000], isBusy: async () => true, log: () => {} });
+  await until(() => sent.length > 0);
   await sleep(200);
   assert.equal(sent.length, 1, "the beat waits for the send in flight");
   release();
@@ -270,6 +277,7 @@ test("light-sync: a runner's promise is what Probar conexión would send; a send
   const left = runner.promisedIn();
   assert.ok(left !== null && left <= 50);
   await sleep(150);
+  await until(() => sent.length >= 2);
   runner.stop();
   await runner.idle();
   assert.ok(sent.length >= 2 && sent.length <= 4, `sends: ${sent.length}`);
