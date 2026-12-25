@@ -157,3 +157,24 @@ test("PLA-256 #3: a trunk project with no start branch set opens its PR to its p
   const out2 = await openPr(db, { project: "micasa", key: key2, title: "t" }, builder as never, { gh: fakeGh({ ahead: 1, createUrl: "https://github.com/acme/tienda/pull/79" }).run });
   assert.equal(out2.base, "desarrollo");
 });
+
+test("open_pr sends its reads of GitHub together; a ticket that has its PR asks only for the PR", async () => {
+  const key = await heldTicket("Lecturas juntas");
+  const gh = fakeGh({ ahead: 1 });
+  let waiting = 0;
+  let most = 0;
+  const slow = async (args: string[]) => {
+    most = Math.max(most, ++waiting);
+    await new Promise((r) => setTimeout(r, 20));
+    waiting -= 1;
+    return gh.run(args);
+  };
+  const out = await openPr(db, { project: "micasa", key, title: "t" }, builder as never, { gh: slow });
+  assert.equal(out.created, true);
+  assert.ok(most >= 2, `the open PR and the compare go out together (${most} at once)`);
+  assert.equal(gh.calls.filter((c) => c[1]?.includes("/compare/")).length, 1, "the compare is asked once");
+  // The ticket has its PR now: only the PR is asked for.
+  const again = fakeGh({ open: [{ url: out.url, number: 42 }] });
+  await openPr(db, { project: "micasa", key, title: "t" }, builder as never, { gh: again.run });
+  assert.equal(again.calls.some((c) => c[1]?.includes("/compare/")), false);
+});
