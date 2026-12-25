@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 
-const { createRefresher, liveKeys, REFRESH_MS } = (await import(new URL("../ui/src/lib/refresco.ts", import.meta.url).href)) as typeof import("../ui/src/lib/refresco.js");
+const { LIVE_POLL_MS, pollMs, createRefresher, liveKeys, REFRESH_MS } = (await import(new URL("../ui/src/lib/refresco.ts", import.meta.url).href)) as typeof import("../ui/src/lib/refresco.js");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // A slow read (like «Todo» under load) watched by a mounted view, and a burst of live changes every `gap` ms.
@@ -86,6 +86,21 @@ test("PLA-I82-21: logos and Marca only on a project change; the machine only on 
   assert.equal(s({ type: "task", project: "x", key: "X-1" }).includes('["logos"]'), false);
   assert.ok(s({ type: "project", project: "x" }).includes('["logos"]'));
   assert.ok(s({ type: "footprint", project: "x" }).includes('["machine"]'));
+});
+
+test("a footprint reads again what draws it and nothing else: never the company, the projects or the goals", () => {
+  assert.deepEqual(liveKeys({ type: "footprint", project: "" }), [["machine"], ["inbox"], ["digest"]]);
+});
+
+test("the pages' own clock is a safety net while the stream is up, and keeps its pace while it is down", () => {
+  assert.equal(pollMs(true, 20_000), LIVE_POLL_MS);
+  assert.equal(pollMs(true, 120_000), 120_000, "never faster than the page asked");
+  assert.equal(pollMs(false, 20_000), 20_000);
+  for (const f of ["pages/corriente.tsx", "pages/brief.tsx", "components/pantalla/te-toca-abajo.tsx", "components/pantalla/te-toca-revisiones.tsx"]) {
+    const src = readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /queryKey: \["company"\][^\n]*refetchInterval: \d/, f);
+    assert.match(src, /pollMs\(connected, 20_000\)/, f);
+  }
 });
 
 test("PLA-I82-21: the live stream goes through the refresher and never cancels a read in flight", () => {

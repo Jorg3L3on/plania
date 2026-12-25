@@ -8,12 +8,15 @@ import { Pendiente } from "@/components/corriente/pendiente";
 import { api, type ScreenRead } from "@/lib/api";
 import { isReview } from "@/lib/pantalla";
 import { resultadoWords } from "@/lib/resultado";
+import { useLive } from "@/lib/live";
+import { pollMs } from "@/lib/refresco";
 import { useLlegar } from "@/lib/use-llegar";
 
 export const TeTocaRevisiones = ({ read, focus = null }: { read: ScreenRead; focus?: string | null }) => {
   const acts = useCorrienteActs();
   const ids = read.cards.filter(isReview).map((c) => c.id);
-  const company = useQuery({ queryKey: ["company"], queryFn: api.company, staleTime: 10_000, refetchInterval: 20_000 }).data;
+  const { connected } = useLive();
+  const company = useQuery({ queryKey: ["company"], queryFn: api.company, staleTime: 10_000, refetchInterval: pollMs(connected, 20_000) }).data;
   const decisions = company?.decisions ?? [];
   // One answered here stays in place saying what was done, until the page is left.
   const shown = useRef(new Set<string>());
