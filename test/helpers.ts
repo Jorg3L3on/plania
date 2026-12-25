@@ -1,7 +1,7 @@
 // Shared setup: points the app at a throwaway plania_test_<hash> database and rebuilds it from the migrations.
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { availableParallelism, tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { noneRevoked } from "../src/auth/revoked.js";
@@ -15,13 +15,83 @@ import { migrate, readMigrations } from "../src/db/migrate.js";
 export const PG_USER = encodeURIComponent(process.env.PLANIA_TEST_PGUSER || (process.platform === "win32" ? "postgres" : userInfo().username));
 export const ADMIN_URL = `postgres://${PG_USER}@localhost:5432/postgres`;
 
-// One database per checkout: the suffix is a stable hash of this repo's absolute root,
-// so worktrees running `pnpm test` at the same time never drop each other's database.
+// One database per checkout and lane: the suffix is a stable hash of this repo's absolute root, so worktrees running
+// `pnpm test` at the same time never drop each other's database. The files of one checkout run side by side too: each
+// test process takes the first free lane and has that lane's database to itself. Lane 0 keeps the checkout's own name.
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-// PLANIA_TEST_SHARD (scripts/test-all.mjs): `pnpm test` runs several parts of the suite at once from one checkout, each
-// on a database of its own; part 1 and a file run by hand keep the checkout's own name.
-const SHARD = /^[2-8]$/.test(process.env.PLANIA_TEST_SHARD ?? "") ? `:${process.env.PLANIA_TEST_SHARD}` : "";
-export const TEST_DB = `plania_test_${createHash("sha256").update(REPO_ROOT + SHARD).digest("hex").slice(0, 6)}`;
+const dbNamed = (seed: string) => `plania_test_${createHash("sha256").update(seed).digest("hex").slice(0, 6)}`;
+export const CHECKOUT_DB = dbNamed(REPO_ROOT);
+export const TEST_LANES_MAX = 64;
+export const laneDb = (lane: number): string => (lane === 0 ? CHECKOUT_DB : dbNamed(`${REPO_ROOT}#${lane}`));
+
+// What one test file may hold in Postgres at once: its app's pool (PLANIA_DB_POOL below), its own client, one more for a
+// reset and the one that holds its lane.
+export const TEST_POOL = 4;
+const PER_FILE = TEST_POOL + 3;
+// Never used by tests: the live Plania server and the other apps on this machine share this Postgres, and what they
+// hold may grow while a file that already has its slot is running.
+const SPARE = 25;
+/** How many test files may run at once on this machine, over every checkout and session: what is left of Postgres'
+ *  connections once everybody else has theirs, and never more than two thirds of the processor. */
+export const slotsFor = (o: { max: number; others: number; cores: number }): number =>
+  Math.max(1, Math.min(Math.ceil((o.cores * 2) / 3), Math.floor((o.max - SPARE - o.others) / PER_FILE)));
+
+const LANE_APP = "plania-test-lane";
+// The first key of the machine-wide slots' locks. A checkout's lanes use six hex digits, so it is none of theirs.
+const MACHINE_SLOTS = 0x7e57_0000;
+
+// Both a lane (this checkout's: which database is mine) and a slot (the machine's: may I run now) are Postgres advisory
+// locks, held by one connection for as long as the process lives. A test process that is killed frees them by itself:
+// there is no lock file to go stale. A child process works in its parent's lane and slot.
+async function takeLane(): Promise<number> {
+  const given = process.env.PLANIA_TEST_LANE;
+  if (given !== undefined && /^\d+$/.test(given)) return Number(given);
+  for (;;) {
+    const holder = new pg.Client({ connectionString: ADMIN_URL, application_name: LANE_APP });
+    holder.on("error", () => undefined);
+    try {
+      await holder.connect();
+    } catch (e) {
+      const code = String((e as { code?: string }).code);
+      // No Postgres at all: a file that only reads a constant from here still runs, and one that needs the database says
+      // so itself. No connection left: wait for one, as for a slot.
+      if (/ECONNREFUSED|ENOENT/.test(code)) return 0;
+      if (code !== "53300") throw e;
+      await pause();
+      continue;
+    }
+    const lane = await laneFrom(holder);
+    if (lane !== null) {
+      // The locks never keep a finished test process alive.
+      (holder as unknown as { unref(): void }).unref();
+      process.env.PLANIA_TEST_LANE = String(lane);
+      return lane;
+    }
+    // A file that waits holds no connection meanwhile.
+    await holder.end();
+    await pause();
+  }
+}
+const pause = () => new Promise((r) => setTimeout(r, 200 + Math.random() * 200));
+
+/** This connection's lane, once it has one of the machine's slots; null when they are all taken. */
+async function laneFrom(holder: pg.Client): Promise<number | null> {
+  const lock = async (key: number, n: number): Promise<boolean> => (await holder.query("select pg_try_advisory_lock($1::int, $2::int) as mine", [key, n])).rows[0].mine;
+  const { rows } = await holder.query(
+    `select current_setting('max_connections')::int as max,
+            (select count(*)::int from pg_stat_activity where backend_type = 'client backend' and application_name <> $1 and coalesce(datname, '') not like 'plania\\_test\\_%') as others`,
+    [LANE_APP],
+  );
+  const slots = slotsFor({ max: rows[0].max, others: rows[0].others, cores: availableParallelism() });
+  let mine = false;
+  for (let n = 0; n < slots && !mine; n++) mine = await lock(MACHINE_SLOTS, n);
+  if (!mine) return null;
+  const checkout = Number.parseInt(CHECKOUT_DB.slice(-6), 16);
+  for (let lane = 0; lane < TEST_LANES_MAX; lane++) if (await lock(checkout, lane)) return lane;
+  throw new Error(`all ${TEST_LANES_MAX} test lanes of ${CHECKOUT_DB} are taken`);
+}
+export const TEST_LANE = await takeLane();
+export const TEST_DB = laneDb(TEST_LANE);
 
 // Guard: resetTestDb drops TEST_DB, so it must never be anything but a plania_test database.
 if (!/^plania_test_[0-9a-f]{6}$/.test(TEST_DB)) throw new Error(`refusing to use test database ${TEST_DB}`);
@@ -56,6 +126,8 @@ export function useTestEnv(): void {
   process.env.PLANIA_CI_TOKEN = TEST_CI_TOKEN;
   process.env.SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes";
   process.env.PLANIA_JOBS = "0";
+  // Files run side by side, and the service's pool of 20 each would take every connection Postgres has.
+  process.env.PLANIA_DB_POOL ??= String(TEST_POOL);
   // PLA-399: a server that has not read the list of ended sessions lets nobody in; here it read an empty one.
   noneRevoked();
   // PLA-I108-7: without PLANIA_TZ the server counts in the machine's zone; tests do not depend on the machine
@@ -99,15 +171,16 @@ export const SEED_SQL =
   "insert into projects (slug, title, key_prefix) values ('micasa','MiCasa','MIC'), ('workia','Workia','WRK'), ('filmia','Filmia','FIL'), ('zigzag','Zigzag','ZIG')";
 
 // PLA-255: a database built from the migrations once, then copied for every reset (create database ... template),
-// instead of running every migration again (~1.5 s per reset, ~600 resets per full suite). Its name carries a hash
+// instead of running every migration again (~1.5 s per reset, ~600 resets per full suite). The checkout's lanes share
+// it: Postgres copies one template for several databases at once. Its name carries a hash
 // of every migration file's name and content and of the seed, so adding or changing a file makes a new one.
 export function templateName(migrations: { name: string; checksum: string }[] = readMigrations()): string {
   const h = createHash("sha256");
   for (const m of migrations) h.update(`${m.name}\0${m.checksum}\n`);
   h.update(SEED_SQL);
-  return `${TEST_DB}_tpl_${h.digest("hex").slice(0, 16)}`;
+  return `${CHECKOUT_DB}_tpl_${h.digest("hex").slice(0, 16)}`;
 }
-const TEMPLATE_RE = new RegExp(`^${TEST_DB}_tpl_[0-9a-f]{16}$`);
+const TEMPLATE_RE = new RegExp(`^${CHECKOUT_DB}_tpl_[0-9a-f]{16}$`);
 // Two test processes of this checkout must not build the same template at once.
 const TEMPLATE_LOCK = 7_173_820_255;
 
@@ -118,7 +191,7 @@ async function ensureTemplate(admin: pg.Client, name: string): Promise<void> {
   if (!TEMPLATE_RE.test(name)) throw new Error(`refusing to use template database ${name}`);
   await admin.query("select pg_advisory_lock($1)", [TEMPLATE_LOCK]);
   try {
-    const { rows } = await admin.query("select datname from pg_database where datname like $1", [`${TEST_DB}\\_tpl\\_%`]);
+    const { rows } = await admin.query("select datname from pg_database where datname like $1", [`${CHECKOUT_DB}\\_tpl\\_%`]);
     const names = rows.map((r) => r.datname as string);
     for (const old of names) {
       // Older migration sets, and a build an earlier run left half done (<template>_b).
@@ -147,7 +220,7 @@ async function ensureTemplate(admin: pg.Client, name: string): Promise<void> {
 
 let readyTemplate: string | null = null;
 
-// Drops and recreates this checkout's test database as a copy of the template (the migrations and the four
+// Drops and recreates this process's test database as a copy of the template (the migrations and the four
 // projects). Returns a raw client for assertions; the caller ends it.
 export async function resetTestDb(): Promise<pg.Client> {
   // The shared pool holds connections to the database about to be dropped; the next query opens a fresh one.

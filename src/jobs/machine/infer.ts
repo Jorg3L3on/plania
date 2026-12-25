@@ -131,9 +131,16 @@ export function ownerOfPath(dir: Directory, p: string, now: Date): Owner {
 // ---- database names
 
 export const pathHash = (p: string): string => createHash("sha256").update(p).digest("hex").slice(0, 6);
-/** The test databases one checkout makes: its own, and the ones of the parts `pnpm test` runs beside it (Plania's own
- *  suite, test/helpers.ts hashes `<root>:<part>`, parts 2 to 8). */
-const testHashes = (p: string): string[] => [pathHash(p), ...[2, 3, 4, 5, 6, 7, 8].map((n) => pathHash(`${p}:${n}`))];
+/** The lanes a checkout's tests may take, each with a database of its own (TEST_LANES_MAX and laneDb in test/helpers.ts). */
+const TEST_LANES = 64;
+const testHashes = new Map<string, Set<string>>();
+/** The hashes in the names of a checkout's test databases: lane 0 is its path, lane n `<path>#<n>`. A path's never
+ *  change, and the audit asks for every database against every checkout, so they are kept. */
+function testHashesOf(p: string): Set<string> {
+  let known = testHashes.get(p);
+  if (!known) testHashes.set(p, (known = new Set(Array.from({ length: TEST_LANES }, (_, lane) => pathHash(lane ? `${p}#${lane}` : p)))));
+  return known;
+}
 const norm = (s: string) => s.toLowerCase().replace(/-/g, "_");
 
 export type DbName = { prefix: { projectId: string | null; repo: string | null } | null; testHash: string | null; keyParts: string[] };
@@ -165,8 +172,9 @@ export function ownerOfDatabase(dir: Directory, name: string, now: Date): Owner 
   const base: Owner = { projectId, taskId: null, sessionId: null, repo, via: "database" };
   if (parsed.testHash) {
     // The hash is of the checkout that ran the tests: a worktree (its ticket) or a repo's main checkout.
+    const hash = parsed.testHash;
     const paths = [...dir.repos.map((r) => r.path), ...dir.worktrees.keys()];
-    const path = paths.find((p) => testHashes(p).includes(parsed.testHash!));
+    const path = paths.find((p) => testHashesOf(p).has(hash));
     const at = path ? ownerOfPath(dir, path, now) : null;
     return { ...base, ...(at && at.via !== "none" ? { taskId: at.taskId, sessionId: at.sessionId } : {}), extra: { test_hash: parsed.testHash, repo_path: path ?? null } };
   }

@@ -2,6 +2,7 @@
 // rules (both widths, the test user, errors keep the last good still); one run drives the real headless Chrome
 // against a tiny local app with a login form, when Chrome is on the machine.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -485,6 +486,41 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
     }
     // The panel pages are not the login page: their stills differ from each other and from the form's.
     assert.equal(new Set(rows.filter((x) => x.viewport === "desktop").map((x) => x.file)).size, 3);
+  });
+
+  test("a view that acts on the app is taken one size at a time", { timeout: 120_000 }, async () => {
+    const views = [{ key: "hoja", label: "Hoja", path: "/tarde", acciones: [{ click: "Ver horas" }] }];
+    const launch = async () => {
+      const b = await launchCamera();
+      b.page.beside = () => assert.fail("no second window: what one size clicks, the other would see");
+      return b;
+    };
+    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, actor, together: true }, { launch });
+    assert.equal(r.ok, 2, JSON.stringify(r.stills));
+  });
+
+  test("the sizes taken together are the photos taken one after another, in the same order", { timeout: 120_000 }, async () => {
+    const take = async (together: boolean) => {
+      const from = Date.now();
+      let windows = 0;
+      const launch = async () => {
+        const b = await launchCamera();
+        const beside = b.page.beside!.bind(b.page);
+        b.page.beside = (v) => ((windows += 1), beside(v));
+        return b;
+      };
+      const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", actor, together }, { launch });
+      const rows = (await raw.query("select page_key, viewport, url, file, height from capture_stills where run_id = $1", [r.run_id])).rows;
+      return { r, windows, ms: Date.now() - from, pictures: Object.fromEntries(rows.map((x: Json) => [`${x.page_key} ${x.viewport}`, { url: x.url, height: x.height, png: createHash("sha256").update(readFileSync(path.join(STORE, "micasa", x.file))).digest("hex") }])) };
+    };
+    const apart = await take(false);
+    const joined = await take(true);
+    assert.equal(joined.r.failed, 0, JSON.stringify(joined.r.stills));
+    assert.deepEqual(joined.r.stills.map((x: Json) => [x.page, x.viewport]), apart.r.stills.map((x: Json) => [x.page, x.viewport]));
+    assert.deepEqual(joined.pictures, apart.pictures, "the same pictures, the signed-in pages too");
+    assert.equal(apart.windows, 0);
+    assert.equal(joined.windows, 2, "a second window for the page without a session, and one for the pages behind it");
+    console.log(`[captures] three pages at two sizes: ${apart.ms} ms apart, ${joined.ms} ms together`);
   });
 
   test("PLA-76: a page showing Next's error overlay is an error with its first line, not a still; Next's badge alone is fine", { timeout: 120_000 }, async () => {

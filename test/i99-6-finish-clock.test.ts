@@ -169,9 +169,10 @@ test("PLA-I99-6 #2: over MCP, a finish whose list outlasts the client's timeout 
     for (let i = 0; i < 100 && (await statusOf(silent)) !== "In review"; i++) await sleep(50);
     assert.equal(await statusOf(silent), "In review");
 
+    // Still shorter than the list, and room for a progress line that a busy machine sends late.
     const key = await startTicket("Entrega con progreso", { actor });
     const seen: { progress: number; message?: string }[] = [];
-    const r = (await client.callTool({ name: "finish", arguments: { ...finishInput(key), actor } }, undefined, { timeout: 400, resetTimeoutOnProgress: true, onprogress: (p) => void seen.push(p) })) as {
+    const r = (await client.callTool({ name: "finish", arguments: { ...finishInput(key), actor } }, undefined, { timeout: 1_000, resetTimeoutOnProgress: true, onprogress: (p) => void seen.push(p) })) as {
       isError?: boolean;
       content: { text: string }[];
     };

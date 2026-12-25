@@ -24,9 +24,8 @@ Node 22 or newer, pnpm through corepack, a local Postgres on `localhost:5432`.
 
 - Scripts set their variables through `scripts/with-env.mjs`, never a POSIX `VAR=value` prefix, so they start
   from any shell. Keep it that way.
-- `pnpm test` runs up to three parts at once, each on its own database; never clone the checkout to split it.
-- Tests build their own database, `plania_test_<hash of the checkout path>`, from the migrations on
-  every run, connecting with no password as the OS user. Where that user is not a Postgres role, set
+- Tests build their own databases, `plania_test_<hash of the checkout path and lane>`, from the migrations on
+  every run, one for each file that runs at the same time, connecting with no password as the OS user. Where that user is not a Postgres role, set
   `PLANIA_TEST_PGUSER` (on Windows it defaults to `postgres`).
 - A few tests depend on macOS or Unix tools (file modes, `lsof`, `ps`, the gitleaks binary) and fail on
   Windows. Check a failure against `main` before treating it as yours. A new test like that skips with its
