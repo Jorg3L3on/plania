@@ -21,8 +21,8 @@ permissions:
 env:
   PLANIA_TEST_PGUSER: postgres
 
-# The account runs about 20 jobs at once, over every repository. Seven at a time here leaves room for a second pull
-# request; more parts would make pull requests wait for each other.
+# The account runs about 20 jobs at once, over every repository. Four at a time here leaves room for other pull
+# requests; more parts would make them wait for each other.
 jobs:
   static:
     name: Lint and build
@@ -43,16 +43,12 @@ jobs:
       - name: Build
         run: pnpm build
 
-  # PLA-210: only the files in test/critical.txt, shared out by node (--test-shard): a file added to the list always
-  # lands in one part. The full suite is `pnpm test` (local) and full.yml.
+  # PLA-210: only the files in test/critical.txt, several at a time on this one runner. The full suite is `pnpm test`
+  # (local) and full.yml.
   critical:
-    name: Critical tests (${{ matrix.part }})
+    name: Critical tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["1/3", "2/3", "3/3"]
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -64,14 +60,13 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Critical tests
-        run: pnpm test:critical --test-reporter=spec --test-shard=${{ matrix.part }}
+        run: pnpm test:critical --test-reporter=spec
 
   # PLA-I74-2: the canary. One owner request from Pedir to production through the real API, runner, heartbeat, QA lane,
   # El Probador and the GitHub and deploy pollers, with every outside call faked (test/canary.test.ts). A scenario row
   # still waiting on its fix is a todo naming that ticket: it shows, it does not fail.
-  # Three parts of about the same length, by scenario name. The last one runs whatever the first two do not name, so a
-  # new or renamed scenario always runs. «a project test fails» must not be the first scenario of a part: in a process
-  # that is still cold its first check is slow enough for another path to send the step back before it.
+  # Two halves, by file (--test-shard): a new test/canary*.test.ts lands in one of them. Never split it by scenario name:
+  # a file left with no scenario to run fails in its own clean-up.
   canary-part:
     name: Canary scenarios (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -79,11 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
-    env:
-      PART: ${{ matrix.part }}
-      FIRST: "happy path|PLA-164|PLA-167"
-      SECOND: "PLA-188|PLA-166|a project test fails|Pedir ajuste|PLA-52"
+        part: ["1/2", "2/2"]
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -95,15 +86,10 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Canary
-        run: |
-          case "$PART" in
-            1) pick=("--test-name-pattern=$FIRST") ;;
-            2) pick=("--test-name-pattern=$SECOND") ;;
-            3) pick=("--test-skip-pattern=$FIRST" "--test-skip-pattern=$SECOND") ;;
-          esac
-          node --import tsx --test --test-force-exit --test-timeout=300000 \
-            --test-reporter=spec --test-reporter-destination=stdout \
-            "${pick[@]}" test/canary*.test.ts
+        run: >-
+          node --import tsx --test --test-force-exit --test-timeout=300000
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-shard=${{ matrix.part }} test/canary*.test.ts
 
   # The two checks the "Protect main" ruleset requires, by these exact names. Each passes only when every job it needs
   # passed. always(): GitHub counts a skipped required check as passed, so after a failure these must run and fail.
