@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import type pg from "pg";
-import { resetTestDb, useTestEnv } from "./helpers.js";
+import { TEST_LANES_MAX, laneDb, resetTestDb, useTestEnv } from "./helpers.js";
 
 useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
@@ -216,6 +216,14 @@ describe("owner inference", () => {
     // zigzag_test_<hash of the worktree path> belongs to the worktree's ticket
     const test = infer.ownerOfDatabase(dir, `zigzag_test_${infer.pathHash(WT)}`, now);
     assert.deepEqual([test.taskId, test.sessionId, test.extra?.repo_path], ["t1", "s-zig", WT]);
+    // each file that runs at the same time has a lane, with a database of its own (test/helpers.ts); same checkout
+    for (const lane of [1, TEST_LANES_MAX - 1]) {
+      const own = infer.ownerOfDatabase(dir, `zigzag_test_${infer.pathHash(`${WT}#${lane}`)}`, now);
+      assert.deepEqual([own.taskId, own.extra?.repo_path], ["t1", WT], `lane ${lane}`);
+    }
+    assert.equal(infer.ownerOfDatabase(dir, `zigzag_test_${infer.pathHash(`${WT}#${TEST_LANES_MAX}`)}`, now).extra?.repo_path, null);
+    const [name, checkout] = [laneDb(3), path.resolve(import.meta.dirname, "..")];
+    assert.equal(name, `plania_test_${infer.pathHash(`${checkout}#3`)}`, "the names test/helpers.ts makes");
     // plania is a repo, not a project: the repo is named, the project is null
     const p = infer.ownerOfDatabase(dir, `plania_test_${infer.pathHash(PLANIA)}`, now);
     assert.deepEqual([p.projectId, p.repo, p.extra?.repo_path], [null, "plania", PLANIA]);

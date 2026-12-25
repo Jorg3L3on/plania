@@ -116,7 +116,8 @@ against a stand-in pnpm, with `PLANIA_BOOTSTRAP_SKIP_DEPS=1` so nothing is insta
 `windows-latest` runner removes the runner's own Postgres, runs the real installer (`--from <package> --yes
 --no-open`; Windows PowerShell 5.1 on Windows), checks that `http://localhost:3737/health/ui` answers and
 `/primer-arranque` serves the screen, and runs `pnpm uninstall:plania --delete-data`. It runs
-on pull requests that touch the installers, by hand, and before every release. Claude Code is not on the runners; the
+on pull requests to `main` that touch the installers, by hand, and before every release; a pull request to any other
+branch installs on Linux only (GitHub often has no macOS runner free). Claude Code is not on the runners; the
 install goes on without it, as it does for a person. A macOS runner has 7 GB of memory, under Plania's 8, so the job
 sets `PLANIA_UNSUPPORTED_SKIP_CHECK=memory`: a comma-separated list of machine-check items the install lets
 pass when they are missing. It exists for that job and is read only on a GitHub Actions runner (`GITHUB_ACTIONS=true`),

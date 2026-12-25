@@ -4,7 +4,8 @@
 // Keys (inside a project): ↑ ↓ change project; E Equipo, M Máquinas (and back to the list); Esc steps out
 // (what is open, then the door, then the project back to the stream). PLA-I81-1: the Panel is the project's entry and
 // the list (Todo) one door to its right; 1-7 (the retired tabs) do nothing.
-import { refreshAfter } from "@/lib/refresco";
+import { useLive } from "@/lib/live";
+import { pollMs, refreshAfter } from "@/lib/refresco";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -40,6 +41,7 @@ import { DocHoja, Meta, Pausar, Publicar, Reanudar, type HojaKind } from "@/comp
 import { BorrarProyecto } from "@/components/corriente/hoja-borrar";
 import { pausaDe, pausasWords } from "@/lib/pausas";
 import { listedProjects } from "@/lib/proyectos-visibles";
+import { STREAM_QUERY, readStream } from "@/lib/stream-query";
 import type { PendLinks } from "@/components/corriente/pendiente";
 import { Head } from "@/components/corriente/header";
 import { CnLoading, CnReadError, CnState } from "@/components/corriente/cn-states";
@@ -121,11 +123,12 @@ export const CorrientePage = () => {
   const at = atOf(location.search);
   const now = useMinute();
   const acts = useCorrienteActs();
+  const { connected } = useLive();
   // PLA-74: the last read paints at once while the fresh one loads.
-  const comp = useQuery({ queryKey: ["company"], queryFn: () => api.company().then(keepIt("company")), staleTime: 10_000, refetchInterval: 20_000, placeholderData: () => lastRead<OrgCompany>("company", LAST_READ_MS) });
+  const comp = useQuery({ queryKey: ["company"], queryFn: () => api.company().then(keepIt("company")), staleTime: 10_000, refetchInterval: pollMs(connected, 20_000), placeholderData: () => lastRead<OrgCompany>("company", LAST_READ_MS) });
   // The ideas with their stage and the tickets with their status (GET /api/projects?for=stream): the stream's dots and the totals.
   // PLA-74: the slim read; the full one is 1.3 MB and takes up to 7 s.
-  const summaries = useQuery({ queryKey: ["projects", "stream"], queryFn: () => api.projectsStream().then(keepIt("stream")), staleTime: 15_000, refetchInterval: 30_000, placeholderData: () => lastRead<StreamSummary[]>("stream", LAST_READ_MS) });
+  const summaries = useQuery({ queryKey: STREAM_QUERY, queryFn: readStream, staleTime: 15_000, refetchInterval: 30_000, placeholderData: () => lastRead<StreamSummary[]>("stream", LAST_READ_MS) });
   // The first-delivery guide leads this page until the first task goes out; only the page of every project reads it.
   const enTodos = !at.slug && at.view === "corriente";
   const guia = useQuery({ queryKey: ["guia"], queryFn: api.guia, refetchInterval: 15_000, retry: false, enabled: enTodos });

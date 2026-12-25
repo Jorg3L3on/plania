@@ -14,9 +14,10 @@ export const REFRESH_MS = 1000;
 
 /** The queries a live change touches. Prefix keys: ["project", slug] also refreshes ["project", slug, …]. */
 export function liveKeys(e: LiveChange): QueryKey[] {
+  // The machine job and register/release_footprint tell every screen the inventory changed: about one idle minute in
+  // four. Only Máquina and the inbox's Limpieza count draw it, so the company, the projects and the goals are not read.
+  if (e.type === "footprint") return [["machine"], ["inbox"], ["digest"]];
   const keys: QueryKey[] = [["projects"], ["goals"], ["project", e.project], ["inbox"], ["company"], ["digest"], ["company-ficha", e.project]];
-  // The machine job and register/release_footprint tell every screen the inventory changed.
-  if (e.type === "footprint") keys.push(["machine"]);
   // PLA-I66-1: a project logo may have changed (a new version found in its repo).
   if (e.type === "project") keys.push(["logos"], ["marca", e.project]);
   // PLA-273: a release merged, shipped or recorded is a project-wide event: the Panel's production stop and
@@ -26,6 +27,11 @@ export function liveKeys(e: LiveChange): QueryKey[] {
   if (e.key) keys.push(["task", e.project, e.key], ["idea", e.project, e.key]);
   return keys;
 }
+
+/** While the live stream is up a change names its queries, so a page's own clock is only the safety net for what no
+ *  event says (a time that passed): never more often than this. With the stream down it keeps its own pace. */
+export const LIVE_POLL_MS = 60_000;
+export const pollMs = (live: boolean, ms: number): number => (live ? Math.max(ms, LIVE_POLL_MS) : ms);
 
 export type Timer = { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void };
 const REAL: Timer = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };

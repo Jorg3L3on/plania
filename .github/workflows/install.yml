@@ -8,7 +8,8 @@ name: Install from zero
 # for a person. A macOS runner has 7 GB of memory, under the 8 Plania asks for: PLANIA_UNSUPPORTED_SKIP_CHECK=memory
 # lets the gate pass that one item. It is for this job only and unsupported for users.
 # PLA-210: no longer on every push to a work branch (six minutes on three systems for changes that rarely touch the
-# installer). It runs on pull requests that touch the install paths below, by hand, and before every release.
+# installer). It runs on pull requests that touch the install paths below (Linux only unless they go to main), by hand,
+# and before every release.
 on:
   pull_request:
     paths:
@@ -64,7 +65,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # A pull request to a work branch installs on Linux only; one to main, a run by hand and a release install on
+        # all three. The path filter reads the pull request's whole diff, so every push to a long one ran them all, and
+        # GitHub had no macOS runner to give: jobs waited 15 minutes, were dropped, and failed the check.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:

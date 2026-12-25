@@ -17,6 +17,7 @@ import { SCREEN_PATHS } from "@/lib/pantalla";
 import { Paleta, PedirFlotante, useAbrirPaleta, useAtajoPaleta } from "@/components/paleta/paleta";
 import { navItems } from "@/lib/compania";
 import { listedProjects } from "@/lib/proyectos-visibles";
+import { STREAM_QUERY, readStream } from "@/lib/stream-query";
 import { ThemeChoices } from "@/components/theme-toggle";
 import { api, screenApi } from "@/lib/api";
 import { disablePush, enablePush, PushError, pushHint, pushStatus, type PushStatus } from "@/lib/push";
@@ -210,8 +211,10 @@ export function AppShell() {
   const counts = { inbox: inbox.data?.count ?? 0, chores: inbox.data?.chores ?? 0 };
   // ADR 0008: the Pedir palette, from every screen (⌘K / Ctrl+K, `/`, or the floating button). It exists once there is a
   // project to ask; its projects are the ones Proyectos lists, its screens the main nav.
-  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
-  const proyectos = useMemo(() => listedProjects(projects.data ?? []).map((p) => ({ slug: p.slug, title: p.title })), [projects.data]);
+  // Only their slug and title, so the slim read (PLA-74), the one Proyectos keeps: this runs on every page and again on
+  // every live change, and the full one builds each project's whole digest.
+  const projects = useQuery({ queryKey: STREAM_QUERY, queryFn: readStream, staleTime: 15_000 });
+  const proyectos = useMemo(() => listedProjects(projects.data ?? []).map((p) => ({ slug: p.slug, title: p.title ?? p.slug })), [projects.data]);
   const pantallas = useMemo(() => navItems(), []);
   const [paleta, setPaleta] = useState(false);
   const [borrador, setBorrador] = useState(false);

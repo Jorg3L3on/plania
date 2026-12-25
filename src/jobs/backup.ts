@@ -93,15 +93,18 @@ export function dumpTo(pgDump: string, url: string, file: string): Promise<void>
     const child = spawn(pgDump, ["--no-owner", url], { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     child.stderr.on("data", (d) => (stderr += String(d)));
-    const written = pipeline(child.stdout, createGzip(), createWriteStream(file));
-    let exit: number | null | undefined;
-    child.on("error", reject);
+    const out = createWriteStream(file);
+    const written = pipeline(child.stdout, createGzip(), out);
+    // Said only once the file is closed: it may still be opening when pg_dump does not start, and then the caller's
+    // cleanup would run first and an empty file stay behind.
+    const fail = (e: unknown) => {
+      if (out.closed) return reject(e);
+      out.once("close", () => reject(e));
+      out.destroy();
+    };
+    child.on("error", fail);
     child.on("close", (code) => {
-      exit = code;
-      written.then(
-        () => (exit === 0 ? resolve() : reject(new Error(stderr.trim().split("\n").pop() || `pg_dump exited ${exit}`))),
-        reject,
-      );
+      written.then(() => (code === 0 ? resolve() : fail(new Error(stderr.trim().split("\n").pop() || `pg_dump exited ${code}`))), fail);
     });
   });
 }
