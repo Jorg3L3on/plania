@@ -35,18 +35,8 @@ jobs:
       - name: Postgres
         uses: ./.github/actions/postgres
 
-      - name: Set up pnpm
-        # Reads the version from "packageManager" in package.json.
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
+      - name: Set up
+        uses: ./.github/actions/setup
 
       # PLA-I98-1: oxlint (type-aware) against config/lint-baseline.json, which may only shrink. Seconds.
       - name: Lint
@@ -55,12 +45,6 @@ jobs:
       # Both type-checks, then the screen into dist/ui, as a release does.
       - name: Build
         run: pnpm build
-
-      - name: Git identity for tests that commit
-        run: |
-          git config --global user.name "plania-ci"
-          git config --global user.email "ci@plania.invalid"
-          git config --global init.defaultBranch main
 
       # PLA-210: only the files in test/critical.txt. The full suite is `pnpm test` (local) and full.yml.
       - name: Critical tests
@@ -85,27 +69,11 @@ jobs:
       - name: Postgres
         uses: ./.github/actions/postgres
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      # The fixture app's repos commit and merge with real git (test/canary/fixture.ts, fake-github.ts).
-      - name: Git identity for the fixture repos
-        run: |
-          git config --global user.name "plania-ci"
-          git config --global user.email "ci@plania.invalid"
-          git config --global init.defaultBranch main
+      - name: Set up
+        uses: ./.github/actions/setup
 
       - name: Canary
         run: >-
           node --import tsx --test --test-force-exit --test-timeout=300000
           --test-reporter=spec --test-reporter-destination=stdout
-          test/canary.test.ts
+          test/canary*.test.ts

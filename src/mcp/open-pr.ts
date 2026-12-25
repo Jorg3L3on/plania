@@ -43,8 +43,8 @@ const numberOf = (url: string): number | null => {
 };
 const refuse = (reason: string, extra: Record<string, unknown> = {}) => new ToolError("OPEN_PR_REFUSED", { reason, ...extra });
 
-async function gh(run: GhRun, step: string, args: string[]): Promise<string> {
-  const r = await run(args);
+async function gh(run: GhRun, step: string, args: string[], sent?: ReturnType<GhRun>): Promise<string> {
+  const r = await (sent ?? run(args));
   if (!r.ok) throw new ToolError("OPEN_PR_FAILED", { step, output: r.stderr.slice(0, 500) });
   return r.stdout.trim();
 }
@@ -72,6 +72,16 @@ export async function openPr(db: Db, input: OpenPrInput, ctx: Ctx, deps: { gh?: 
   // from its published branch, so that is where the PR goes (merging it stays the owner's).
   const roles = await branchRoles(db, p);
   const trunk = roles.model === "trunk" && roles.integration === null;
+  // Each read of GitHub is a round trip of about 0.7 s and none of these needs another's answer, so they go out
+  // together; their answers are looked at in the order they always were. A ticket that has its PR asks only for the PR.
+  const listArgs = ["pr", "list", "--repo", repo, "--head", head, "--state", "open", "--json", "url,number,baseRefName", "--limit", "1"];
+  const compareArgs = (b: string) => ["api", `repos/${repo}/compare/${encodeURIComponent(b)}...${encodeURIComponent(head)}`, "--jq", ".ahead_by"];
+  const send = (args: string[]) => {
+    const sent = run(args);
+    sent.catch(() => undefined); // read below, or not needed after a refusal
+    return sent;
+  };
+  const asked = !isProtected(base) || trunk ? { base, list: send(listArgs), compare: t.prUrl ? null : send(compareArgs(base)) } : null;
   if (trunk && !parent?.baseBranch?.trim() && p.settings?.start_branch === undefined) {
     const has = await run(["api", `repos/${repo}/branches/${encodeURIComponent(base)}`, "--jq", ".name"]);
     if (!has.ok && /404|not found/i.test(has.stderr)) base = roles.published;
@@ -97,13 +107,13 @@ export async function openPr(db: Db, input: OpenPrInput, ctx: Ctx, deps: { gh?: 
   if (other) throw refuse("branch_of_other_ticket", { head, other: other.key });
 
   // An open PR from this head already: hand it back.
-  const listed = await gh(run, "list", ["pr", "list", "--repo", repo, "--head", head, "--state", "open", "--json", "url,number,baseRefName", "--limit", "1"]);
+  const listed = await gh(run, "list", listArgs, asked?.list);
   const open = (JSON.parse(listed || "[]") as { url: string; number: number; baseRefName: string }[])[0];
   let url: string;
   let created = false;
   if (open) url = open.url;
   else {
-    const cmp = await run(["api", `repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, "--jq", ".ahead_by"]);
+    const cmp = await ((asked?.base === base && asked.compare) || run(compareArgs(base)));
     if (!cmp.ok) {
       // Only a head GitHub does not have is not_pushed; anything else (a missing base, a timeout, a token) says so.
       const pushed = await run(["api", `repos/${repo}/branches/${encodeURIComponent(head)}`, "--jq", ".name"]);

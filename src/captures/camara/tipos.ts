@@ -60,6 +60,9 @@ export interface BrowserPage {
   /** PLA-398: what the same address says to a visitor with no session, in a window of its own: nothing this page holds is
    *  touched. Null when it did not open. Optional for fakes. */
   signedOut?<T>(url: string, expression: string, timeoutMs?: number): Promise<T | null>;
+  /** Another window of this browser at size v, signed in as this one is, to photograph two sizes at once. The caller
+   *  closes it. Optional for fakes. */
+  beside?(v: Viewport): Promise<Browser>;
 }
 export interface Browser {
   page: BrowserPage;

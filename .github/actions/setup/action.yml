@@ -1,0 +1,27 @@
+name: Set up Node, pnpm and the packages
+description: >-
+  What every job of ci.yml and full.yml needs after its checkout: the pnpm that package.json names, Node 22, the
+  packages, and a git identity for the tests that commit.
+runs:
+  using: composite
+  steps:
+    # corepack ships with the runner's Node and reads "packageManager" in package.json. pnpm/action-setup installs one
+    # pnpm with npm to install the other: 7 s in every job, against 1 to 2.
+    - shell: bash
+      run: |
+        corepack enable pnpm
+        pnpm --version
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - shell: bash
+      run: |
+        git config --global user.name "plania-ci"
+        git config --global user.email "ci@plania.invalid"
+        git config --global init.defaultBranch main
