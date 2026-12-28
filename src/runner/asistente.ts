@@ -42,7 +42,7 @@ export const ASISTENTE_WORDS = defineWords({
     stuck: (key: string, name: string, hours: number | null, more: number) =>
       `${key} (${name}) está atascada: ${hours != null ? `${hours} h` : "mucho"} en curso sin movimiento${more > 0 ? ` (y ${more} más)` : ""}.`,
     failedTwice: (agent: string, where: string, sig: string) => `${agent} falló dos veces igual en ${where}: ${sig}.`,
-    companyPaused: "La compañía está en pausa: no arranca ninguna corrida.",
+    companyPaused: "Plania está en pausa: no arranca ninguna corrida.",
     allPaused: "Todos los proyectos están en pausa: no arranca ninguna corrida.",
     project: ["proyecto", "proyectos"] as [string, string],
     running: (count: string, names: string) => `Corren ${count}: ${names}.`,
@@ -64,7 +64,7 @@ export const ASISTENTE_WORDS = defineWords({
     stuck: (key: string, name: string, hours: number | null, more: number) =>
       `${key} (${name}) is stuck: ${hours != null ? `${hours} h` : "a long time"} in progress with no movement${more > 0 ? ` (and ${more} more)` : ""}.`,
     failedTwice: (agent: string, where: string, sig: string) => `${agent} failed twice the same way on ${where}: ${sig}.`,
-    companyPaused: "The company is paused: no run starts.",
+    companyPaused: "Plania is paused: no run starts.",
     allPaused: "Every project is paused: no run starts.",
     project: ["project", "projects"] as [string, string],
     running: (count: string, names: string) => `${count} running: ${names}.`,

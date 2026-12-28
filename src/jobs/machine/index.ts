@@ -314,7 +314,8 @@ export async function machineInventory(db: Db, machine?: string) {
 export function machineTotals(items: { kind: string; state: string; details: Record<string, unknown> }[]) {
   const live = items.filter((i) => i.state !== "gone" && i.state !== "ghost");
   return {
-    servers: live.filter((i) => i.kind === "server").length,
+    // PLA-I126-1: one program that opens twelve ports is one server.
+    servers: new Set(live.filter((i) => i.kind === "server").map((i, n) => (i.details.pid ? `pid:${Number(i.details.pid)}` : `row:${n}`))).size,
     databases: live.filter((i) => i.kind === "database").length,
     worktree_kb: live.filter((i) => i.kind === "worktree").reduce((n, i) => n + (Number(i.details.size_kb) || 0), 0),
     orphan: items.filter((i) => i.state === "orphan").length,

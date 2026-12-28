@@ -9,14 +9,14 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Word | Meaning |
 |---|---|
 | Owner (Jorge) | The person the plan belongs to. He decides, approves and ships; agents never do that for him. |
-| Roster | The company's list of agents and people. |
+| Roster | Plania's list of agents and people. |
 | Product owner (PO) | The agent that shapes ideas, writes plans and proposes options for one project. |
 | Research | The agent that investigates an idea before it is designed. |
 | Artist | The agent that designs an idea and shows it in frames. |
 | Taller | The builder: the agent that writes the code for a ticket and hands it over as a delivery. |
 | QA | The agent that reviews a delivery in a session that did not see it being built. |
 | Seguridad, Copy, Marketing, Data | Specialist agents a project can add to its team. |
-| Asistente | The company's chief of staff: it routes the owner's requests across projects. It has no page: a request without a project goes to it from Pedir, its questions wait in Te toca, and its notices are in the Brief. |
+| Asistente | Plania's chief of staff: it routes the owner's requests across projects. It has no page: a request without a project goes to it from Pedir, its questions wait in Te toca, and its notices are in the Brief. |
 | Function (planner, worker, verifier, tender) | The four seats a project can work with instead of the ten roles («Cuatro funciones»): the planner shapes and splits the work, the worker builds it, the verifier reviews without having seen the build, the tender does the scheduled upkeep. |
 | Borrador (sketch) | One of up to three throwaway versions of an idea the owner asks for at once («Tres borradores»), built on a cheaper model in a sealed copy that reaches no key, no real data and nothing that lands; he keeps one with pins and the others are thrown away. Risky work and work with no screen get «Qué va a pasar» instead: what changes, the worst case and how to undo it. See docs/sketches.md. |
 
@@ -27,7 +27,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Project | One product, with its own plan, team, rules and thread. |
 | Goal | What a project is trying to achieve, and why. A company goal has project goals under it; a project goal may serve several. |
 | Goal level | Urgente, Importante or Normal, set by the owner. A project goal takes the higher of its own and its company goals' (ADR 0025). |
-| Main goal | A project's first active goal in the order of ADR 0025: the one agents are told about and Compañía shows. |
+| Main goal | A project's first active goal in the order of ADR 0025: the one agents are told about and the screen shows. |
 | Idea | A request still being shaped, not yet built. |
 | Stage | Where an idea is: idea, research, design, planning, ready. It moves one step at a time. |
 | Stage doc | The document a stage must produce before the idea can move on: Idea, Research, Design, Plan. |
@@ -61,9 +61,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Antes de empezar | Te toca's first pile: what he decides before work starts («Qué va a pasar», sketches). |
 | Listo para ver | Te toca's second pile: finished work to look at and accept or send back. |
 | Siempre me pregunta | Te toca's third pile: what never goes in on its own (payments, deleting data, sign-in, releases), publishing, undo and other questions. |
-| Parar todo | The header's stop button: pauses the company, stops every run and «Pensarlo mejor», and says who was doing what. «Reanudar» restarts none of them. |
+| Parar todo | The header's stop button: pauses Plania, stops every run and «Pensarlo mejor», and says who was doing what. «Reanudar» restarts none of them. |
 | Bandeja | The inbox: the list of what waits on the owner. |
-| Thread | The conversation where a project's agents report and the owner answers. The company thread is the Asistente's. |
+| Thread | The conversation where a project's agents report and the owner answers. The thread of no project is the Asistente's. |
 
 ## Building and delivering
 
@@ -124,9 +124,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Word | Meaning |
 |---|---|
 | Proyectos | The home screen: every project's work by stage, what waits on the owner, what the Mac is running. |
-| La corriente | The company screen: every project's work as a stream, by stage. |
-| Compañía | The company view, where the threads and the teams are. |
-| Piso (floor) | One project's level in the company view. |
+| La corriente | The main screen: every project's work as a stream, by stage. |
+| Compañía | An old name for the main screen. The screen no longer says it: what starts and stops is «Plania», and what every project inherits is «general». The code and stored notes still say `company`. |
+| Piso (floor) | One project's level in the main screen. |
 | Lane | One row of the board per open initiative, always with the same five columns. |
 | Sueltos | The lane for tickets that belong to no initiative. |
 | Hoy | What changed since the owner last looked. |
@@ -137,7 +137,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Readiness | Whether a project can be picked up right now: ready, caution, blocked, or nothing to resume. |
 | Digest | What changed since a given moment, per project. |
 | Buzón | The first stop of La corriente: where a pedido lands before anyone shapes it. |
-| Plomería | The machine's plumbing on one page: whether the company runs, the plan's brake, what the models spent, the switches per project, the last runs, the language, and what agents have running and stored on the Mac. |
+| Plomería | What is under the work, on one page: whether Plania can work, what each project is doing, the plan's brake, what the Mac holds, and the few settings of the runs. «Limpiar» (`/machine/limpiar`) deletes the working copies nobody uses. |
 | Docs del proyecto | A project's own docs, in Ajustes: the three context notes every run reads, and the library the team looks up. Archivo, which listed every doc, is gone (PLA-135). |
 | Tablero | The board of one project's work, by stage; also the building's switchboard of apps on Máquinas. |
 | Ficha | The card of one thing (pedido, idea, initiative, ticket) with everything about it, opened from any list. |

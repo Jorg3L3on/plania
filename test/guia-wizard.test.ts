@@ -180,7 +180,7 @@ test("wizard step 3: «Estado del proyecto» with its badge, the start that fold
   const w = primeraEntregaWords("es").asistente;
   assert.equal(w.iniciarTitulo, "Estado del proyecto");
   assert.deepEqual([w.enPausa, w.activo, w.iniciar], ["En pausa", "Activo", "Iniciar proyecto"]);
-  assert.equal(w.iniciarCuerpo("CV"), "El proyecto CV y su compañía ya están configurados y listos para iniciar su ejecución.");
+  assert.equal(w.iniciarCuerpo("CV"), "El proyecto CV y su equipo ya están configurados y listos para iniciar su ejecución.");
   assert.equal(w.tareaTitulo, "Define una primera tarea");
   assert.equal(w.tareaCuerpo, "Establece una tarea sencilla y corta que permita completar una primera ejecución. El ejemplo puede modificarse.");
   const src = readFileSync(new URL("../ui/src/components/home/guia-wizard.tsx", import.meta.url), "utf8");

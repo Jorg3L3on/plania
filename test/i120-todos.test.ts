@@ -83,7 +83,7 @@ test("PLA-I120-2: with the company stopped nothing can be started, what he can a
   assert.equal(itemOf(t, "FIL-IDEA9").kind, "wait");
   assert.equal(itemOf(t, "FIL-IDEA9").sub, "Lista: empieza al reanudar");
   assert.ok(t.active[0].items.every((i: J) => !i.start));
-  assert.equal(t.headline.now, "La compañía está detenida.");
+  assert.equal(t.headline.now, "Plania está detenida.");
   const out = page(t, { stopped: { busy: false, onResume: () => {} } });
   assert.equal((out.match(/data-control="reanudar-compania"/g) ?? []).length, 1);
   assert.ok(!out.includes("data-start="));

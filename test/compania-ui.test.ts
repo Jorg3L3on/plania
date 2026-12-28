@@ -70,7 +70,7 @@ const noMoney = (s: string) => assert.equal(/\$|USD|usd/.test(s), false, "no mon
 test("Máquina plumbing: the week's tokens per project and for Asistente with no limit, guard, switches, log; tokens only", () => {
   const out = page(plumbing());
   assert.deepEqual([...out.matchAll(/data-block="([^"]+)"/g)].map((m) => m[1]), ["tokens", "guardia", "interruptores", "bitacora"]);
-  for (const t of ["Tokens esta semana", "sin límite", "Asistente", "180k", "Mianovia", "1.18M", "1.64M", "Guardia del plan", "Ventana de 5 h del plan", "41%", "En marcha", "Tope: 2 a la vez · 1 en espera", "14:32", "Detener la compañía", "Bitácora de corridas", "MIA-I4-1", "falló", "64k tok"]) {
+  for (const t of ["Tokens esta semana", "sin límite", "Asistente", "180k", "Mianovia", "1.18M", "1.64M", "Guardia del plan", "Ventana de 5 h del plan", "41%", "En marcha", "Tope: 2 a la vez · 1 en espera", "14:32", "Detener Plania", "Bitácora de corridas", "MIA-I4-1", "falló", "64k tok"]) {
     assert.ok(out.includes(t), t);
   }
   assert.equal(/Presupuesto|Por rol|Product owners|Límite de Taller|Subir límite| \/ \d/.test(out), false, "no budgets or limits");
@@ -104,19 +104,19 @@ test("PLA-25: the Guardia block has a switch to go on past the guard, saying so 
 
 test("5b unknown plan usage reads as high", () => {
   const unknown = page(plumbing({ plan: { five_hour_pct: null, state: "unknown" } }));
-  assert.ok(unknown.includes("Desconocido = alto"));
+  assert.ok(unknown.includes("Mientras tanto no arranca nada nuevo"));
 });
 
-test("5e company stopped: grey banner, nothing runs, Reanudar la compañía, a project's own pause kept", () => {
+test("5e company stopped: grey banner, nothing runs, Reanudar Plania, a project's own pause kept", () => {
   const out = page(plumbing({
     company: { paused: true, paused_at: "2026-11-08T16:42:00Z" },
     projects: [project("mianovia", "Mianovia", 10), project("zigzag", "ZigZag", 0, true)],
     runs: { live: [], queued: [] },
   }));
   assert.ok(out.includes('data-banner="paused"'));
-  assert.ok(out.includes("La compañía está detenida · desde 10:42, por ti"));
-  assert.ok(out.includes("Nada corre: la compañía está detenida."));
-  assert.ok(out.includes("Reanudar la compañía"));
+  assert.ok(out.includes("Plania está detenida · desde 10:42, por ti"));
+  assert.ok(out.includes("Nada corre: Plania está detenida."));
+  assert.ok(out.includes("Reanudar Plania"));
   assert.ok(out.includes("en pausa"));
   assert.equal(out.includes('data-banner="budget"'), false);
 });

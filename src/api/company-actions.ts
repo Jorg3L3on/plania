@@ -50,7 +50,7 @@ export async function projectPo(db: Db, project: { id: string; slug: string }): 
 // is unchanged.
 export const ACTION_WORDS = defineWords({
   es: {
-    companyPaused: "La compañía está detenida.",
+    companyPaused: "Plania está detenida.",
     projectPaused: "El proyecto está en pausa: reanúdalo primero.",
     noPo: "Este proyecto no tiene un PO que corra en Claude Code.",
     noTicket: "Ese ticket no está en el proyecto.",
@@ -62,7 +62,7 @@ export const ACTION_WORDS = defineWords({
     orderTaken: "Ese pedido ya no espera a nadie.",
   },
   en: {
-    companyPaused: "The company is stopped.",
+    companyPaused: "Plania is stopped.",
     projectPaused: "The project is paused: resume it first.",
     noPo: "This project has no PO that runs in Claude Code.",
     noTicket: "That ticket is not in the project.",
@@ -145,7 +145,7 @@ export async function createPoTicket(
   project: { slug: string },
   po: Agent,
   text: string,
-  from = "Compañía",
+  from = "la pantalla",
   kind: OrderKind | null = null,
   now = false,
 ): Promise<{ key: string; title: string; wake: "queued" | "busy" | "off" }> {
@@ -205,7 +205,7 @@ export async function askPo(db: Db, slug: string, text: string, opts: { kind?: O
     const made = await createPoIdea(db, g.project.slug, g.po, text);
     return { key: made.key, title: made.title, po: g.po.slug, mode: "forma", wake: made.wake, woke: null, ...(noGoal ? { hold: "no_goal" as const } : {}) };
   }
-  const made = await createPoTicket(db, g.project, g.po, text, "Compañía", opts.kind ?? null, opts.mode === "ya" || !!opts.now);
+  const made = await createPoTicket(db, g.project, g.po, text, "la pantalla", opts.kind ?? null, opts.mode === "ya" || !!opts.now);
   if (noGoal) return { key: made.key, title: made.title, po: g.po.slug, mode: "ya", wake: made.wake, woke: opts.now || opts.mode === "ya" ? { woke: false, reason: "no_goal", ticket: made.key, summary: "" } : null, hold: "no_goal" };
   // NEWPROJ-5: the answer leaves as soon as the ticket exists. Starting the PO's run (a worktree, the prompt, the
   // process) took eleven seconds in the new-project trial, and a run that cannot start ends on its own run row, which

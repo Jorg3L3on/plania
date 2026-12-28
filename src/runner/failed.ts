@@ -188,7 +188,7 @@ export const FAILED_WORDS = defineWords({
     twicePo: (agent: string, why: string) => `${agent} falló dos veces seguidas en este paso (${why}). PO lo revisa: lo replantea o lo devuelve con indicaciones. Todavía no te necesita.`,
     // PLA-I103-8: the model declined the step; it is not retried by itself.
     refused: (agent: string, category: string | null) => `El modelo de ${agent} se negó a seguir con este paso${category ? ` (categoría: ${category})` : ""}. Plania no lo reintenta solo, porque se negaría otra vez. Revisa cómo está escrito el paso o cambia el modelo del puesto; cuando marques esto como hecho, lo retoma.`,
-    stopped: { budget: ["se acabó el presupuesto semanal", "se retoma enseguida: ya no hay límite semanal"], switch: ["el proyecto o la compañía se pusieron en pausa", "se retoma al reanudar"] } as Record<string, [string, string]>,
+    stopped: { budget: ["se acabó el presupuesto semanal", "se retoma enseguida: ya no hay límite semanal"], switch: ["el proyecto o Plania se pusieron en pausa", "se retoma al reanudar"] } as Record<string, [string, string]>,
     resumable: "queda listo para retomarse",
     stoppedNote: (agent: string, why: string, then: string) => `La corrida de ${agent} se detuvo: ${why}. Plania liberó el ticket; ${then}.`,
   },
@@ -198,7 +198,7 @@ export const FAILED_WORDS = defineWords({
     twice: (agent: string, why: string) => `${agent} failed twice in a row on this step (${why}). Check what stops it; when you mark this done, it picks it up again.`,
     twicePo: (agent: string, why: string) => `${agent} failed twice in a row on this step (${why}). The product owner is looking at it: re-planning it or sending it back with directions. It does not need you yet.`,
     refused: (agent: string, category: string | null) => `${agent}'s model declined to go on with this step${category ? ` (category: ${category})` : ""}. Plania does not retry it by itself, because it would decline again. Check how the step is written or change the seat's model; when you mark this done, it picks it up again.`,
-    stopped: { budget: ["the weekly budget ran out", "it picks up again right away: there is no weekly limit any more"], switch: ["the project or the company was paused", "it picks up again on resume"] } as Record<string, [string, string]>,
+    stopped: { budget: ["the weekly budget ran out", "it picks up again right away: there is no weekly limit any more"], switch: ["the project or Plania was paused", "it picks up again on resume"] } as Record<string, [string, string]>,
     resumable: "it is ready to pick up again",
     stoppedNote: (agent: string, why: string, then: string) => `${agent}'s run stopped: ${why}. Plania freed the ticket; ${then}.`,
   },

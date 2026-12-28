@@ -115,14 +115,14 @@ test("F6: one resume for both pauses, in the guide and on the project page", () 
   assert.equal(pausas.pausaDe(false, true), "proyecto");
   assert.equal(pausas.pausaDe(false, false), null);
   const es = pausas.pausasWords("es");
-  assert.equal(es.ambasBoton("Ejemplo"), "Reanudar la compañía y Ejemplo");
-  assert.equal(es.ambasAviso("Ejemplo"), "La compañía y Ejemplo están en pausa: nada arranca.");
-  assert.equal(pausas.pausasWords("en").ambasBoton("Example"), "Resume the company and Example");
+  assert.equal(es.ambasBoton("Ejemplo"), "Reanudar Plania y Ejemplo");
+  assert.equal(es.ambasAviso("Ejemplo"), "Plania y Ejemplo están en pausa: nada arranca.");
+  assert.equal(pausas.pausasWords("en").ambasBoton("Example"), "Resume Plania and Example");
 
   const read = { visible: true, proyecto: { slug: "ejemplo", title: "Ejemplo" }, maquina: "lista", company_paused: true, project_paused: true, iniciado: false, pedido: false, plan: "nada", entrega: "nada", fallo: null, est_pct_per_run: 3 } as const;
   const paso = guia.pasosDe(read, "en")[2]!;
   assert.equal(paso.accion, "reanudar");
-  assert.equal(paso.texto, "The company and Ejemplo start paused. «Start the project» starts both with one button.");
+  assert.equal(paso.texto, "Plania and Ejemplo start paused. «Start the project» starts both with one button.");
   assert.deepEqual(guia.aReanudar(read), { project: "ejemplo", company: true });
   assert.deepEqual(guia.aReanudar({ ...read, project_paused: false }), { project: null, company: true });
   assert.equal(guia.pasosDe({ ...read, proyecto: null }, "es")[2]!.accion, undefined, "no project yet: nothing to resume in place");

@@ -1,6 +1,6 @@
 // PLA-I2-6: Plomería's «Cada corrida» block: the turns, minutes and rest between runs every run meets. Each field saves
-// alone (PUT /api/company/settings). Wording and bounds: @/lib/limites-corrida. Night look (board Plomeria): one glass
-// card, the three fields side by side, a field out of range drawn red with what it takes.
+// alone (PUT /api/company/settings). Wording and bounds: @/lib/limites-corrida. PLA-I126-2: it opens inside Plomería's fold,
+// which carries its title: the three fields side by side, a field out of range drawn red with what it takes.
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -48,8 +48,7 @@ const Fila = ({ k, value, canEdit, onSaved }: { k: LimiteCorrida; value: number;
 export const LimitesCorrida = ({ settings, canEdit, onSaved }: { settings: Record<LimiteCorrida, number>; canEdit: boolean; onSaved: () => void }) => {
   const w = words(LIMITES_WORDS);
   return (
-    <section className="mqn-card mqn-sec" aria-label={w.titulo} data-block="cada-corrida">
-      <h2 className="mqn-h3">{w.titulo}</h2>
+    <section className="mqn-col" style={{ gap: 12 }} aria-label={w.titulo} data-block="cada-corrida">
       <p className="mqn-note">{w.texto}</p>
       <div className="mqn-pl-limits">
         {(Object.keys(limitesCorrida()) as LimiteCorrida[]).map((k) => (

@@ -49,7 +49,7 @@ agent dashboard.
   they last looked.
 - **Where work happens.** Runs are headless `claude -p` sessions on the same machine; code lives in the owner's git
   repos and GitHub; test copies of an app start on the Mac from the sandbox branch or a delivery.
-- Terms the screen uses (Te toca, Bandeja, La corriente, Compañía, Plomería, Taller, Asistente, Pedir, Ficha…) are
+- Terms the screen uses (Te toca, Bandeja, La corriente, Plomería, Taller, Asistente, Pedir, Ficha…) are
   defined in [GLOSSARY.md](GLOSSARY.md); which keep their Spanish form in English is in
   [docs/screen-words.md](docs/screen-words.md).
 

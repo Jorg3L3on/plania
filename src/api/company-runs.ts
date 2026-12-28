@@ -5,7 +5,7 @@
 //                                              freed and the ticket notes who stopped it. The project keeps running.
 //   POST /api/company/runs/:id/resume          Seguir: the same agent is woken again on the same ticket.
 //   POST /api/company/projects/:slug/tasks/:key/note {text}   Decirle algo: a note the agent reads at its next step.
-//                  It starts "De Compañía:", never "Owner:" (that prefix turns a note into a step for the owner).
+//                  It starts "De la pantalla:", never "Owner:" (that prefix turns a note into a step for the owner).
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, events, projects, tasks } from "../db/schema.js";
@@ -38,10 +38,10 @@ export const COMPANY_RUNS_WORDS = defineWords({
     noRun: "Esa corrida no existe.",
     ended: "Esa corrida ya terminó.",
     notHere: "Esa corrida no corre en esta máquina.",
-    stoppedNote: (agent: string) => `Se detuvo la corrida de ${agent} desde Compañía.`,
+    stoppedNote: (agent: string) => `Se detuvo la corrida de ${agent} desde la pantalla.`,
     notStopped: "Solo una corrida detenida se retoma.",
     noTicket: "Ese ticket no está.",
-    fromCompany: (text: string) => `De Compañía: ${text}`,
+    fromCompany: (text: string) => `De la pantalla: ${text}`,
   },
   en: {
     doing: {
@@ -60,10 +60,10 @@ export const COMPANY_RUNS_WORDS = defineWords({
     noRun: "That run does not exist.",
     ended: "That run already ended.",
     notHere: "That run is not running on this machine.",
-    stoppedNote: (agent: string) => `${agent}'s run was stopped from Compañía.`,
+    stoppedNote: (agent: string) => `${agent}'s run was stopped from the screen.`,
     notStopped: "Only a stopped run can be resumed.",
     noTicket: "That ticket is not here.",
-    fromCompany: (text: string) => `From Compañía: ${text}`,
+    fromCompany: (text: string) => `From the screen: ${text}`,
   },
 });
 const rw = () => say(COMPANY_RUNS_WORDS);

@@ -23,6 +23,7 @@ import { bus } from "../events.js";
 import { backupFindings, backupStatus } from "../jobs/backup.js";
 import { recheckGithubProject, recheckRelease } from "../jobs/github.js";
 import { machineInventory, machineTotals, thisMachine } from "../jobs/machine/index.js";
+import { deleteCopy, limpiezaRead, stopServer } from "../maquinas/limpieza.js";
 import { ownerReleaseFootprint } from "../mcp/footprint.js";
 import { delegationEnabled, markDelegatedReviewed, setDelegationEnabled } from "../mcp/delegate.js";
 import { resolveHumanAction, SETTLED_STATUSES } from "../mcp/blockers.js";
@@ -742,7 +743,7 @@ api.delete("/push/subscribe", async (c) => {
 
 // What runs and is stored on this machine for agent work (the machine job's footprints plus declarations),
 // every unreleased row of this machine only (PLA-410) with its project, initiative, ticket and session, and the header totals.
-// Read-only: the screen never stops or deletes anything (it may only take a row off the list, PLA-335).
+// Read-only; the screen takes a row off the list (PLA-335) and cleans through /machine/limpieza (PLA-I126-3).
 api.get("/machine", async (c) => {
   const { items, findings, backup, runner } = await withDb(async (db) => {
     const backup = await backupStatus(db);
@@ -768,6 +769,26 @@ api.post("/machine/footprints/:id/release", async (c) => {
   } catch (e) {
     return errorResponse(c, e);
   }
+});
+
+// PLA-I126-3: «Limpiar tu Mac» (src/maquinas/limpieza.ts). Deleting and stopping are the owner's, from the screen: a
+// request with a Bearer token is a bot and is refused, cookie or not.
+const ownerOnly = (c: Context) => (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "") ? c.json({ error: "HUMAN_ONLY", hint: "only the owner cleans the machine, from the screen" }, 403) : null);
+const isId = (id: string) => z.uuid().safeParse(id).success;
+api.get("/machine/limpieza", async (c) => c.json(await withDb((db) => limpiezaRead(db))));
+api.post("/machine/limpieza/:id/borrar", async (c) => {
+  const refused = ownerOnly(c);
+  if (refused) return refused;
+  if (!isId(c.req.param("id"))) return c.json({ error: "INVALID_FILTER" }, 400);
+  const body = await readJson(c, z.object({ stamp: z.string().min(1).max(200) }).strict());
+  if (body instanceof Response) return body;
+  return c.json(await withDb((db) => deleteCopy(db, c.req.param("id"), body.stamp)));
+});
+api.post("/machine/limpieza/:id/detener", async (c) => {
+  const refused = ownerOnly(c);
+  if (refused) return refused;
+  if (!isId(c.req.param("id"))) return c.json({ error: "INVALID_FILTER" }, 400);
+  return c.json(await withDb((db) => stopServer(db, c.req.param("id"))));
 });
 
 // ---- Agent tokens (issued here only; the secret is shown once)

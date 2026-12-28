@@ -409,7 +409,6 @@
   },
   "src/folders.ts": {
     "eslint(no-control-regex)": 1,
-    "knip(exports)": 1,
     "plania(write-through-writetx)": 1
   },
   "src/help-report/index.ts": {
@@ -1405,9 +1404,6 @@
   },
   "ui/src/components/corriente/oficio-refs.tsx": {
     "knip(exports)": 3
-  },
-  "ui/src/components/corriente/plomeria.tsx": {
-    "unicorn(no-useless-spread)": 1
   },
   "ui/src/components/corriente/rio-geo.ts": {
     "knip(exports)": 11

@@ -14,6 +14,7 @@ import { Logo, ScreenHeaderNav, ScreenTabBar, type NavCounts } from "@/component
 import { SCREEN_QUERY } from "@/components/pantalla/header";
 import { useBriefToca } from "@/components/corriente/brief";
 import { SCREEN_PATHS } from "@/lib/pantalla";
+import { INVENTARIO_PATH, LIMPIAR_PATH } from "@/lib/plomeria";
 import { Paleta, PedirFlotante, useAbrirPaleta, useAtajoPaleta } from "@/components/paleta/paleta";
 import { navItems } from "@/lib/compania";
 import { listedProjects } from "@/lib/proyectos-visibles";
@@ -200,7 +201,7 @@ export function AppShell() {
   // PLA-I62: La corriente (Compañía) and Plomería (/machine) too.
   // PLA-I86-11, PLA-I123: Te toca and Brief too. PLA-I125-5: and the live app of a review.
   const path = useLocation().pathname;
-  const fullBleed = [SCREEN_PATHS.compania, "/machine", SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path) || path.startsWith("/ceo/sala/");
+  const fullBleed = [SCREEN_PATHS.compania, "/machine", LIMPIAR_PATH, INVENTARIO_PATH, SCREEN_PATHS.brief, SCREEN_PATHS.teToca].includes(path) || path.startsWith("/ceo/sala/");
   // Te toca's count in the nav: the same read its page shows.
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
   const waiting = screenRead.data?.waiting ?? 0;

@@ -96,7 +96,7 @@ export const IDEA_SCOPE_WORDS = defineWords({
   },
 });
 
-export function ideaScope(sentence: string, from = "Compañía"): string {
+export function ideaScope(sentence: string, from = "la pantalla"): string {
   return say(IDEA_SCOPE_WORDS).scope(sentence, from);
 }
 
@@ -107,7 +107,7 @@ const firstLine = (text: string) => {
 
 // «Darle forma»: the idea and the PO's wake in one write. wake says what happened, as for a ticket (createPoTicket):
 // queued (on this idea), busy (the PO already has a run; it takes the idea when that run ends), off (no wakes).
-export async function createPoIdea(db: Db, slug: string, po: Agent, text: string, from = "Compañía"): Promise<{ key: string; title: string; wake: "queued" | "busy" | "off" }> {
+export async function createPoIdea(db: Db, slug: string, po: Agent, text: string, from = "la pantalla"): Promise<{ key: string; title: string; wake: "queued" | "busy" | "off" }> {
   const sentence = text.trim();
   const p = await findProject(db, slug);
   const title = firstLine(sentence);

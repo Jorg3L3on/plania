@@ -161,11 +161,3 @@ export const projectBrandAccent = (slug: string): string | undefined => {
   const g = logoGradient(logoOf(slug));
   return g ? readableOnDark(g[0]) : PROJECTS[slug]?.accent;
 };
-
-/** The project's two gradient stops (its logo's, else its fallback pair), for bands and stripes. */
-export const projectGradient = (slug: string): [string, string] => {
-  const g = logoGradient(logoOf(slug));
-  if (g) return g;
-  const b = PROJECTS[slug];
-  return b ? [b.from, b.to] : fallbackAccent(slug);
-};

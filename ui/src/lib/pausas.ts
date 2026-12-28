@@ -16,16 +16,16 @@ export function pausaDe(companyPaused: boolean, projectPaused: boolean): Pausa {
 
 export const PAUSAS_WORDS = defineWords({
   es: {
-    ambasAviso: (title: string) => `La compañía y ${title} están en pausa: nada arranca.`,
-    ambasBoton: (title: string) => `Reanudar la compañía y ${title}`,
-    ambasHecho: (title: string) => `La compañía y ${title} ya están andando`,
-    ambasNota: "Este botón reanuda también la compañía, que estaba detenida.",
+    ambasAviso: (title: string) => `Plania y ${title} están en pausa: nada arranca.`,
+    ambasBoton: (title: string) => `Reanudar Plania y ${title}`,
+    ambasHecho: (title: string) => `Plania y ${title} ya están andando`,
+    ambasNota: "Este botón reanuda también a Plania, que estaba detenida.",
   },
   en: {
-    ambasAviso: (title: string) => `The company and ${title} are paused: nothing starts.`,
-    ambasBoton: (title: string) => `Resume the company and ${title}`,
-    ambasHecho: (title: string) => `The company and ${title} are running`,
-    ambasNota: "This button resumes the company too, which was stopped.",
+    ambasAviso: (title: string) => `Plania and ${title} are paused: nothing starts.`,
+    ambasBoton: (title: string) => `Resume Plania and ${title}`,
+    ambasHecho: (title: string) => `Plania and ${title} are running`,
+    ambasNota: "This button resumes Plania too, which was stopped.",
   },
 });
 

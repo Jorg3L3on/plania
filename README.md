@@ -635,7 +635,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `report_tokens` | Record the tokens one agent reports for a task run. |
 | `create_company_project` | Create a project from the company template: paused, plan approval on, its team (product owner, research, artist, taller) and a Playbook doc. |
 | `wake_agent` | Wake one roster agent through its adapter when its heartbeat is due. |
-| `thread_post` | Write a message in a thread the owner reads on Compañía: a reply, a delivered doc, PR or idea, or what you need from them. |
+| `thread_post` | Write a message in a thread the owner reads on the screen: a reply, a delivered doc, PR or idea, or what you need from them. |
 | `answer_consulta` | Answer a question the owner asked about a project with Pedir's Preguntar mode. |
 | `propose_seat` | Propose one more seat for a project's team, with the reason, for the owner to accept or decline on the screen. |
 | `request_connection` | Ask the owner for one more tool for your own seat, with the reason, from Plania's reviewed catalog; the owner accepts or declines it on your sheet. |
@@ -1108,7 +1108,7 @@ system themes. Times arrive as UTC and show in the browser's local time.
   on the screen starts with a release step that ships from the screen (mode `merge`); `pnpm project:add` and
   `create_company_project` add none. No field takes a secret: a token is named by
   its variable (`github.token_env`, `vercel.token_env`), and a value shaped like a token is refused (`SECRET_VALUE`).
-  Each missing item on the readiness list links to its section. Plomería's «Cada corrida» sets the company's
+  Each missing item on the readiness list links to its section. Plomería's «Límites de cada corrida» sets every run's
   `max_turns`, `timeout_minutes` and `cooldown_minutes`.
 
 #### Project settings
@@ -1274,6 +1274,9 @@ signing in answered to the page, in `X-Plania-Page`, or in `?ver=` for the live 
 | `PATCH /api/projects/:slug/tasks/:key` | `{ status?, priority?, note?, version }`, as the owner through `set_task` |
 | `POST /api/projects/:slug/tasks/:key/checks/:n/waive` | `{ reason }` |
 | `GET /api/machine` | What runs and is stored on this machine for agent work: `{ machine, totals, items }`, every unreleased footprint with its project, initiative, ticket, session and any port lease; read-only |
+| `GET /api/machine/limpieza` | The working copies on this machine by what can be done with each (no longer used, look first, in use, Plania's own), with sizes, plus the databases and the servers running |
+| `POST /api/machine/limpieza/:id/borrar` | `{ stamp }`: checks the copy again and deletes it, never by force; its branch stays. The owner's session only (an agent token is `HUMAN_ONLY`) |
+| `POST /api/machine/limpieza/:id/detener` | Stops one project's server after checking that the program is still the same; the owner's session only |
 | `GET /api/inbox?project=` | Everything waiting on the owner: questions, human actions, a release, footprint |
 | `GET /api/tokens`, `POST /api/tokens`, `DELETE /api/tokens/:id` | Agent tokens (the secret is in the create response only) |
 | `GET` / `PUT` / `DELETE /api/light`, `POST /api/light/test` | Plania Light: the address and whether a key is saved (never the key), save `{ url, secret? }` or disconnect from this machine only (`NOT_LOOPBACK`, `LIGHT_SET_IN_ENV`, `LIGHT_SETTINGS_INVALID` with `code`), and one test send |

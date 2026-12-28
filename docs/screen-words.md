@@ -70,7 +70,6 @@ English column is what is written in English sentences around it.
 |---|---|---|
 | Plania | stays | The product. |
 | La corriente | stays | A place name; «the stream» is the gloss in help text. |
-| Compañía | Company | A plain word, not a brand. |
 | Plomería | stays | A place name; «the plumbing» in help text. |
 | Máquinas | Machines | A plain word. |
 | Buzón | Inbox | A plain word. |

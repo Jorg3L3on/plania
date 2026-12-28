@@ -51,9 +51,6 @@ export const MACHINE_PAGE = defineWords({
       otros: { label: "Otros", empty: "Nada más." },
     } as Record<Tab, { label: string; empty: string }>,
     tablist: "Qué ver",
-    /** The one line about the machine that Plomería shows. */
-    macLine: (servers: number, bases: number, size: string, backup: string | null) =>
-      `${servers === 1 ? "1 servidor" : `${servers} servidores`} · ${bases === 1 ? "1 base" : `${bases} bases`} · ${size} en copias de trabajo${backup ? ` · respaldo ${backup}` : ""}`,
     plumbingFailed: "No se pudo cargar la plomería.",
     kicker: "Plomería",
     title: "¿Qué hay corriendo?",
@@ -107,8 +104,6 @@ export const MACHINE_PAGE = defineWords({
       otros: { label: "Other", empty: "Nothing else." },
     },
     tablist: "What to see",
-    macLine: (servers: number, bases: number, size: string, backup: string | null) =>
-      `${servers === 1 ? "1 server" : `${servers} servers`} · ${bases === 1 ? "1 database" : `${bases} databases`} · ${size} in working copies${backup ? ` · backup ${backup}` : ""}`,
     plumbingFailed: "The plumbing could not be loaded.",
     kicker: "Plomería",
     title: "What is running?",
