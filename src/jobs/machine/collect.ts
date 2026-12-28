@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
+import { expandHome } from "../../folders.js";
 import { isRelevantListener, primaryPgPort, type Directory, type Observed, type Repo } from "./infer.js";
 import {
   classifyProc,
@@ -57,11 +58,12 @@ export function groupOf(kind: string, locator: string, details: Record<string, u
 // Each project's repo (settings.local.repo_path, else <root>/<slug> when it exists), then every other
 // git checkout directly under the root, which have no project yet (plania itself): their items
 // carry project_id null and details.repo = the directory name so the screen can still group them.
+// PLA-410: repo_path may start with ~ (the owner types it so); unexpanded, the folder never exists and the project is skipped.
 export function discoverRepos(root: string, projects: { id: string; slug: string; settings: { local?: { repo_path?: string } } }[]): Repo[] {
   const repos: Repo[] = [];
   const used = new Set<string>();
   for (const p of projects) {
-    const repoPath = p.settings.local?.repo_path ?? path.join(root, p.slug);
+    const repoPath = path.resolve(expandHome(p.settings.local?.repo_path || path.join(root, p.slug)));
     if (!existsSync(repoPath) || used.has(repoPath)) continue;
     used.add(repoPath);
     repos.push({ name: path.basename(repoPath), path: repoPath, projectId: p.id, projectSlug: p.slug });

@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { footprints, tasks } from "../db/schema.js";
 import { describeStale, primaryPgPort, spanAgo } from "../jobs/machine/infer.js";
 import type { Finding } from "./audit.js";
+import { sameMachine } from "./footprint-read.js";
 import type { Q } from "./tx.js";
 import { defineWords, say } from "../words.js";
 
@@ -36,7 +37,8 @@ export const FOOTPRINT_WORDS = defineWords({
 // once (the 5-minute collectors can be a tick late), so the baseline gets this much slack.
 export const WATCHING_GRACE_MS = 15 * 60_000;
 
-type Scope = { projectId: string } | { projectless: true };
+// machine: only that machine's rows (PLA-410), so the page's findings match the rows it lists.
+type Scope = { projectId: string } | { projectless: true; machine?: string };
 
 export async function footprintFindings(db: Q, scope: Scope, now = new Date()): Promise<Finding[]> {
   const w = say(FOOTPRINT_WORDS);
@@ -46,7 +48,7 @@ export async function footprintFindings(db: Q, scope: Scope, now = new Date()): 
     .leftJoin(tasks, eq(tasks.id, footprints.taskId))
     .where(and(isNull(footprints.releasedAt), "projectId" in scope ? eq(footprints.projectId, scope.projectId) : isNull(footprints.projectId)))
     .orderBy(footprints.kind, footprints.locator);
-  if (!rows.length) return [];
+  const machine = "machine" in scope ? scope.machine : undefined;
 
   const out: Finding[] = [];
   const hint = (teardown: string, otherwise: string) => teardown || otherwise;
@@ -59,6 +61,7 @@ export async function footprintFindings(db: Q, scope: Scope, now = new Date()): 
   };
 
   for (const { f, key } of rows) {
+    if (machine && !sameMachine(f.machine, machine)) continue;
     if (f.state === "gone" || f.state === "released") continue;
     const label = `${f.kind} ${f.locator}`;
     const d = f.details;
