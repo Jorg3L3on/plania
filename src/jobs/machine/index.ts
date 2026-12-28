@@ -255,6 +255,7 @@ export const machineJob: Job = {
 // visible) with its project slug, ticket key and the initiative above it. For the Machine page and
 // `GET /api/machine`. A server on a port someone leased (lease_resource port:N) carries `lease`,
 // joined at read time so it cannot go stale: the lease's holder, purpose and expiry.
+// machine: only that machine's rows, however its name is spelled (PLA-410: a Mac no longer in use keeps its rows).
 export async function machineInventory(db: Db, machine?: string) {
   const parent = alias(tasks, "parent");
   const rows = await db
@@ -263,8 +264,9 @@ export async function machineInventory(db: Db, machine?: string) {
     .leftJoin(projects, eq(projects.id, footprints.projectId))
     .leftJoin(tasks, eq(tasks.id, footprints.taskId))
     .leftJoin(parent, eq(parent.id, tasks.parentId))
-    .where(machine ? and(isNull(footprints.releasedAt), eq(footprints.machine, machine)) : isNull(footprints.releasedAt))
-    .orderBy(footprints.kind, footprints.locator);
+    .where(isNull(footprints.releasedAt))
+    .orderBy(footprints.kind, footprints.locator)
+    .then((all) => (machine ? all.filter((r) => sameMachine(r.f.machine, machine)) : all));
   const leases = rows.some((r) => r.f.kind === "server")
     ? await db
         .select({ name: resources.name, holder: resources.holder, purpose: resources.purpose, leaseUntil: resources.leaseUntil, project: projects.slug })
