@@ -41,7 +41,7 @@ export async function plomeriaNow(db: Db, weekStart: Date, now = new Date()): Pr
       order by r.queued_at desc limit 500`),
   ]);
 
-  // PLA-412: «Taller Filmia» is Taller where the project is already named.
+  // PLA-412: a seat named after its project («Taller Demo») is just «Taller» where the project is already said.
   const seat = (agent: string, project: string) => (agent.endsWith(` ${project}`) ? agent.slice(0, -project.length - 1) : agent);
   const projects = projectRows.rows.map((p): PlomeriaProyecto => {
     const mine = <T extends { project_id: string }>(rows: T[]) => rows.filter((r) => r.project_id === p.id);
