@@ -741,19 +741,19 @@ api.delete("/push/subscribe", async (c) => {
 // ---- Machine
 
 // What runs and is stored on this machine for agent work (the machine job's footprints plus declarations),
-// every unreleased row with its project, initiative, ticket and session, and the header totals.
+// every unreleased row of this machine only (PLA-410) with its project, initiative, ticket and session, and the header totals.
 // Read-only: the screen never stops or deletes anything (it may only take a row off the list, PLA-335).
 api.get("/machine", async (c) => {
   const { items, findings, backup, runner } = await withDb(async (db) => {
     const backup = await backupStatus(db);
     return {
-      items: await machineInventory(db),
+      items: await machineInventory(db, thisMachine()),
       backup,
       // PLA-I32-6: the runner's plumbing (plan guard, switches, runs, log).
       runner: await plumbing(db),
       // What no project audit can hold: rows without a project (Plania's own repo, shared servers, nobody's),
       // and the nightly backup.
-      findings: [...backupFindings(backup), ...(await footprintFindings(db, { projectless: true }))],
+      findings: [...backupFindings(backup), ...(await footprintFindings(db, { projectless: true, machine: thisMachine() }))],
     };
   });
   return c.json({ machine: thisMachine(), totals: machineTotals(items), backup, findings, items, plumbing: runner });

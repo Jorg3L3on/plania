@@ -1,6 +1,9 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { footprints } from "../db/schema.js";
+import { sameMachine } from "../lib/machine-name.js";
 import { iso, type Q } from "./tx.js";
+
+export { sameMachine } from "../lib/machine-name.js";
 
 // Reads of the `footprints` table for the MCP tools (get_task, get_context). The Machine page's
 // inventory lives with the job (src/jobs/machine/index.ts); register/release are in footprint.ts.
@@ -47,11 +50,6 @@ export async function sessionFootprint(db: Q, projectId: string, sessionId: stri
     .orderBy(asc(footprints.kind), asc(footprints.locator));
   return rows.filter((r) => !machine || sameMachine(r.machine, machine)).map(footprintShape);
 }
-
-// Host names differ by spelling: the job reads os.hostname() ("laptop-de-ana.local"), an agent
-// token may say "laptop-de-ana" or "LAPTOP-DE-ANA". Equal ignoring case and a ".local" suffix.
-export const normMachine = (m: string) => m.trim().toLowerCase().replace(/\.local$/, "").replace(/\s+/g, "-");
-export const sameMachine = (a: string, b: string) => normMachine(a) === normMachine(b);
 
 // The unreleased rows of a ticket that are still around (not gone): what a handoff, a Done or an
 // expiring claim should tell the next session to tear down or keep.

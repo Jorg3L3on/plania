@@ -1,5 +1,6 @@
 // JSON API for the screen and the live event stream, on the v2 contract.
 import assert from "node:assert/strict";
+import { hostname } from "node:os";
 import { after, before, describe, test } from "node:test";
 import type pg from "pg";
 import { TEST_BEARER, resetTestDb, useTestEnv } from "./helpers.js";
@@ -350,6 +351,8 @@ describe("GET /api/events", () => {
   });
 });
 
+const HERE = hostname(); // the page shows only the rows of the machine it runs on
+
 describe("GET /api/machine", () => {
   test("needs the session cookie", async () => {
     const res = await req("GET", "/api/machine", { cookie: null });
@@ -359,14 +362,14 @@ describe("GET /api/machine", () => {
 
   test("returns the machine, the header totals and every unreleased row with its ticket, initiative and lease", async () => {
     await raw.query(`insert into footprints (machine, kind, locator, project_id, task_id, session_id, source, state, details, first_seen_at, last_seen_at, teardown)
-      select 'test-mac', 'server', 'port:3069', t.project_id, t.id, 's1', 'observed', 'live', '{"port":3069,"pid":10319}', now(), now(), 'kill 10319' from tasks t where t.key = 'MIC-01-F1'`);
+      select '${HERE}', 'server', 'port:3069', t.project_id, t.id, 's1', 'observed', 'live', '{"port":3069,"pid":10319}', now(), now(), 'kill 10319' from tasks t where t.key = 'MIC-01-F1'`);
     await raw.query(`insert into footprints (machine, kind, locator, source, state, details, first_seen_at, last_seen_at) values
-      ('test-mac', 'worktree', '/w/a', 'observed', 'stale', '{"size_kb": 2048, "repo": "plania"}', now(), now()),
-      ('test-mac', 'database', 'x@127.0.0.1:5432', 'observed', 'orphan', '{}', now(), now()),
-      ('test-mac', 'server', 'port:4000', 'observed', 'gone', '{}', now(), now() - interval '1 hour')`);
-    await raw.query(`insert into footprints (machine, kind, locator, source, state, released_at) values ('test-mac', 'server', 'port:4100', 'observed', 'released', now())`);
+      ('${HERE}', 'worktree', '/w/a', 'observed', 'stale', '{"size_kb": 2048, "repo": "plania"}', now(), now()),
+      ('${HERE}', 'database', 'x@127.0.0.1:5432', 'observed', 'orphan', '{}', now(), now()),
+      ('${HERE}', 'server', 'port:4000', 'observed', 'gone', '{}', now(), now() - interval '1 hour')`);
+    await raw.query(`insert into footprints (machine, kind, locator, source, state, released_at) values ('${HERE}', 'server', 'port:4100', 'observed', 'released', now())`);
     await raw.query(`insert into resources (project_id, name, holder, purpose, lease_until)
-      select id, 'port:3069@test-mac', '{"agent":"claude","session_id":"s1"}', 'micasa dev', now() + interval '10 minutes' from projects where slug = 'micasa'`);
+      select id, 'port:3069@${HERE}', '{"agent":"claude","session_id":"s1"}', 'micasa dev', now() + interval '10 minutes' from projects where slug = 'micasa'`);
 
     const res = await req("GET", "/api/machine");
     assert.equal(res.status, 200);
@@ -381,6 +384,22 @@ describe("GET /api/machine", () => {
     // the findings the project audits cannot hold: rows without a project (the stale worktree, the orphan database)
     assert.deepEqual(body.findings.map((f: Json) => f.code).sort(), ["FOOTPRINT_ORPHAN", "WORKTREE_MERGED_NOT_REMOVED"]);
     assert.ok(body.findings.every((f: Json) => typeof f.detail === "string" && typeof f.fix_hint === "string"));
+  });
+
+  // PLA-410: the owner moved to another Mac; the old one's rows were never released and doubled every number.
+  test("another machine's rows are not listed, counted or found", async () => {
+    const before = (await (await req("GET", "/api/machine")).json()) as Json;
+    await raw.query(`insert into footprints (machine, kind, locator, source, state, details, first_seen_at, last_seen_at) values
+      ('old-mac.local', 'server', 'port:3999', 'observed', 'live', '{}', now(), now() - interval '10 days'),
+      ('old-mac.local', 'database', 'old@127.0.0.1:5433', 'observed', 'orphan', '{}', now(), now() - interval '10 days'),
+      ('old-mac.local', 'worktree', '/w/old', 'observed', 'stale', '{"size_kb": 4096}', now(), now() - interval '10 days')`);
+    const after = (await (await req("GET", "/api/machine")).json()) as Json;
+    assert.deepEqual(after.totals, before.totals);
+    assert.deepEqual(after.items.map((i: Json) => i.locator), before.items.map((i: Json) => i.locator));
+    assert.deepEqual(after.findings, before.findings);
+    // The same machine under another spelling still counts.
+    await raw.query(`insert into footprints (machine, kind, locator, source, state) values ('${HERE.replace(/\.local$/i, "").toUpperCase()}', 'server', 'port:3998', 'declared', 'live')`);
+    assert.equal(((await (await req("GET", "/api/machine")).json()) as Json).totals.servers, before.totals.servers + 1);
   });
 });
 

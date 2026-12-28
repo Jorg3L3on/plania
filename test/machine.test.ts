@@ -145,6 +145,31 @@ describe("collectors", () => {
     assert.deepEqual(r, { ok: false, reason: "missing", stdout: "" });
   });
 
+  // PLA-410: five projects had repo_path saved as ~/Developer/...; none was ever scanned.
+  test("repos: a repo_path that starts with ~ is the project's repo, and its worktrees are collected", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "machine-home-"));
+    const repo = path.join(home, "code", "filmia");
+    const wt = path.join(home, "copies", "box");
+    mkdirSync(path.join(repo, ".git"), { recursive: true });
+    mkdirSync(wt, { recursive: true });
+    const old = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    process.env.HOME = process.env.USERPROFILE = home;
+    try {
+      const repos = collect.discoverRepos(path.join(home, "code"), [{ id: "p1", slug: "filmia", settings: { local: { repo_path: "~/code/filmia" } } }]);
+      assert.deepEqual(repos, [{ name: "filmia", path: repo, projectId: "p1", projectSlug: "filmia" }], "once, with its project");
+      const run: Run = async (cmd, args) => {
+        if (cmd === "git" && args[1] === repo && args[2] === "worktree") return ok(`worktree ${repo}\nHEAD aaa\nbranch refs/heads/main\n\nworktree ${wt}\nHEAD bbb\nbranch refs/heads/box\n`);
+        if (cmd === "du") return ok(`2048\t${wt}\n`);
+        return cmd === "git" ? ok("") : missing;
+      };
+      const got = await collect.collectWorktrees(run, repos, { sizes: true, previous: new Map(), now: NOW0 });
+      assert.deepEqual(got.ran, ["worktrees:filmia"]);
+      assert.deepEqual(got.items.map((i) => [i.locator, i.details.size_kb]), [[wt, 2048]]);
+    } finally {
+      for (const [k, v] of Object.entries(old)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
   test("worktrees: branch or detached, dirty, merged into the base, last commit; sizes only when due", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "machine-wt-"));
     const wt = path.join(root, ".claude", "worktrees", "a");
