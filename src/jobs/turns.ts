@@ -49,6 +49,7 @@ import { loopTakesCare, queueStepNow } from "../runner/loop/act.js";
 import { loadLoopState } from "../runner/loop/state.js";
 import type { LoopState } from "../runner/loop/model.js";
 import { resetStartWatchForTests, sweepFailedStarts } from "./turns-starts.js";
+import { defaultGit, type GitFn } from "../runner/worktree.js";
 
 export const NOBODY_GRACE_MS = 2 * 60_000;
 export const HEAL_WINDOW_MS = 30 * 60_000;
@@ -146,8 +147,8 @@ async function lastOf(db: Db, taskId: string, type: string, since: Date): Promis
 }
 
 // PLA-198: gh is how the watchdog asks GitHub about a step's PR before it wakes anyone (the job passes the real one;
-// without it no call is made).
-export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEnv = process.env, gh?: GithubDeps): Promise<TurnSweep> {
+// without it no call is made). PLA-408: git reads which folder holds the branch of a step that could not start.
+export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEnv = process.env, gh?: GithubDeps, git: GitFn = defaultGit): Promise<TurnSweep> {
   const out: TurnSweep = { projects: 0, items: 0, nobody: 0, healed: 0, cards: 0 };
   const settings = await loadSettings(db);
   if (!eventWakesEnabled(env) || settings.companyPaused) return out;
@@ -164,7 +165,7 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
     out.projects += 1;
     const etapas = await projectEtapas(db, p, now);
     // PLA-I108-1: steps whose start failed and that nothing is trying any more, and initiatives with nothing running.
-    const retried = await sweepFailedStarts(db, p, [...etapas.byTicket.values()], now, !!planHolds).catch((e: unknown) => {
+    const retried = await sweepFailedStarts(db, p, [...etapas.byTicket.values()], now, { planHolds: !!planHolds, env, git }).catch((e: unknown) => {
       console.error(`[jobs] turns ${p.slug} starts: ${e instanceof Error ? e.message : String(e)}`);
       return 0;
     });

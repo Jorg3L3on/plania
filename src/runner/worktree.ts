@@ -178,13 +178,10 @@ export async function ensureWorktree(
   // folders, with nothing running in it, is moved to this step's place (its modules and all); any other is said so.
   const listed = await git(["worktree", "list", "--porcelain"], input.repo).catch(() => null);
   const porcelain = listed?.code === 0 ? listed.stdout : "";
-  let holder = input.at ? null : branchHolderOf(porcelain, input.branch);
-  if (holder && samePlace(holder.path, target)) holder = null;
-  const holderGone = !!holder && (holder.prunable || !existsSync(holder.path));
-  if (prunableAt(porcelain, target) || holderGone) await git(["worktree", "prune"], input.repo).catch(() => null);
-  if (holder && !holderGone) {
-    const ours = placesOf(path.dirname(target)).some((dir) => isInside(holder.path, dir) && path.resolve(holder.path) !== dir);
-    if (!ours || !(await input.idle?.(holder.path))) return { ok: false, summary: "fail: branch in another folder" };
+  const holder = input.at ? null : otherHolderOf(porcelain, input.branch, target);
+  if (prunableAt(porcelain, target) || holder?.gone) await git(["worktree", "prune"], input.repo).catch(() => null);
+  if (holder && !holder.gone) {
+    if (!holder.ours || !(await input.idle?.(holder.path))) return { ok: false, summary: "fail: branch in another folder" };
     const moved = await git(["worktree", "move", holder.path, target], input.repo);
     if (moved.code !== 0) {
       console.log(`[runner] git worktree move ${holder.path} ${target} failed: ${firstLine(moved.stderr) || `exit ${moved.code}`}`);
@@ -239,6 +236,33 @@ export function branchHolderOf(porcelain: string, branch: string): { path: strin
     return { path: at, prunable: lines.some((l) => l === "prunable" || l.startsWith("prunable ")) };
   }
   return null;
+}
+
+/** The folder other than `target` that has `branch` checked out: whether it is gone from disk (its registration can be
+ *  pruned), and whether it is one of this project's folders under Plania's root, the only ones Plania may move. */
+function otherHolderOf(porcelain: string, branch: string, target: string): { path: string; gone: boolean; ours: boolean } | null {
+  const holder = branchHolderOf(porcelain, branch);
+  if (!holder || samePlace(holder.path, target)) return null;
+  const ours = placesOf(path.dirname(target)).some((dir) => isInside(holder.path, dir) && path.resolve(holder.path) !== dir);
+  return { path: holder.path, gone: holder.prunable || !existsSync(holder.path), ours };
+}
+
+/** PLA-408: whether ensureWorktree would refuse this place because a folder that is not Plania's holds the branch. One
+ *  local read of git's list: no fetch, nothing written. null: git could not say. */
+export async function heldOutside(input: { repo: string; root: string; project: string; key: string; branch: string }, git: GitFn = defaultGit): Promise<boolean | null> {
+  let target: string;
+  try {
+    target = worktreePathFor(input.root, input.project, input.key);
+  } catch {
+    return null;
+  }
+  // The step's own folder is there: the start uses it as it is and asks about no holder.
+  if (existsSync(target)) return false;
+  if (!existsSync(input.repo)) return null;
+  const listed = await git(["worktree", "list", "--porcelain"], input.repo).catch(() => null);
+  if (listed?.code !== 0) return null;
+  const holder = otherHolderOf(listed.stdout, input.branch, target);
+  return !!holder && !holder.gone && !holder.ours;
 }
 
 /** PLA-I92-2: whether git lists `target` as a prunable worktree (its folder is gone), from `git worktree list --porcelain`.
