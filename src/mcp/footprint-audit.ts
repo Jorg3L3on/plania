@@ -2,7 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { footprints, tasks } from "../db/schema.js";
 import { describeStale, primaryPgPort, spanAgo } from "../jobs/machine/infer.js";
 import type { Finding } from "./audit.js";
-import { sameMachine } from "./footprint-read.js";
+import { sameMachine } from "../lib/machine-name.js";
 import type { Q } from "./tx.js";
 import { defineWords, say } from "../words.js";
 
