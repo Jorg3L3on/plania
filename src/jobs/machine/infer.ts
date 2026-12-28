@@ -80,6 +80,18 @@ export function isKnownRuntime(command: string): boolean {
   return KNOWN_RUNTIME.test(command);
 }
 
+// PLA-412: every open Claude Code session listens on a port of its own, and it is somebody's conversation, not a server.
+// process is lsof's name (a terminal install shows its version there); command is the whole line, whose path may hold spaces.
+const CLAUDE_CODE = [
+  /\/claude\.app\/Contents\/MacOS\/claude(\s|$)/, // the desktop app's
+  /^(node\s+)?(\S*\/)?claude(\.exe)?(\s|$)/i, // the terminal's
+  /\/claude\/versions\/[^/\s]+(\s|$)/, // its installed file, by version
+  /@anthropic-ai\/claude-code\//, // npm's
+];
+export function isClaudeSession(command: string, process?: string | null): boolean {
+  return process === "claude" || CLAUDE_CODE.some((re) => re.test(command));
+}
+
 // A listener is worth recording when it is a known runtime or runs under a repo; everything else
 // (ControlCenter's AirPlay on 5000/7000, rapportd, Spotify, other apps' agent servers) is the machine's noise.
 export function isRelevantListener(command: string, cwd: string | null | undefined, dir: Directory): boolean {

@@ -13,6 +13,7 @@ useTestEnv();
 const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { machineTotals } = await import("../src/jobs/machine/index.js");
+const { isClaudeSession } = await import("../src/jobs/machine/infer.js");
 const { openFolders, setLimpiezaDeps } = await import("../src/maquinas/limpieza.js");
 
 type Json = Record<string, any>;
@@ -230,6 +231,25 @@ describe("servers", () => {
     assert.equal((await read()).servers.length, 2, "both of its ports leave the list");
   });
 
+  test("PLA-412: an open Claude Code session is not a server, and is never stopped", async () => {
+    const before = (await read()).servers.length;
+    const app = "/Users/x/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude --arg";
+    const session = await footprint("server", "port:5301", { pid: 5301, port: 5301, command: app, process: "claude", cwd: "/x" });
+    const reused = await footprint("server", "port:5302", { pid: 5302, port: 5302, command: "node vite", process: "node", cwd: "/x" });
+    commands.set(5301, app);
+    commands.set(5302, app); // the pid of a server that closed is now a session
+    assert.equal((await read()).servers.length, before + 1, "only the real server is listed");
+    const n = killed.length;
+    for (const id of [session, reused]) assert.deepEqual(await (await req("POST", `/api/machine/limpieza/${id}/detener`)).json(), { stopped: false, reason: "protected" });
+    assert.equal(killed.length, n);
+  });
+
+  test("PLA-412: how a Claude Code session is told from a program that only mentions it", () => {
+    for (const c of ["claude", "claude --resume", "/Users/x/.local/bin/claude -p hola", "/Users/x/.local/share/claude/versions/2.1.352 --arg", "node /opt/homebrew/bin/claude", "node /x/node_modules/@anthropic-ai/claude-code/cli.js"]) assert.ok(isClaudeSession(c), c);
+    assert.ok(isClaudeSession("anything", "claude"));
+    for (const c of ["node vite", "node /x/.claude/worktrees/a/node_modules/.bin/next dev", "node /x/claude-demo/server.js", "next-server (v16.5.1)"]) assert.ok(!isClaudeSession(c, "node"), c);
+  });
+
   test("the totals count programs, not ports", () => {
     const s = (pid: number | null) => ({ kind: "server", state: "live", details: pid ? { pid } : {} });
     assert.equal(machineTotals([s(1), s(1), s(1), s(2), s(null), s(null)]).servers, 4);
@@ -266,6 +286,8 @@ describe("each project now", () => {
     ]);
     assert.deepEqual([p.queued, p.saved, p.spent.map((s: Json) => s.role)], [2, 1, ["taller"]]);
     assert.deepEqual(n.notices, [{ project: "zigzag", title: n.notices[0].title, agent: "Taller", step: { key: "ZZ-1", title: "Paso ZZ-1" }, reason: "branch in another folder", times: 3, held_by: "Claude Code" }]);
+    await raw.query("update agents set name = 'Taller ' || $1 where name = 'Taller'", [n.notices[0]!.title]);
+    assert.equal((await now()).notices[0]!.agent, "Taller", "the project is said once");
     await raw.query("delete from agent_runs where task_key = 'ZZ-1' and status = 'queued'");
     await run("ZZ-1", "running", "", "10 seconds");
     assert.deepEqual((await now()).notices, [], "the start that got through ends the notice");

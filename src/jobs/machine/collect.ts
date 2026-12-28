@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { expandHome } from "../../folders.js";
-import { isRelevantListener, primaryPgPort, type Directory, type Observed, type Repo } from "./infer.js";
+import { isClaudeSession, isRelevantListener, primaryPgPort, type Directory, type Observed, type Repo } from "./infer.js";
 import {
   classifyProc,
   parseBrewServices,
@@ -136,6 +136,7 @@ export async function collectProcesses(run: Run, dir: Directory, opts: ProcessOp
       const cwd = cwds.get(l.pid) ?? null;
       if (!isRelevantListener(l.command, cwd, dir)) continue;
       const proc = procs.get(l.pid);
+      if (isClaudeSession(proc?.command ?? l.command, l.command)) continue; // PLA-412
       const command = redact(proc?.command ?? l.command);
       const engine = /^postgres$/.test(l.command) ? "postgres" : l.command === "redis-server" ? "redis" : l.command === "mysqld" ? "mysql" : null;
       const self = l.pid === opts.selfPid || l.ports.some((p) => opts.selfPorts.includes(p));

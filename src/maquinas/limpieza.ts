@@ -18,6 +18,7 @@ import { sameMachine } from "../lib/machine-name.js";
 import { processCommand } from "../lib/proc-command.js";
 import { linkedWorktrees, worktreeFacts, type WorktreeFacts } from "../jobs/machine/collect.js";
 import { thisMachine } from "../jobs/machine/index.js";
+import { isClaudeSession } from "../jobs/machine/infer.js";
 import { redact } from "../jobs/machine/parse.js";
 import { execRun, okOut, partialOut, type Run } from "../jobs/machine/run.js";
 import { ownerReleaseFootprint } from "../mcp/footprint.js";
@@ -279,6 +280,12 @@ export async function freeable(db: Db): Promise<{ kb: number; copies: number }> 
   return { kb: free.reduce((n, c) => n + c.size_kb, 0), copies: free.length };
 }
 
+/** PLA-412: a Claude Code session recorded as a server before the machine job left them out. */
+const isSession = (r: Row): boolean => {
+  const d = r.f.details as { command?: string; process?: string };
+  return isClaudeSession(d.command ?? "", d.process);
+};
+
 export function serversOf(rows: Row[]): Servidor[] {
   const by = new Map<string, Row[]>();
   for (const r of rows) {
@@ -313,7 +320,7 @@ export async function limpiezaRead(db: Db): Promise<Limpieza> {
   const [list, servers, bases] = await Promise.all([copies(db, () => deps.open()), rowsOf(db, "server"), rowsOf(db, "database")]);
   return {
     copies: list.sort((a, b) => b.size_kb - a.size_kb),
-    servers: serversOf(servers),
+    servers: serversOf(servers.filter((r) => !isSession(r))),
     databases: { n: bases.length, kb: Math.round(bases.reduce((n, r) => n + (Number((r.f.details as { size_bytes?: number }).size_bytes) || 0), 0) / 1024) },
   };
 }
@@ -364,10 +371,11 @@ export async function stopServer(db: Db, id: string): Promise<Detenido> {
   const pidOf = (r: Row) => (r.f.details as { pid?: number }).pid;
   const server = row && serversOf(rows.filter((r) => r === row || (!!pidOf(row) && pidOf(r) === pidOf(row))))[0];
   if (!row || !server) return { stopped: false, reason: "gone" };
-  if (!server.stoppable) return { stopped: false, reason: "protected" };
+  if (!server.stoppable || isSession(row)) return { stopped: false, reason: "protected" };
   const { pid, command } = row.f.details as { pid: number; command: string };
   const now = await deps.commandOf(pid);
   if (now === null) return { stopped: false, reason: "gone" };
+  if (isClaudeSession(now)) return { stopped: false, reason: "protected" };
   // A pid is reused: only the very program the list showed is stopped.
   if (redact(now) !== command) return { stopped: false, reason: "changed" };
   try {
