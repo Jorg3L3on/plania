@@ -177,7 +177,7 @@ test("I62-2: the headline counts the agents and what waits; the three totals com
   const lanes = [{ agents: [1, 2], you: [] }, { agents: [3], you: [] }] as never[];
   assert.deepEqual(stream.headlineOf(lanes, [decision("a", "f", "deliverable"), decision("b", "m", "pr")], false), { now: "Tres agentes trabajando.", you: "Dos entregas te esperan." });
   assert.deepEqual(stream.headlineOf([], [decision("a", "f", "question")], false), { now: "Nadie trabaja ahora.", you: "Una cosa te espera." });
-  assert.equal(stream.headlineOf(lanes, [], true).now, "La compañía está detenida.");
+  assert.equal(stream.headlineOf(lanes, [], true).now, "Plania está detenida.");
   assert.equal(stream.headlineOf(lanes, [], false).you, null);
   const t = stream.totalsOf([project("a"), project("b")], [summary("a", [ticket("A-1", "In review"), ticket("A-2", "Done"), ticket("A-3", "Released"), idea("A-IDEA1", "idea")]), summary("b", [ticket("B-1", "Merged"), ticket("B-2", "In review")])]);
   assert.deepEqual(t, { revision: 2, open: 10, done: 3 });
@@ -408,10 +408,12 @@ test("I62-8: the sheets open from the address; Plomería's headline says how the
   assert.deepEqual(page.hojaOf("?hoja=borrar:filmia"), { kind: "borrar", slug: "filmia" });
   assert.equal(page.hojaOf("?hoja=quemar:filmia"), null);
   const pl = (over: Record<string, unknown> = {}) => ({ company: { paused: false, paused_at: null }, plan: { five_hour_pct: 20, guard_pct: 70, override: false }, usage: { asistente: { used: 0 }, projects: [{ slug: "a", title: "A", paused: false, usage: { used: 0 } }, { slug: "b", title: "B", paused: true, usage: { used: 0 } }] }, ...over });
-  assert.equal(plomeria.plumbingHead(pl()).title, "La compañía está en marcha.");
+  assert.deepEqual(plomeria.plumbingHead(pl()), { title: "Todo va bien.", sub: "1 proyecto puede trabajar y 1 está en pausa.", tone: "ok" });
+  assert.equal(plomeria.plumbingHead(pl(), "es", { needs: 1 }).title, "Plania está en marcha.");
   assert.equal(plomeria.plumbingHead(pl({ company: { paused: true, paused_at: null } })).tone, "stop");
-  assert.equal(plomeria.plumbingHead(pl({ plan: { five_hour_pct: 20, guard_pct: 70, override: true } })).title, "La compañía trabaja sin el freno del plan.");
-  assert.match(plomeria.plumbingHead(pl({ plan: { five_hour_pct: 80, guard_pct: 70, override: false } })).sub, /80% y el freno está en 70%/);
+  assert.equal(plomeria.plumbingHead(pl({ plan: { five_hour_pct: 20, guard_pct: 70, override: true } })).title, "Plania trabaja sin freno.");
+  assert.match(plomeria.plumbingHead(pl({ plan: { five_hour_pct: 80, guard_pct: 70, override: false } })).sub, /80 % y tu freno está en 70\./);
+  assert.equal(plomeria.plumbingHead(pl({ plan: { five_hour_pct: null, guard_pct: 70, override: false } })).title, "Nada nuevo puede arrancar.");
   assert.equal(plomeria.weekParts({ usage: { week: { used: 584710, cache_read: 5, cache_create: 2 }, asistente: { used: 0 }, projects: [] } }).main, 584710);
 });
 

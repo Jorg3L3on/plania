@@ -401,7 +401,7 @@ const en: BriefLabels = {
       case "waiting":
         return `Waiting: ${l.project} runs are paused`;
       case "waitingCompany":
-        return "Waiting: company runs are paused";
+        return "Waiting: runs are paused";
     }
   },
   planOpen: "The project bots plan these one after another.",
@@ -522,7 +522,7 @@ const en: BriefLabels = {
     ideaCost: (bots, low, high) => `Wakes ${bots} project bot${bots === 1 ? "" : "s"} · about ${low}–${high} min · uses your plan, $0`,
     wakeCost: (agent, low, high) => `Wakes ${agent} · about ${low}–${high} min · uses your plan, $0`,
     waitsPaused: (p) => `waits until ${p} runs are on`,
-    waitsCompany: "waits until the company is running again",
+    waitsCompany: "waits until Plania is running again",
     afterRun: (a) => `after ${a}'s current run`,
     buildWhat: (keys) => `This moves ${[keys].flat().join(", ")} to Ready. Taller starts the first one; the later phases stay in Backlog.`,
     waitingPaused: (p) => `Waiting: ${p} runs are paused.`,
@@ -718,7 +718,7 @@ const es: BriefLabels = {
       case "waiting":
         return `En espera: las corridas de ${l.project} están en pausa`;
       case "waitingCompany":
-        return "En espera: las corridas de la compañía están en pausa";
+        return "En espera: las corridas están en pausa";
     }
   },
   planOpen: "Los bots de cada proyecto las planean una tras otra.",
@@ -839,7 +839,7 @@ const es: BriefLabels = {
     ideaCost: (bots, low, high) => `Despierta ${bots} bot${bots === 1 ? "" : "s"} de proyecto · unos ${low}–${high} min · usa tu plan, $0`,
     wakeCost: (agent, low, high) => `Despierta a ${agent} · unos ${low}–${high} min · usa tu plan, $0`,
     waitsPaused: (p) => `espera a que ${p} tenga corridas`,
-    waitsCompany: "espera a que la compañía vuelva a correr",
+    waitsCompany: "espera a que Plania vuelva a correr",
     afterRun: (a) => `después de la corrida actual de ${a}`,
     buildWhat: (keys) => `Esto pasa ${[keys].flat().join(", ")} a Listo. Taller empieza el primero; las fases siguientes se quedan en Backlog.`,
     waitingPaused: (p) => `En espera: las corridas de ${p} están en pausa.`,

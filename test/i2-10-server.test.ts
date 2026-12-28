@@ -113,7 +113,7 @@ test("an order's and an idea's scope follow the language and carry the owner's w
   const es = inLanguage("es", () => ORDER_WORDS.es.scope("Quiero un botón", "Compañía", null, false));
   assert.match(es, /^Pedido del dueño desde Compañía: "Quiero un botón"/);
   const en = inLanguage("en", () => ideaScope("I want a button"));
-  assert.match(en, /^Request from the owner via Company \(Shape it\): "I want a button"/);
+  assert.match(en, /^Request from the owner via the screen \(Shape it\): "I want a button"/);
   assert.match(en, /`Understood: …`/);
 });
 
@@ -137,7 +137,7 @@ const ALLOWED: Record<string, string> = {
   "src/runner/runner.ts|Cambios que pide": "fallback: owner's requests for changes written before the owner_changes field (read only when the field is absent)",
   "src/api/company-decisions.ts|Pedido de": "fallback: orders made before tasks.owner_words (orderText reads the field first)",
   "src/api/company-pedido.ts|Darle forma": "fallback: ideas made before tasks.owner_words (askedText reads the field first)",
-  "src/api/company-pedido.ts|De Compañía": "fallback: screen notes written before the note's kind field",
+  "src/api/company-pedido.ts|De (?:la pantalla|Compañía)": "fallback: screen notes written before the note's kind field",
   "src/api/company-pedido.ts|Constrúyelo": "fallback: «Constrúyelo» notes written before the note's kind field",
   "src/api/company-pedido.ts|pide cambios en": "fallback: answer notes written before the note's kind field",
   "src/api/company-pedido.ts|Descartada por": "fallback: discard notes written before the note's kind field",

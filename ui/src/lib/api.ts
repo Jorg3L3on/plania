@@ -489,6 +489,10 @@ export const api = {
   // PLA-335: the owner takes a row off the machine list (bookkeeping only; nothing on the machine changes).
   releaseFootprint: (id: string) =>
     request<{ id: string; released: boolean; reason?: "not_found" | "already_released" }>("POST", `/machine/footprints/${encodeURIComponent(id)}/release`),
+  // PLA-I126-3: «Limpiar tu Mac». stamp: what the owner was shown of that copy; it is deleted only if it still is so.
+  limpieza: () => request<import("./limpieza").Limpieza>("GET", "/machine/limpieza"),
+  borrarCopia: (id: string, stamp: string) => request<import("./limpieza").BorradoRead>("POST", `/machine/limpieza/${encodeURIComponent(id)}/borrar`, { stamp }),
+  detenerServidor: (id: string) => request<import("./limpieza").DetenidoRead>("POST", `/machine/limpieza/${encodeURIComponent(id)}/detener`),
   // PLA-I30 writes, kept (cookie session only; a Bearer is 403).
   promptDoc: (id: string) => request<{ id: string; title: string; version: number; markdown: string }>("GET", `/company/docs/${encodeURIComponent(id)}`),
   setCompanyPaused: (paused: boolean) => request<{ paused: boolean; stopped: number }>("POST", "/company/switch", { paused }),
@@ -1212,6 +1216,9 @@ export type MachinePlumbing = {
   load?: MachineLoadView;
   // Plania Light (src/light/status.ts): null or absent when it was never set up.
   light?: LightStatusView | null;
+  // PLA-I126-1: each project now and the starts that failed; what the Mac could give back. Absent on an older server.
+  now?: import("./plomeria").PlomeriaNow;
+  cleanup?: { kb: number; copies: number };
 };
 export type MachineWithPlumbing = Machine & { plumbing?: MachinePlumbing };
 

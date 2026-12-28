@@ -41,6 +41,8 @@ const NAMED: [string, string][] = [
   ["POST", "/api/projects/nada/tasks/NAD-1/release"],
   ["POST", "/api/projects/nada/blockers/1/resolve"],
   ["POST", "/api/machine/footprints/00000000-0000-0000-0000-000000000000/release"],
+  ["POST", "/api/machine/limpieza/00000000-0000-0000-0000-000000000000/borrar"],
+  ["POST", "/api/machine/limpieza/00000000-0000-0000-0000-000000000000/detener"],
   ["POST", "/api/projects/nada/maquinas/migrar"],
   ["POST", "/api/projects/nada/maquinas/vaciar-y-sembrar"],
   ["POST", "/api/projects/nada/maquinas/llaves"],

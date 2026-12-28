@@ -43,7 +43,7 @@ export const STREAM_WORDS = defineWords({
     doStep: "Hacer un paso",
     publish: "Publicar",
     lever: { construir: "Constrúyelo", empezar: "Empezar", despertar: "Despertar", reenviar: "Reenviar", cerrar: "Cerrar", entregar: "Entregar", responder: "Responder", jugada: "Dar el paso" } as Partial<Record<Palanca["kind"], string>>,
-    companyStopped: "La compañía está detenida.",
+    companyStopped: "Plania está detenida.",
     nobodyWorks: "Nadie trabaja ahora.",
     // Masculine (agente) and feminine (entrega, cosa) number words, 0 to 10.
     num: ["Ningún", "Un", "Dos", "Tres", "Cuatro", "Cinco", "Seis", "Siete", "Ocho", "Nueve", "Diez"],
@@ -72,7 +72,7 @@ export const STREAM_WORDS = defineWords({
     doStep: "Do a step",
     publish: "Publish",
     lever: { construir: "Build it", empezar: "Start", despertar: "Wake it", reenviar: "Resend", cerrar: "Close", entregar: "Deliver", responder: "Answer", jugada: "Take the step" },
-    companyStopped: "The company is stopped.",
+    companyStopped: "Plania is stopped.",
     nobodyWorks: "Nobody is working now.",
     num: ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],
     numF: ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],

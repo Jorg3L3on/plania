@@ -9,7 +9,9 @@ import { api, isUnauthorized } from "@/lib/api";
 import { useOnline } from "@/lib/live";
 import { InboxPage } from "@/pages/inbox";
 import { LoginPage } from "@/pages/login";
-import { MachinePage } from "@/pages/machine";
+import { InventarioPage, MachinePage } from "@/pages/machine";
+import { LimpiarPage } from "@/pages/limpiar";
+import { INVENTARIO_PATH, LIMPIAR_PATH } from "@/lib/plomeria";
 import { FaltaPage } from "@/pages/falta";
 import { NovedadesPage } from "@/pages/novedades";
 import { PrimerArranqueFaltaPage, PrimerArranquePage } from "@/pages/primer-arranque";
@@ -99,6 +101,9 @@ export function App() {
         <Route path="/inbox" element={<InboxPage />} />
         <Route path="/machine" element={<MachinePage />} />
         <Route path="/machine/falta" element={<FaltaPage />} />
+        {/* PLA-I126: cleaning the Mac, and the list of what runs, in pages of their own. */}
+        <Route path={LIMPIAR_PATH} element={<LimpiarPage />} />
+        <Route path={INVENTARIO_PATH} element={<InventarioPage />} />
         <Route path="/novedades" element={<NovedadesPage />} />
         <Route path="/machine/limites" element={<LimitesPage />} />
         <Route path="/progreso" element={<ProgresoPage />} />

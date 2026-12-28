@@ -335,7 +335,7 @@ test("I36-9 #1, #4: a live run shows bot, step, since and last action; a note re
   const note = await post(`/api/company/projects/workia/tasks/${step!.key}/note`, { text: "usa el verde de la marca" });
   assert.equal(note.status, 200);
   const ev = (await raw.query(`select payload->>'text' as text from events where task_key = $1 and type = 'note' order by id desc limit 1`, [step!.key])).rows[0];
-  assert.equal(ev.text, "De Compañía: usa el verde de la marca");
+  assert.equal(ev.text, "De la pantalla: usa el verde de la marca");
   // Not live in this process: Detener says so, the project keeps running.
   const stop = await post(`/api/company/runs/${runId}/stop`);
   assert.equal(stop.status, 409);

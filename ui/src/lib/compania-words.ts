@@ -17,7 +17,7 @@ export const COMPANIA_SHEETS = defineWords({
     ownerCodeWords: {
       OWNER_CODE_REQUIRED: "Esto pide el código del dueño.",
       OWNER_CODE_INVALID: "Ese código no es válido o ya se usó; espera el siguiente.",
-      OWNER_CODE_UNSET: "Falta configurar el código del dueño en Máquina.",
+      OWNER_CODE_UNSET: "Falta configurar el código del dueño en Plomería.",
     } as Record<string, string>,
     enrolled: "configurado: borrar un proyecto lo pide",
     notEnrolled: "sin configurar: solo hace falta para borrar un proyecto",
@@ -41,7 +41,7 @@ export const COMPANIA_SHEETS = defineWords({
     ownerCodeWords: {
       OWNER_CODE_REQUIRED: "This needs the owner's code.",
       OWNER_CODE_INVALID: "That code is not valid or was already used; wait for the next one.",
-      OWNER_CODE_UNSET: "The owner's code is not set up yet in Machine.",
+      OWNER_CODE_UNSET: "The owner's code is not set up yet in Plomería.",
     },
     enrolled: "set up: deleting a project asks for it",
     notEnrolled: "not set up: only needed to delete a project",
@@ -67,14 +67,14 @@ export const COMPANIA_PARTS = defineWords({
     queued: "En espera · arranca cuando se libere un lugar",
     turn: (turns: number, tokens: string) => `Turno ${turns} · ${tokens} tokens`,
     running: "En marcha",
-    companyStopped: "La compañía está detenida",
+    companyStopped: "Plania está detenida",
     stoppedLead: "Nada arranca en ningún proyecto. Un proyecto pausado por su cuenta sigue en pausa al reanudar.",
-    resumeCompany: "Reanudar la compañía",
-    companyRunning: "La compañía está en marcha",
+    resumeCompany: "Reanudar Plania",
+    companyRunning: "Plania está en marcha",
     stopLead: (live: number) =>
       // PLA-I82-17 (guided test 4): a pause stops runs at once (stopLive); it does not wait for their step.
       `Detenerla para ya ${live === 1 ? "la corrida que está en marcha" : `las ${live} corridas en marcha`}, sin esperar a que terminen su paso, y no arranca nada nuevo en ningún proyecto hasta que la reanudes. No borra nada.`,
-    stopCompany: "Detener la compañía",
+    stopCompany: "Detener Plania",
   },
   en: {
     planWindow: "Plan's 5 h window",
@@ -87,13 +87,13 @@ export const COMPANIA_PARTS = defineWords({
     queued: "Waiting · starts when a slot frees up",
     turn: (turns: number, tokens: string) => `Turn ${turns} · ${tokens} tokens`,
     running: "Running",
-    companyStopped: "The company is stopped",
+    companyStopped: "Plania is stopped",
     stoppedLead: "Nothing starts in any project. A project paused on its own stays paused when you resume.",
-    resumeCompany: "Resume the company",
-    companyRunning: "The company is running",
+    resumeCompany: "Resume Plania",
+    companyRunning: "Plania is running",
     stopLead: (live: number) =>
       `Stopping it stops ${live === 1 ? "the running run" : `the ${live} running runs`} now, without waiting for their step, and starts nothing new in any project until you resume it. Nothing is deleted.`,
-    stopCompany: "Stop the company",
+    stopCompany: "Stop Plania",
   },
 });
 

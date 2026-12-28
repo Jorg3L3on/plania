@@ -28,7 +28,7 @@ import { defineWords, say } from "../words.js";
 
 export type PackageFile = { path: string; content: string };
 // The name a package with no COMPANY.md name gets (it becomes a project's title on import).
-const PACKAGE_WORDS = defineWords({ es: { company: "Compañía" }, en: { company: "Company" } });
+const PACKAGE_WORDS = defineWords({ es: { company: "Equipos traídos" }, en: { company: "Imported teams" } });
 const SAFE = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 
 const fm = (fields: Record<string, unknown>, body = "") => `---\n${YAML.stringify(fields).trimEnd()}\n---\n${body ? `\n${body.trim()}\n` : ""}`;

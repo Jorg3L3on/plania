@@ -6,7 +6,7 @@ export const ACTS_WORDS = defineWords({
     sleepy: "No se pudo. Si la máquina está dormida, intenta al despertar.",
     steerRefusal: {
       PROJECT_PAUSED: "El proyecto está en pausa: reanúdalo primero.",
-      COMPANY_PAUSED: "La compañía está detenida.",
+      COMPANY_PAUSED: "Plania está detenida.",
       RUN_NOT_LIVE: "Esa corrida ya terminó.",
       NOT_READY: "Ese ya no está listo.",
       // PLA-I107-3: a way out of a stuck step the server refused (src/api/destrabar.ts); the ficha reads again.
@@ -78,7 +78,7 @@ export const ACTS_WORDS = defineWords({
     sleepy: "That didn't work. If the machine is asleep, try again when it wakes.",
     steerRefusal: {
       PROJECT_PAUSED: "The project is paused: resume it first.",
-      COMPANY_PAUSED: "The company is stopped.",
+      COMPANY_PAUSED: "Plania is stopped.",
       RUN_NOT_LIVE: "That run already ended.",
       NOT_READY: "That one is no longer ready.",
       NOT_STUCK: "This step is not stuck any more; the page has been updated.",

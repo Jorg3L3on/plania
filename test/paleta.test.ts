@@ -57,7 +57,7 @@ const proyectos = [
 ];
 const pantallas = [
   { to: "/", label: "Proyectos" },
-  { to: "/machine", label: "Máquina" },
+  { to: "/machine", label: "Plomería" },
   { to: "/inbox", label: "Bandeja" },
 ];
 
@@ -66,7 +66,7 @@ test("the rows: Pedir first, then the projects and screens by name; a long reque
   assert.deepEqual(vacio[0], { kind: "pedir", slug: "zeep", listo: false }, "Pedir waits for words");
   assert.equal(vacio.length, 1 + 2 + 3, "with nothing typed every project and every page shows");
 
-  const maq = filasDe("maquina", proyectos, pantallas, "zeep");
+  const maq = filasDe("plomeria", proyectos, pantallas, "zeep");
   assert.deepEqual(maq.map((f) => f.kind), ["pedir", "pantalla"], "accents do not matter");
   assert.equal(maq[0]!.kind === "pedir" && maq[0]!.listo, true);
 

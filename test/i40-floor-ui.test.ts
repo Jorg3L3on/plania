@@ -148,7 +148,7 @@ test("I40-4 #1: one sentence per state: working, soon, stuck, your turn, plan fi
   assert.deepEqual([done.state, done.say, done.action.kind, done.action.label], ["you", "Planear «Contacto y avisos»", "plan", "Que PO lo planee"]);
   assert.equal(done.why, "«Panel administrativo» está completo. El PO arma los pasos y tú los apruebas.");
 
-  assert.deepEqual([line(project({ paused: true, light: "paused" })).state, line(project(), [], { companyPaused: true }).say], ["off", "La compañía está en pausa."]);
+  assert.deepEqual([line(project({ paused: true, light: "paused" })).state, line(project(), [], { companyPaused: true }).say], ["off", "Plania está en pausa."]);
   assert.deepEqual([line(project()).state, line(project()).action], ["idle", null]);
   for (const l of [working, soon, usage, nobody, mine, asked, release, done]) clean(`${l.say} ${l.why}`);
 });

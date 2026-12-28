@@ -113,7 +113,7 @@ test("I2-16 #2: each step ticks from data as the owner goes, and the guide goes 
   // F6: both paused; the guide's one «Iniciar proyecto» resumes the two, and its words say so.
   const paso = ui.pasosDe(r as never, "es")[2]!;
   assert.equal(paso.accion, "reanudar");
-  assert.equal(paso.texto, "La compañía y Ejemplo empiezan en pausa. «Iniciar proyecto» pone a andar los dos con un solo botón.");
+  assert.equal(paso.texto, "Plania y Ejemplo empiezan en pausa. «Iniciar proyecto» pone a andar los dos con un solo botón.");
   assert.equal(paso.href, "/?proyecto=ejemplo&hoja=reanudar:ejemplo");
   assert.deepEqual(ui.aReanudar(r as never), { project: "ejemplo", company: true });
 
@@ -275,5 +275,5 @@ test("I2-16: the guide's words: the plan use, the suggested request, no ticket k
   assert.ok(ui.PEDIDO_SUGERIDO.length < 200, "a request sized for one run");
   const text = [...Object.values(ui.WORDS), ui.PEDIDO_SUGERIDO, ui.EJEMPLO.goal].join(" ");
   assert.doesNotMatch(text, /PLA-|sandbox|jl\//i);
-  assert.match(ui.WORDS.pausa, /Pausar/);
+  assert.match(ui.WORDS.pausa, /Detener Plania/);
 });

@@ -39,6 +39,9 @@ import type { InboxItem } from "../mcp/inbox.js";
 import { projectEtapas, tableroOf, type AhoraItem, type Tablero } from "./etapa.js";
 import { byKey, ceoAgentId, planOf, readyOf, routeOf, type Route, type QueuedTicket, type ReadyLine, thisWeekOf, workOf, type NextLine, type PlanLine, type ThisWeek, type WorkLine } from "./company-plan.js";
 import { installLanguage } from "../language.js";
+import { freeable } from "../maquinas/limpieza.js";
+import { plomeriaNow } from "./plomeria-now.js";
+import type { PlomeriaNow } from "../../ui/src/lib/plomeria.js";
 import { defineWords, say } from "../words.js";
 import { functionOf, onFunctions } from "../runner/functions.js";
 import { ToolError } from "../mcp/errors.js";
@@ -68,7 +71,7 @@ export const COMPANY_ORG_WORDS = defineWords({
       const who = ROLE_WORD_ES[role] ?? `de ${role}`;
       return why ? `La última corrida ${who} falló: ${why}` : `La última corrida ${who} falló.`;
     },
-    seeMachine: "Ver en Máquina",
+    seeMachine: "Ver en Plomería",
     aTicket: "Un ticket",
     ciFailed: (name: string) => `Las pruebas de ${name} fallaron.`,
     deployBlocked: (name: string) => `${name} espera un despliegue que falló o va atrás.`,
@@ -85,7 +88,7 @@ export const COMPANY_ORG_WORDS = defineWords({
     usageLimit: "Claude avisó que el uso está al límite.",
     usageAt: (pct: unknown, guard: unknown) => `El uso de Claude va en ${pct} % y el tope es ${guard} %.`,
     slot: "Espera un lugar: ya hay otros trabajando.",
-    companyPaused: "La compañía está en pausa.",
+    companyPaused: "Plania está en pausa.",
     projectPaused: "El proyecto está en pausa.",
     noGoal: "Falta fijar la meta del proyecto.",
     waitingOwner: "Espera que aceptes la entrega anterior.",
@@ -109,7 +112,7 @@ export const COMPANY_ORG_WORDS = defineWords({
       const who = ROLE_WORD_EN[role] ?? `${role}'s`;
       return why ? `${who} last run failed: ${why}` : `${who} last run failed.`;
     },
-    seeMachine: "See in Machine",
+    seeMachine: "See in Plomería",
     aTicket: "A ticket",
     ciFailed: (name: string) => `The tests of ${name} failed.`,
     deployBlocked: (name: string) => `${name} waits on a deploy that failed or is behind.`,
@@ -125,7 +128,7 @@ export const COMPANY_ORG_WORDS = defineWords({
     usageLimit: "Claude warned that usage is at the limit.",
     usageAt: (pct: unknown, guard: unknown) => `Claude usage is at ${pct} % and the cap is ${guard} %.`,
     slot: "Waiting for a slot: others are already working.",
-    companyPaused: "The company is paused.",
+    companyPaused: "Plania is paused.",
     projectPaused: "The project is paused.",
     noGoal: "The project's goal is not set yet.",
     waitingOwner: "Waiting for you to accept the previous delivery.",
@@ -928,6 +931,9 @@ export type Plumbing = {
   load: MachineLoad;
   // Plania Light: whether the read-only copy goes out, and how the last send went (null: never set up).
   light: LightStatusView | null;
+  // PLA-I126-1: each project now and the starts that failed; and what the Mac could give back.
+  now: PlomeriaNow;
+  cleanup: { kb: number; copies: number };
 };
 
 export async function plumbing(db: Db, now = new Date()): Promise<Plumbing> {
@@ -961,5 +967,7 @@ export async function plumbing(db: Db, now = new Date()): Promise<Plumbing> {
     viewer: { can_edit_limits: true },
     load: await machineLoadNow(),
     light: await lightStatus(db),
+    now: await plomeriaNow(db, startsAt, now),
+    cleanup: await freeable(db),
   };
 }

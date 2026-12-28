@@ -1,4 +1,4 @@
-// PLA-I2-10: the words of the Máquina page (Plomería and what runs on the machine), in both languages.
+// PLA-I2-10: the words of the Plomería page (the plumbing and what runs on the machine), in both languages.
 // No "@/" imports. The item states and sources are lib/machine.ts's.
 import { defineWords } from "./i18n.js";
 
@@ -51,11 +51,8 @@ export const MACHINE_PAGE = defineWords({
       otros: { label: "Otros", empty: "Nada más." },
     } as Record<Tab, { label: string; empty: string }>,
     tablist: "Qué ver",
-    /** The one line about the machine that Plomería shows. */
-    macLine: (servers: number, bases: number, size: string, backup: string | null) =>
-      `${servers === 1 ? "1 servidor" : `${servers} servidores`} · ${bases === 1 ? "1 base" : `${bases} bases`} · ${size} en copias de trabajo${backup ? ` · respaldo ${backup}` : ""}`,
     plumbingFailed: "No se pudo cargar la plomería.",
-    kicker: "Máquina",
+    kicker: "Plomería",
     title: "¿Qué hay corriendo?",
     lacks: "¿Qué le falta a esta máquina?",
     loadFailed: "No se pudo cargar la máquina.",
@@ -107,10 +104,8 @@ export const MACHINE_PAGE = defineWords({
       otros: { label: "Other", empty: "Nothing else." },
     },
     tablist: "What to see",
-    macLine: (servers: number, bases: number, size: string, backup: string | null) =>
-      `${servers === 1 ? "1 server" : `${servers} servers`} · ${bases === 1 ? "1 database" : `${bases} databases`} · ${size} in working copies${backup ? ` · backup ${backup}` : ""}`,
     plumbingFailed: "The plumbing could not be loaded.",
-    kicker: "Machine",
+    kicker: "Plomería",
     title: "What is running?",
     lacks: "What is this machine missing?",
     loadFailed: "The machine could not be loaded.",

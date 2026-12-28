@@ -27,15 +27,15 @@ export const ORDERS_WORDS = defineWords({
     answered: (label: string) => `Respondiste: ${label}`,
     chose: (option: string | null, label: string) => `Elegiste${option ? ` ${option}` : ""}: ${label}`,
     noOrder: "Ese pedido no está.",
-    stopReason: "pedido cancelado desde Compañía",
-    cancelled: () => `${ownerEs(undefined, { capital: true })} canceló el pedido desde Compañía.`,
+    stopReason: "pedido cancelado desde la pantalla",
+    cancelled: () => `${ownerEs(undefined, { capital: true })} canceló el pedido desde la pantalla.`,
   },
   en: {
     answered: (label: string) => `You answered: ${label}`,
     chose: (option: string | null, label: string) => `You chose${option ? ` ${option}` : ""}: ${label}`,
     noOrder: "That request is not here.",
-    stopReason: "request cancelled from Compañía",
-    cancelled: () => `${ownerName("en", { capital: true })} cancelled the request from Compañía.`,
+    stopReason: "request cancelled from the screen",
+    cancelled: () => `${ownerName("en", { capital: true })} cancelled the request from the screen.`,
   },
 });
 

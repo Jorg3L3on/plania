@@ -110,7 +110,7 @@ export const QA_WORDS = defineWords({
     notInReview: (status: string) => `La entrega ya no está en revisión (${status})`,
     // PLA-I99-5: the PR merged or closed before the lane's turn.
     prLanded: "El PR de la entrega ya se integró o se cerró",
-    companyPaused: "La compañía está en pausa",
+    companyPaused: "Plania está en pausa",
     projectPaused: "El proyecto está en pausa",
     waitsPhotos: "Espera a que Plania termine las fotos de la entrega",
     crashed: (why: string) => `Falló al correr: ${why}`,
@@ -169,7 +169,7 @@ export const QA_WORDS = defineWords({
     noQa: "The project no longer has QA",
     notInReview: (status: string) => `The delivery is no longer in review (${status})`,
     prLanded: "The delivery's PR already merged or closed",
-    companyPaused: "The company is paused",
+    companyPaused: "Plania is paused",
     projectPaused: "The project is paused",
     waitsPhotos: "Waits for Plania to finish the delivery's pictures",
     crashed: (why: string) => `Failed while running: ${why}`,

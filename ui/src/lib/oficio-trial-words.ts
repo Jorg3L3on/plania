@@ -26,7 +26,7 @@ export const TRIAL_WORDS = defineWords({
       stopped: "detenida",
     } as Record<string, string>,
     waitWhy: (summary: string): string => (/cap reached|slot/.test(summary) ? "Espera un lugar libre: hay otras corridas." : /plan/.test(summary) ? "Espera a que el plan tenga espacio." : /cooldown/.test(summary) ? "Espera su descanso entre corridas." : "Espera su turno."),
-    skippedWhy: (summary: string): string => (/plan|usage|guard/i.test(summary) ? "No empezó: el plan está cerca de su límite." : /paused/.test(summary) ? "No empezó: el proyecto o la compañía están en pausa." : /copy|base/.test(summary) ? "No empezó: no se pudo hacer la copia del trabajo." : "No empezó."),
+    skippedWhy: (summary: string): string => (/plan|usage|guard/i.test(summary) ? "No empezó: el plan está cerca de su límite." : /paused/.test(summary) ? "No empezó: el proyecto o Plania están en pausa." : /copy|base/.test(summary) ? "No empezó: no se pudo hacer la copia del trabajo." : "No empezó."),
     // The comparison
     compareTitle: (skill: string, task: string) => `«${skill}» en «${task}»`,
     before: "Antes",
@@ -69,7 +69,7 @@ export const TRIAL_WORDS = defineWords({
       stopped: "stopped",
     } as Record<string, string>,
     waitWhy: (summary: string): string => (/cap reached|slot/.test(summary) ? "Waiting for a free place: other runs are going." : /plan/.test(summary) ? "Waiting for room in the plan." : /cooldown/.test(summary) ? "Waiting out its rest between runs." : "Waiting for its turn."),
-    skippedWhy: (summary: string): string => (/plan|usage|guard/i.test(summary) ? "Did not start: the plan is near its limit." : /paused/.test(summary) ? "Did not start: the project or the company is paused." : /copy|base/.test(summary) ? "Did not start: the copy of the work could not be made." : "Did not start."),
+    skippedWhy: (summary: string): string => (/plan|usage|guard/i.test(summary) ? "Did not start: the plan is near its limit." : /paused/.test(summary) ? "Did not start: the project or Plania is paused." : /copy|base/.test(summary) ? "Did not start: the copy of the work could not be made." : "Did not start."),
     compareTitle: (skill: string, task: string) => `«${skill}» on «${task}»`,
     before: "Before",
     after: "After",
