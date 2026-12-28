@@ -145,7 +145,7 @@ test("I54-3 #4: Guardar takes it off the tube to Guardadas and Restaurar brings 
   const t = (await raw.query(`select status from tasks where key = $1`, [other])).rows[0];
   assert.equal(t.status, "Won't do");
   const note = (await raw.query(`select payload->>'text' as text from events where task_key = $1 and type = 'note' order by id desc limit 1`, [other])).rows[0].text;
-  assert.equal(note, "Descartada por el dueño desde Compañía: Ya no hace falta");
+  assert.equal(note, "Descartada por el dueño desde la pantalla: Ya no hace falta");
   assert.equal(((await card()).pedidos as Json[]).some((p) => p.key === other), false);
   assert.equal((await post(`/api/company/projects/micasa/pedidos/${other}/guardar`)).status, 409);
   // PLA-I88-7: discarding it again says it is discarded and writes nothing.
@@ -165,7 +165,7 @@ test("PLA-I88-1: Descartar closes an idea an agent made; a promoted idea is refu
   assert.equal(x.status, 200, await x.clone().text());
   assert.equal((await raw.query(`select status from tasks where key = $1`, [agentIdea])).rows[0].status, "Won't do");
   const note = (await raw.query(`select payload->>'text' as text from events where task_key = $1 and type = 'note' order by id desc limit 1`, [agentIdea])).rows[0].text;
-  assert.equal(note, "Descartada por el dueño desde Compañía: No va");
+  assert.equal(note, "Descartada por el dueño desde la pantalla: No va");
   // PLA-288: El mando's Deshacer puts it back with the screen's PATCH (status it left, a reason, the version read).
   const back = await app.request(`/api/projects/micasa/tasks/${agentIdea}`, { method: "PATCH", headers: jorge(), body: JSON.stringify({ status: "Open", reason: "deshacer", version: await versionOf(agentIdea) }) });
   assert.equal(back.status, 200, await back.clone().text());

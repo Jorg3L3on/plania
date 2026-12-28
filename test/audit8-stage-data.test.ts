@@ -418,7 +418,7 @@ test("the owner picks the recommended option: decided, a note, and nothing moves
   assert.equal(doc.version, before.version + 1);
   assert.deepEqual([doc.actor, doc.updated_at], [before.actor, before.updated_at], "the delivery is still the PO's, at its time");
   const note = (await eventsOf(key, "note")).at(-1)!.payload.text as string;
-  assert.match(note, /El dueño confirmó \(desde Compañía\)/);
+  assert.match(note, /El dueño confirmó \(desde la pantalla\)/);
   const d = await detail(key);
   assert.deepEqual([d.decisions[0].state, d.decisions[0].chosen, typeof d.decisions[0].at], ["decided", 1, "string"]);
   assert.equal(d.decisions[1].state, "assumed");
@@ -441,7 +441,7 @@ test("PLA-88: past the idea stage, another option stays on the stage at work and
   const [ev] = await eventsOf(key, "idea.decision");
   assert.deepEqual([ev!.payload.label, ev!.payload.was, ev!.payload.changed, ev!.payload.text], ["Sí", "No", true, "Casi siempre viene la mamá y es quien confirma"]);
   const note = (await eventsOf(key, "note")).at(-1)!.payload.text as string;
-  assert.match(note, /El dueño decidió \(desde Compañía\) «Sí» en «¿Se avisa también a la acompañante\?», en lugar de «No»/);
+  assert.match(note, /El dueño decidió \(desde la pantalla\) «Sí» en «¿Se avisa también a la acompañante\?», en lugar de «No»/);
   assert.match(note, /Sus palabras: «Casi siempre viene la mamá y es quien confirma»/);
   assert.match(note, /La idea sigue en Plan/);
   assert.doesNotMatch(note, /vuelve a mover la idea/);

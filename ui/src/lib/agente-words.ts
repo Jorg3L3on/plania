@@ -30,7 +30,7 @@ export const AGENTE_WORDS = defineWords({
     seeInTodo: "Verlo en Todo",
     // Motor
     model: "Modelo",
-    auto: "Auto · el de la compañía",
+    auto: "Auto · el general",
     effort: "Esfuerzo",
     atOnce: "Pasos a la vez",
     atOnceFloor: "Los del proyecto",
@@ -87,7 +87,7 @@ export const AGENTE_WORDS = defineWords({
     workTask: (title: string, step: number | null, steps: number | null) => (step && steps ? `${title} · step ${step} of ${steps}` : title),
     seeInTodo: "See it in Todo",
     model: "Model",
-    auto: "Auto · the company's",
+    auto: "Auto · the general one",
     effort: "Effort",
     atOnce: "Steps at once",
     atOnceFloor: "The project's",

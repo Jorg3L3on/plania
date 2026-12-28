@@ -337,39 +337,53 @@ async function countOwnCommits(run: Run, repoPath: string, wtPath: string, branc
   return Math.max(...logs.map((l) => (l ?? "").split("\n").filter((line) => OWN_WORK.test(line)).length));
 }
 
+// PLA-I126-1: what git says about one linked worktree. The page that cleans the Mac asks again right before deleting.
+// pushed: some branch of the remote has its commit, so deleting the folder loses no commit. null: git could not say.
+export type WorktreeFacts = { missing: boolean; dirty_count: number | null; merged: boolean | null; ahead: number | null; pushed: boolean | null; own_commits: number | null; last_commit_at: string | null };
+
+export async function worktreeFacts(run: Run, repoPath: string, base: string | null, w: { path: string; branch: string | null; head: string | null; prunable: boolean }): Promise<WorktreeFacts> {
+  const out: WorktreeFacts = { missing: w.prunable || !existsSync(w.path), dirty_count: null, merged: null, ahead: null, pushed: null, own_commits: null, last_commit_at: null };
+  if (out.missing) return out;
+  const status = okOut(await git(run, w.path, ["status", "--porcelain"]));
+  out.dirty_count = status === null ? null : status.split("\n").filter(Boolean).length;
+  out.last_commit_at = okOut(await git(run, w.path, ["log", "-1", "--format=%cI"]))?.trim() || null;
+  if (base && w.head) {
+    // Squash merges are not ancestors; the GitHub poller's branches.merged_at covers those (phase 5).
+    const anc = await git(run, w.path, ["merge-base", "--is-ancestor", w.head, base]);
+    out.merged = anc.ok ? true : anc.reason === "exit" && anc.code === 1 ? false : null;
+    const n = Number(okOut(await git(run, w.path, ["rev-list", "--count", `${base}..${w.head}`]))?.trim());
+    out.ahead = Number.isFinite(n) ? n : null;
+  }
+  if (w.head) {
+    const remotes = okOut(await git(run, w.path, ["for-each-ref", "--count=1", "--format=%(refname)", "--contains", w.head, "refs/remotes"]));
+    out.pushed = remotes === null ? null : remotes.trim() !== "";
+  }
+  out.own_commits = await countOwnCommits(run, repoPath, w.path, w.branch);
+  return out;
+}
+
+/** The linked worktrees git lists for a repo (never its own checkout) and the ref they are compared with. null: git could not say. */
+export async function linkedWorktrees(run: Run, repoPath: string) {
+  const listed = okOut(await git(run, repoPath, ["worktree", "list", "--porcelain"], 5_000));
+  if (listed === null) return null;
+  const linked = parseWorktrees(listed).slice(1).filter((w) => !w.bare); // the first block is the main checkout
+  return { linked, base: linked.length ? await baseRef(run, repoPath) : null };
+}
+
 export async function collectWorktrees(run: Run, repos: Repo[], opts: WorktreeOpts): Promise<Collected> {
   const out = none();
   for (const repo of repos) {
-    const listed = okOut(await git(run, repo.path, ["worktree", "list", "--porcelain"], 5_000));
-    if (listed === null) continue; // git missing or not a repo: leave this repo's rows alone
+    const found = await linkedWorktrees(run, repo.path);
+    if (!found) continue; // git missing or not a repo: leave this repo's rows alone
     out.ran.push(`worktrees:${repo.name}`);
-    const linked = parseWorktrees(listed).slice(1).filter((w) => !w.bare); // the first block is the main checkout
+    const { linked, base } = found;
     if (!linked.length) continue;
-    const base = await baseRef(run, repo.path);
     const items = await mapLimit(linked, 4, async (w): Promise<Observed> => {
-      const missing = w.prunable || !existsSync(w.path);
-      let dirtyCount: number | null = null;
-      let merged: boolean | null = null;
-      let ahead: number | null = null;
-      let ownCommits: number | null = null;
-      let lastCommitAt: string | null = null;
-      if (!missing) {
-        const status = okOut(await git(run, w.path, ["status", "--porcelain"]));
-        dirtyCount = status === null ? null : status.split("\n").filter(Boolean).length;
-        lastCommitAt = okOut(await git(run, w.path, ["log", "-1", "--format=%cI"]))?.trim() || null;
-        if (base && w.head) {
-          // Squash merges are not ancestors; the GitHub poller's branches.merged_at covers those (phase 5).
-          const anc = await git(run, w.path, ["merge-base", "--is-ancestor", w.head, base]);
-          merged = anc.ok ? true : anc.reason === "exit" && anc.code === 1 ? false : null;
-          const n = Number(okOut(await git(run, w.path, ["rev-list", "--count", `${base}..${w.head}`]))?.trim());
-          ahead = Number.isFinite(n) ? n : null;
-        }
-        ownCommits = await countOwnCommits(run, repo.path, w.path, w.branch);
-      }
+      const f = await worktreeFacts(run, repo.path, base, w);
       const prev = opts.previous.get(w.path);
       let sizeKb = prev?.size_kb ?? null;
       let sizeAt = prev?.size_at ?? null;
-      if (opts.sizes && !missing) {
+      if (opts.sizes && !f.missing) {
         const kb = parseDu(okOut(await run("du", ["-sk", w.path], { timeoutMs: 120_000 })) ?? "");
         if (kb !== null) {
           sizeKb = kb;
@@ -387,14 +401,15 @@ export async function collectWorktrees(run: Run, repos: Repo[], opts: WorktreeOp
           head: w.head,
           detached: w.detached,
           locked: w.locked,
-          missing,
-          dirty: dirtyCount === null ? null : dirtyCount > 0,
-          dirty_count: dirtyCount,
+          missing: f.missing,
+          dirty: f.dirty_count === null ? null : f.dirty_count > 0,
+          dirty_count: f.dirty_count,
           base,
-          merged,
-          ahead,
-          own_commits: ownCommits,
-          last_commit_at: lastCommitAt,
+          merged: f.merged,
+          ahead: f.ahead,
+          pushed: f.pushed,
+          own_commits: f.own_commits,
+          last_commit_at: f.last_commit_at,
           size_kb: sizeKb,
           size_at: sizeAt,
         },

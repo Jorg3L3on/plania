@@ -185,8 +185,8 @@ import { PLAN_UNREACHABLE } from "./loop/model.js";
 
 // PLA-I2-10: the stop reason the owner reads when they stop a run, in the install's language; the Spanish is unchanged.
 export const RUNNER_WORDS = defineWords({
-  es: { stoppedFromCompany: "detenido desde Compañía" },
-  en: { stoppedFromCompany: "stopped from Company" },
+  es: { stoppedFromCompany: "detenido desde la pantalla" },
+  en: { stoppedFromCompany: "stopped from the screen" },
 });
 
 export type ReadyWork = {

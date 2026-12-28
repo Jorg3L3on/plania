@@ -1,17 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlumbingMissing } from "@/components/compania/plumbing";
-import { Head } from "@/components/corriente/header";
-import { Plomeria, PlomeriaError, PlomeriaLeyendo } from "@/components/corriente/plomeria";
+import { Plomeria, PlomeriaError, PlomeriaLeyendo, PlomeriaMarco } from "@/components/corriente/plomeria";
 import { Btn } from "@/components/corriente/parts";
 import { ClockIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { CopyCommand } from "@/components/copy-command";
 import { ProjectMark } from "@/components/plania-mark";
 import { api } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { MACHINE_PAGE } from "@/lib/machine-words";
 import { ageSource, formatKb, groupItems, isPrimary, nameOf, sizeOf, sourceWord, stateWord, whyLine, type Group, type TicketNode } from "@/lib/machine";
+import { INVENTARIO_PATH, onePerProgram } from "@/lib/plomeria";
 import { ago, span } from "@/lib/time";
 import type { FootprintItem, FootprintKind, FootprintState, MachineBackup } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -325,16 +325,40 @@ function EmptyCard({ icon, text }: { icon: React.ReactNode; text: string }) {
   );
 }
 
+/** PLA-I126-2: Plomería. The list of what runs has its own page; the old address with a tab still opens it. */
 export function MachinePage() {
   const w = words(MACHINE_PAGE);
   const machine = useMachine();
-  // En marcha's clocks tick by the second only while something runs.
-  const nowMs = useNow(machine.data?.plumbing?.runs.live.length ? 1000 : 30_000);
+  const [params] = useSearchParams();
+  if (params.has("tab")) return <Navigate to={`${INVENTARIO_PATH}?${params}`} replace />;
+  return (
+    <PlomeriaMarco>
+      {machine.data?.plumbing ? (
+        <Plomeria plumbing={machine.data.plumbing} machine={machine.data} />
+      ) : machine.data ? (
+        <div className="mqn mqn-pl nv-page">
+          <PlumbingMissing />
+        </div>
+      ) : machine.isError ? (
+        <PlomeriaError text={w.plumbingFailed} />
+      ) : (
+        <PlomeriaLeyendo label={w.kicker} />
+      )}
+    </PlomeriaMarco>
+  );
+}
+
+/** «¿Qué hay corriendo?» (/machine/inventario): every server, database and copy, one by one, with its command. */
+export function InventarioPage() {
+  const w = words(MACHINE_PAGE);
+  const machine = useMachine();
+  const nowMs = useNow();
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((t) => t.id === params.get("tab")) ?? TABS[0]!;
   // Stopped things wait a day before they are released; hidden unless asked for.
   const [showGone, setShowGone] = useState(false);
-  const items = useMemo(() => machine.data?.items ?? [], [machine.data]);
+  // PLA-I126-1: a program that opens several ports is one server, here and in every count.
+  const items = useMemo(() => onePerProgram(machine.data?.items ?? []), [machine.data]);
   const counts = useMemo(
     () => Object.fromEntries(TABS.map((t) => [t.id, items.filter((i) => t.kinds.includes(i.kind) && i.state !== "gone").length])) as Record<TabId, number>,
     [items],
@@ -343,33 +367,14 @@ export function MachinePage() {
   const gone = inTab.filter((i) => i.state === "gone").length;
   const groups = useMemo(() => groupItems(showGone ? inTab : inTab.filter((i) => i.state !== "gone")), [inTab, showGone]);
 
-  // PLA-I62-8: Plomería in La corriente's look (board D3); what runs on the machine stays below, behind «Ver qué corre».
-  const [inventory, setInventory] = useState(() => params.has("tab"));
-  const t = machine.data?.totals;
-  const macLine = t ? w.macLine(t.servers, t.databases, formatKb(t.worktree_kb), machine.data?.backup?.at ? ago(machine.data.backup.at, nowMs) : null) : "…";
   return (
-    <div className="grid">
-      <div className={`cor cn ${inventory ? "grow" : ""}`} data-corriente="plomeria">
-        <Head view="plomeria" />
-        <div className="cor-main">
-          {machine.data?.plumbing ? (
-            <Plomeria plumbing={machine.data.plumbing} inventory={inventory} onInventory={() => setInventory((x) => !x)} macLine={macLine} />
-          ) : machine.data ? (
-            <div className="mqn mqn-pl nv-page">
-              <PlumbingMissing />
-            </div>
-          ) : machine.isError ? (
-            <PlomeriaError text={w.plumbingFailed} />
-          ) : (
-            <PlomeriaLeyendo label={w.title} />
-          )}
-        </div>
-      </div>
-      {inventory && (
-      <div className="mqn mqn-page mqn-inv nv-page">
+    <PlomeriaMarco>
+      <div className="mqn mqn-pl nv-page" data-inventario>
+      <Link to="/machine" className="mqn-link mqn-lp-back">
+        ← {w.kicker}
+      </Link>
       <header className="mqn-head">
         <div>
-          <span className="mqn-cap">{w.kicker}</span>
           <h1 className="mqn-title">{w.title}</h1>
           {machine.data && <Totals machine={machine.data} />}
           {machine.data && <p className="mqn-mono" style={{ overflowWrap: "anywhere" }}>{machine.data.machine}</p>}
@@ -419,7 +424,6 @@ export function MachinePage() {
         </>
       )}
       </div>
-      )}
-    </div>
+    </PlomeriaMarco>
   );
 }

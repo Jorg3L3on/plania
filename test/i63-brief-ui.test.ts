@@ -321,7 +321,7 @@ test("I63-5, PLA-I123-3: /brief draws the brief; the links the server already se
   assert.match(org, /link: "\/ceo\?v=brief" \} : null/);
   assert.match(readFileSync(new URL("../src/brief/pipeline.ts", import.meta.url), "utf8"), /link: "\/ceo\?v=brief"/);
   const shell = readFileSync(new URL("../ui/src/components/app-shell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /fullBleed = \[SCREEN_PATHS\.compania, "\/machine", SCREEN_PATHS\.brief, SCREEN_PATHS\.teToca\]/);
+  assert.match(shell, /fullBleed = \[SCREEN_PATHS\.compania, "\/machine", LIMPIAR_PATH, INVENTARIO_PATH, SCREEN_PATHS\.brief, SCREEN_PATHS\.teToca\]/);
   assert.equal(existsSync(new URL("../ui/src/components/brief/city.tsx", import.meta.url)), false);
 });
 

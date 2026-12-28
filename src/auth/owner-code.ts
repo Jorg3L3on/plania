@@ -15,7 +15,7 @@ import { defineWords, say } from "../words.js";
 // PLA-I2-10: the owner's code refusals in the install's language; the Spanish is unchanged.
 export const OWNER_CODE_WORDS = defineWords({
   es: {
-    unset: "Configura el código del dueño en Máquina.",
+    unset: "Configura el código del dueño en Plomería.",
     required: "Esto pide el código del dueño.",
     invalid: "Ese código no es válido.",
     spent: "Ese código ya se usó; espera el siguiente.",
@@ -23,7 +23,7 @@ export const OWNER_CODE_WORDS = defineWords({
     keychain: "No se pudo guardar el secreto del código.",
   },
   en: {
-    unset: "Set up the owner's code in Machine.",
+    unset: "Set up the owner's code in Plomería.",
     required: "This needs the owner's code.",
     invalid: "That code is not valid.",
     spent: "That code was already used; wait for the next one.",

@@ -26,7 +26,7 @@ export const INBOX_PAGE = defineWords({
     count: (n: number) => (n === 0 ? "Nada espera por ti." : `${n} ${n === 1 ? "cosa espera" : "cosas esperan"} por ti.`),
     delegated: "Respuestas delegadas",
     markAllSeen: "Marcar todas como vistas",
-    machine: "Máquina",
+    machine: "Plomería",
     emptyLine: "Cuando el equipo necesite algo de ti, aparece aquí.",
   },
   en: {
@@ -51,7 +51,7 @@ export const INBOX_PAGE = defineWords({
     count: (n: number) => (n === 0 ? "Nothing is waiting on you." : `${n} ${n === 1 ? "thing is" : "things are"} waiting on you.`),
     delegated: "Delegated answers",
     markAllSeen: "Mark all as seen",
-    machine: "Machine",
+    machine: "Plomería",
     emptyLine: "When the team needs something from you, it shows up here.",
   },
 });

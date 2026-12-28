@@ -92,9 +92,9 @@ export const PEDIDO_WORDS = defineWords({
     promotedRefusal: (k: string) => `Esta idea ya pasó a ser ${k}: ciérrala desde ahí.`,
     alreadySaved: "Ya está en Guardadas.",
     notSaved: "No está en Guardadas.",
-    droppedNote: (reason: string) => `Descartada ${ownerEs("por")} desde Compañía${reason ? `: ${reason}` : "."}`,
+    droppedNote: (reason: string) => `Descartada ${ownerEs("por")} desde la pantalla${reason ? `: ${reason}` : "."}`,
     buildNote: () =>
-      `Constrúyelo (orden ${ownerEs("de")} desde Compañía): termina los docs de las etapas que faltan, luego crea la iniciativa y sus tickets directamente, sin preguntar, y pon promoted_to en esta idea con la clave de la iniciativa.`,
+      `Constrúyelo (orden ${ownerEs("de")} desde la pantalla): termina los docs de las etapas que faltan, luego crea la iniciativa y sus tickets directamente, sin preguntar, y pon promoted_to en esta idea con la clave de la iniciativa.`,
     buildReason: () => `${ownerEs(undefined, { capital: true })} dijo «Constrúyelo» en esta idea: termina los docs de las etapas que faltan, crea la iniciativa y sus tickets directamente, sin preguntar, y pon promoted_to en la idea`,
     alreadyOrdered: "Ya dijiste «Constrúyelo»: está pasando la válvula.",
     savedRefusal: "Está en Guardadas: sácala primero.",
@@ -134,9 +134,9 @@ export const PEDIDO_WORDS = defineWords({
     promotedRefusal: (k: string) => `This idea already became ${k}: close it from there.`,
     alreadySaved: "It is already in Guardadas.",
     notSaved: "It is not in Guardadas.",
-    droppedNote: (reason: string) => `Dropped by ${ownerName("en")} from Compañía${reason ? `: ${reason}` : "."}`,
+    droppedNote: (reason: string) => `Dropped by ${ownerName("en")} from the screen${reason ? `: ${reason}` : "."}`,
     buildNote: () =>
-      `Build it (order from ${ownerName("en")} via Compañía): finish the docs of the stages still missing, then create the initiative and its tickets directly, without asking, and set promoted_to on this idea to the initiative's key.`,
+      `Build it (order from ${ownerName("en")} via the screen): finish the docs of the stages still missing, then create the initiative and its tickets directly, without asking, and set promoted_to on this idea to the initiative's key.`,
     buildReason: () => `${ownerName("en", { capital: true })} said «Build it» on this idea: finish the docs of the stages still missing, create the initiative and its tickets directly, without asking, and set promoted_to on the idea`,
     alreadyOrdered: "You already said «Build it»: it is passing the valve.",
     savedRefusal: "It is in Guardadas: take it out first.",
@@ -220,11 +220,12 @@ const ASKED = /\(Darle forma\): "([\s\S]*)"\n/;
 // PLA-I2-10: the idea's owner_words field first; ASKED reads the Spanish scope line of ideas made before it (the
 // documented fallback in test/i2-10-server.test.ts).
 export const askedText = (scope: string, title: string, ownerWords?: string | null) => ownerWords || ASKED.exec(scope)?.[1] || title;
-const SCREEN_NOTE = /^De Compañía:\s*/;
+// «Compañía» is how notes named the screen before; the ones already stored are still read.
+const SCREEN_NOTE = /^De (?:la pantalla|Compañía):\s*/;
 const BUILD_NOTE = /^Constrúyelo \(orden de/;
 // PLA-I61-4: the note an answer leaves for the stage owner; the answer's own line already tells it.
 // AUDIT-8: the same for the note his pick on a decision leaves (company-idea.ts decisionNote).
-const ANSWER_NOTE = /^[^.:\n]{1,80}? (pide cambios en|pide la opción|dice que no es eso|decidió \(desde Compañía\)|confirmó \(desde Compañía\))/;
+const ANSWER_NOTE = /^[^.:\n]{1,80}? (pide cambios en|pide la opción|dice que no es eso|decidió \(desde (?:la pantalla|Compañía)\)|confirmó \(desde (?:la pantalla|Compañía)\))/;
 // AUDIT-8: his pick on one of the PO's decisions (event idea.decision, written by company-idea.ts).
 const DECISION = "idea.decision";
 export function decisionLine(p: Record<string, unknown>): string {
@@ -232,7 +233,7 @@ export function decisionLine(p: Record<string, unknown>): string {
   const head = w.decisionHead(String(p.label ?? ""), String(p.question ?? ""));
   return p.changed ? w.decided(head, String(p.was ?? "")) : w.confirmed(head);
 }
-const DROPPED = /^Descartada por [^\n]{1,80}? desde Compañía(?::\s*([\s\S]+)|\.)$/;
+const DROPPED = /^Descartada por [^\n]{1,80}? desde (?:la pantalla|Compañía)(?::\s*([\s\S]+)|\.)$/;
 
 // PLA-I61-1: the runner writes as «plania-runner» with a session named after the seat (po-tienda-idea1-…,
 // research-…, artist-…): the trail names the role, not the runner.

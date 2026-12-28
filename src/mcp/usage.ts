@@ -241,7 +241,7 @@ export function registerUsageTools(
     {
       description: [
         "Totals of reported tokens per agent, project and week (input, output, cache_read, cache_create). label is reportado.",
-        "screen is that week as Máquina shows it, from the runner's runs: used is every kind of token, cache reads and writes also listed apart.",
+        "screen is that week as Plomería shows it, from the runner's runs: used is every kind of token, cache reads and writes also listed apart.",
         "Filter by project slug, agent, or week (YYYY-Www). The numbers are informational.",
       ].join(" "),
       inputSchema: {

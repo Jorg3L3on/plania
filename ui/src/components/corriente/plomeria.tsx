@@ -1,38 +1,52 @@
-// PLA-I62-8: Plomería (board D3), the plumbing that lives on /machine, redrawn in place with everything it has and in
-// plain words: the company's state with Detener la compañía (with what it closes) and Reanudar; the plan's brake
-// (Mover el freno, its own small form; «Seguir aunque el plan esté alto»); what the models spent this week; each
-// project with Pausar / Reanudar and its app's switch, Configurar su app and Apagar todas las apps (the building's
-// tablero); the last runs; the owner's code row. The calls are the ones /machine and the tablero make. P5: «Conectar
-// Claude Code», the line with a token of its own.
-// Night look (canvas «Compañía redesign», boards Plomeria … MovilPlomeria): a big headline, glass cards, the brake as a
-// bar with its line, the foot in one card. Styles in maquina-night.css, under .mqn.
-import { useState, type ReactNode } from "react";
+// PLA-I62-8, PLA-I126-2: Plomería (/machine), what is under the work: whether Plania can work, what it spends and takes up,
+// and the button that fixes it. When all is well it reads at a glance (canvas «Plomería, mejor»):
+//   - the state in one sentence and «Parar todo», the same switch the other screens have;
+//   - what needs him, each thing once with its button: failed starts (their repeats counted) and a late backup;
+//   - each project in one row that says what happens in it, opened in place for what he can do there; the paused ones apart;
+//   - the plan with its brake, and the Mac with what can be freed (/machine/limpiar);
+//   - folded, what seldom changes: the log, the limits of a run, the accesses, his data and the version.
+// Words: lib/plomeria-words.ts. The sentences of a row: lib/plomeria.ts. Styles: maquina-night.css, under .mqn.
+import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { PauseIcon, PlayIcon, TriangleAlertIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, PauseIcon, PlayIcon, SquareIcon, TriangleAlertIcon } from "lucide-react";
 import { OWNER_CODE_WORDS, isOwnerCode } from "@/components/compania/sheets";
-import { ApiError, api, type MachinePlumbing } from "@/lib/api";
-import { planUnknownText, tokens, type CompanyProjectRow, type RunBrief } from "@/lib/compania";
-import { seatName, thousands } from "@/lib/corriente";
+import { SCREEN_QUERY } from "@/components/pantalla/header";
+import { ApiError, api, screenApi, type MachinePlumbing, type StopAllResult } from "@/lib/api";
+import { planUnknownText, type CompanyProjectRow } from "@/lib/compania";
+import { hrefOf, seatName, thousands } from "@/lib/corriente";
 import { tableroView } from "@/lib/maquinas";
 import { logWords } from "@/lib/calidad";
 import { AYUDA, EXPORT_ALL_URL, HELP_REPORT_URL } from "@/lib/ayuda";
 import { descarga } from "@/lib/llave";
+import { ARRANQUE_WORDS } from "@/lib/arranque";
+import { INVENTARIO_PATH, LIMPIAR_PATH, corridas, esperaDe, filaDe, macDe, parte, type Espera, type Fila, type PlomeriaAviso, type PlomeriaProyecto } from "@/lib/plomeria";
+import { pesoKb } from "@/lib/limpieza";
 import { PLOMERIA } from "@/lib/plomeria-words";
 import { slowLine } from "@/lib/maquina-lenta";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { NOVEDADES, versionLine } from "@/lib/version";
 import { ACTUALIZAR, pendingKit } from "@/lib/actualizar";
-import { Btn, BtnLink, Logo, Switch } from "./parts";
+import { ago } from "@/lib/time";
+import type { Machine, MachineBackup } from "@/lib/types";
+import { Btn, BtnLink, Logo } from "./parts";
+import { Head } from "./header";
 import { LIMITS_LINK, LIMITS_PATH } from "@/lib/limites";
+import { LIMITES_WORDS } from "@/lib/limites-corrida";
 import { PLANIA_LIGHT_WORDS, lightLine } from "@/lib/plania-light";
 import { LanguageSwitch } from "@/components/language-sync";
-import { LOCALE } from "@/lib/locale";
 import { LimitesCorrida } from "./limites-corrida";
 import { CopyCommand } from "@/components/copy-command";
 import { claudeMcpAddLine, conectarClaudeWords } from "@/lib/conectar-claude";
-import { projectGradient } from "@/components/plania-mark";
+
+/** Plomería's frame, the one its pages share: the places above, the night ground behind. */
+export const PlomeriaMarco = ({ children }: { children: ReactNode }) => (
+  <div className="cor cn" data-corriente="plomeria">
+    <Head view="plomeria" />
+    <div className="cor-main">{children}</div>
+  </div>
+);
 
 export const weekParts = (plumbing: MachinePlumbing) => {
   const w = plumbing.usage.week;
@@ -41,44 +55,34 @@ export const weekParts = (plumbing: MachinePlumbing) => {
   return { main: w ? w.used : rows.reduce((n, u) => n + u.used, 0), cache_read: sum("cache_read"), cache_create: sum("cache_create") };
 };
 
-/** The headline: whether the company runs, and with or without the plan's brake. */
-export function plumbingHead(p: MachinePlumbing, language: Language = getLanguage()): { title: string; sub: string; tone: "ok" | "warn" | "stop" } {
+type Tone = "ok" | "warn" | "stop";
+/**
+ * The headline: whether Plania can work and, with nothing to fix, what waits in Te toca. needs: what is shown as a notice;
+ * calm: nothing else holds the work (a slow machine does); stopped: what «Parar todo» just closed.
+ */
+export function plumbingHead(p: MachinePlumbing, language: Language = getLanguage(), more: { needs?: number; waiting?: number; calm?: boolean; stopped?: { closed: number; cancelled: number } | null } = {}): { title: string; sub: string; tone: Tone } {
   const w = words(PLOMERIA, language);
-  const n = p.usage.projects.filter((x) => !x.paused).length;
-  if (p.company.paused) return { title: w.stoppedTitle, sub: w.stoppedSub, tone: "stop" };
-  if (p.plan.override) return { title: w.overrideTitle, sub: w.overrideSub(n), tone: "warn" };
+  const on = p.usage.projects.filter((x) => !x.paused).length;
+  const can = w.canWork(on, p.usage.projects.length - on);
+  const needs = more.needs ?? 0;
+  const tail = needs ? ` ${w.needsYou(needs)}` : more.waiting ? ` ${w.whenYouWant(more.waiting)}` : "";
+  if (p.company.paused) return { title: w.stoppedTitle, sub: more.stopped ? w.stoppedNow(more.stopped.closed, more.stopped.cancelled) : w.stoppedSub, tone: "stop" };
+  if (p.plan.override) return { title: w.overrideTitle, sub: w.overrideSub, tone: "warn" };
   const pct = p.plan.five_hour_pct;
-  if (pct !== null && pct >= p.plan.guard_pct) return { title: w.brakedTitle, sub: w.brakedSub(Math.round(pct), p.plan.guard_pct), tone: "warn" };
-  return { title: w.runningTitle, sub: w.runningSub(n), tone: "ok" };
+  // No reading of the plan stops new work too (src/runner/limits.ts).
+  if (pct === null) return { title: w.unreadTitle, sub: w.unreadSub, tone: "warn" };
+  if (pct >= p.plan.guard_pct) return { title: w.brakedTitle, sub: w.brakedSub(Math.round(pct), p.plan.guard_pct), tone: "warn" };
+  return { title: needs || more.calm === false ? w.runningTitle : w.fineTitle, sub: `${can}${tail}`, tone: "ok" };
 }
 
-type Tone = "green" | "red" | "amber" | "violet" | undefined;
-// PLA-I2-10: a run's outcome, in the screen's language, and the colour of its chip.
-const runWord = (status: string, language: Language = getLanguage()): [string, Tone] | undefined => {
-  const w = words(PLOMERIA, language);
-  const all: Record<string, [string, Tone]> = { ok: [w.runOk, "green"], fail: [w.runFail, "red"], stopped: [w.runStopped, "amber"], skipped: [w.runSkipped, undefined], running: [w.runRunning, "violet"] };
-  return all[status];
-};
-const hm = (iso: string | null, tz?: string) => (iso ? new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(new Date(iso)) : "");
-const mins = (a: string | null, b: string | null) => (a && b ? Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 60_000)) : null);
+// The nightly copy is late after two days, or when its last try failed.
+const BACKUP_LATE_MS = 48 * 3600_000;
+export const backupLate = (b: MachineBackup | undefined, now = Date.now()): boolean => !!b && (!!b.error || (!!b.attempted_at && (!b.at || now - Date.parse(b.at) > BACKUP_LATE_MS)));
 
-const Chip = ({ tone, children }: { tone?: Tone; children: ReactNode }) => (
-  <span className={`mqn-chip ${tone ?? ""}`}>
-    {tone && <i aria-hidden />}
-    {children}
-  </span>
-);
+/** A seat by its whole name: this page also names who uses the plan. */
+const puesto = (role: string) => (role === "product-owner" ? "Product Owner" : seatName(role));
 
-/** A card with its title and, at the right, a short note. */
-const Sec = ({ title, note, label, block, className, children }: { title: string; note?: ReactNode; label?: string; block: string; className?: string; children: ReactNode }) => (
-  <section className={`mqn-card mqn-sec ${className ?? ""}`} aria-label={label ?? title} data-block={block}>
-    <div className="mqn-sec-h">
-      <h2 className="mqn-h3">{title}</h2>
-      {note ? <span className="mqn-mono">{note}</span> : null}
-    </div>
-    {children}
-  </section>
-);
+const stepHref = (project: string, key: string) => `/p/${project}?task=${encodeURIComponent(key)}`;
 
 // P5: «Conectar Claude Code». A token of its own, made on the press and shown this once inside the line to run.
 const ConectarClaude = () => {
@@ -194,20 +198,6 @@ export const ReleaseLine = () => {
   );
 };
 
-/** One line of what the models spent: the mark, the name, the bar, the figure. */
-const UseBar = ({ mark, name, color, share, value }: { mark: ReactNode; name: string; color: string; share: number; value: string }) => (
-  <div className="mqn-use">
-    <span>
-      {mark}
-      <span>{name}</span>
-    </span>
-    <i aria-hidden>
-      <b style={{ width: `${Math.max(0, Math.min(100, share * 100))}%`, background: color }} />
-    </i>
-    <span className="mqn-mono">{value}</span>
-  </div>
-);
-
 /** While /api/machine is on its way: the shape of the page, in bones. */
 export const PlomeriaLeyendo = ({ label }: { label: string }) => (
   <div className="mqn mqn-pl-load" role="status" aria-busy="true" aria-label={label}>
@@ -233,13 +223,221 @@ export const PlomeriaError = ({ text }: { text: string }) => (
   </div>
 );
 
-export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbing: MachinePlumbing; inventory: boolean; onInventory: () => void; macLine: string }) => {
+/** One thing that needs him: what happened, why, and the button. */
+const Aviso = ({ title, body, children }: { title: string; body: string; children?: ReactNode }) => (
+  <section className="mqn-card mqn-pl-alert" aria-label={title} data-aviso>
+    <i aria-hidden>
+      <TriangleAlertIcon />
+    </i>
+    <div>
+      <h2>{title}</h2>
+      <p>{body}</p>
+    </div>
+    {children && <span className="acts">{children}</span>}
+  </section>
+);
+
+const AvisoArranque = ({ a }: { a: PlomeriaAviso }) => {
+  const w = words(PLOMERIA);
+  const said = (words(ARRANQUE_WORDS).fallos as Record<string, { por: string; arregla: string }>)[a.reason];
+  const clash = a.held_by !== null;
+  return (
+    <Aviso title={clash ? w.clashTitle(a.agent, a.held_by!, a.title) : w.noStartTitle(a.agent, a.title)} body={clash ? w.clashBody(a.agent, a.held_by!, a.times) : w.noStartBody(said?.por ?? a.reason, said?.arregla ?? "", a.times)}>
+      {a.step && (
+        <BtnLink to={stepHref(a.project, a.step.key)} data-control="ver-paso">
+          {w.seeStep}
+        </BtnLink>
+      )}
+    </Aviso>
+  );
+};
+
+/** A row that opens in place: its title, one line of what is inside, and the inside. */
+const Plegado = ({ title, sum, block, children }: { title: string; sum?: string; block: string; children: ReactNode }) => {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <li data-block={block}>
+      <button type="button" className="mqn-pl-fold" aria-expanded={open} aria-controls={id} onClick={() => setOpen((x) => !x)}>
+        <b>{title}</b>
+        <span>{sum}</span>
+        <ChevronDownIcon aria-hidden className={open ? "up" : undefined} />
+      </button>
+      {open && (
+        <div id={id} className="mqn-pl-inside">
+          {children}
+        </div>
+      )}
+    </li>
+  );
+};
+
+type AppRow = ReturnType<typeof tableroView>["rows"][number];
+/** A project's app in one word, and in its detail in a sentence. */
+function appWords(app: AppRow | undefined): { short: string; long: string; on: boolean } {
+  const w = words(PLOMERIA);
+  if (!app || app.phase === "no-code") return { short: w.appNone, long: w.appNoneLong, on: false };
+  if (!app.configured) return { short: w.appUnset, long: w.appUnsetLong, on: false };
+  if (app.phase === "failed") return { short: w.appFailedShort, long: w.appFailedShort, on: false };
+  if (app.phase === "starting") return { short: w.appStarting, long: w.appStarting, on: true };
+  if (!app.on) return { short: w.appOff, long: w.appOff, on: false };
+  return { short: w.appOn, long: app.managed ? w.appOnMac : w.appElsewhere, on: true };
+}
+
+type ProyectoProps = {
+  p: CompanyProjectRow;
+  fila: Fila;
+  now: PlomeriaProyecto | undefined;
+  wait: Espera;
+  app: AppRow | undefined;
+  mac: { copies: number; servers: number };
+  total: number;
+  busy: string | null;
+  /** null: no switch here (everything is stopped, or it is not his to change). */
+  onPause: ((paused: boolean) => void) | null;
+  pausing: boolean;
+  onApp: (act: "encender" | "apagar" | "configurar") => void;
+};
+
+/** What he can see and do of one project without leaving the page. */
+const Detalle = ({ p, now, wait, app, mac, total, busy, onApp }: Omit<ProyectoProps, "fila" | "onPause" | "pausing">) => {
+  const w = words(PLOMERIA);
+  const a = appWords(app);
+  const spent = (now?.spent ?? []).map((s) => ({ who: puesto(s.role), pct: parte(s.used, total) })).filter((s) => s.pct > 0);
+  return (
+    <div className="mqn-inset mqn-pl-open" data-detalle={p.slug}>
+      <dl>
+        <div>
+          <dt className="mqn-cap">{w.working}</dt>
+          {now?.working.length ? (
+            now.working.map((x) => (
+              <dd key={x.who}>
+                {x.who}
+                {x.steps.map((s) => (
+                  <Link key={s.key} to={stepHref(p.slug, s.key)} className="mqn-link">
+                    {s.title}
+                  </Link>
+                ))}
+              </dd>
+            ))
+          ) : (
+            <dd>{w.nobody}</dd>
+          )}
+        </div>
+        <div>
+          <dt className="mqn-cap">{w.waitsYouTitle}</dt>
+          <dd>
+            {wait.n ? w.waitsYou(wait.n, wait.questions) : w.nothingWaits}
+            {wait.n > 0 && (
+              <Link to={hrefOf({ view: "tetoca" })} className="mqn-link" data-control="ir-te-toca">
+                {w.goTeToca}
+              </Link>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="mqn-cap">{w.itsApp}</dt>
+          <dd>
+            {a.long}
+            <span className="mqn-row" style={{ gap: 16 }}>
+              {a.on && app?.url && (
+                <a className="mqn-link" href={app.url} target="_blank" rel="noreferrer" data-control="abrir-app">
+                  <ExternalLinkIcon aria-hidden /> {w.appOpen}
+                </a>
+              )}
+              {app?.configured && (!a.on || app.managed) && (
+                <Btn kind="link" disabled={busy === `app:${p.slug}`} onClick={() => onApp(a.on ? "apagar" : "encender")} data-control="app-switch">
+                  {a.on ? w.appTurnOff : w.appTurnOn}
+                </Btn>
+              )}
+              {app && !app.configured && app.phase !== "no-code" && (
+                <Btn kind="link" disabled={busy === `app:${p.slug}`} onClick={() => onApp("configurar")} data-control="configurar-app">
+                  {w.appConfigure}
+                </Btn>
+              )}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt className="mqn-cap">{w.onYourMac}</dt>
+          <dd>
+            {w.projectMac(mac.copies, mac.servers)}
+            {mac.copies + mac.servers > 0 && (
+              <Link to={LIMPIAR_PATH} className="mqn-link">
+                {w.seeInClean}
+              </Link>
+            )}
+          </dd>
+        </div>
+      </dl>
+      <div className="mqn-pl-open-foot">
+        <span className="mqn-note">{spent.length ? w.whoSpent(spent.map((s) => `${s.who} ${s.pct} %`).join(", ")) : w.nobodySpent}</span>
+        <BtnLink to={`/p/${p.slug}`} className="small">
+          {w.openProject(p.title)}
+        </BtnLink>
+      </div>
+    </div>
+  );
+};
+
+const Proyecto = ({ fila, onPause, pausing, ...rest }: ProyectoProps) => {
+  const { p, total, app } = rest;
+  const w = words(PLOMERIA);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const a = appWords(app);
+  return (
+    <li data-switch={p.slug} data-tone={fila.tone}>
+      <div className={`mqn-pl-proj ${p.paused ? "paused" : ""}`}>
+        <button type="button" className="row" aria-expanded={open} aria-controls={id} onClick={() => setOpen((x) => !x)}>
+          <Logo slug={p.slug} title={p.title} size={p.paused ? "sm" : undefined} />
+          <b>{p.title}</b>
+          <span className="what">
+            <i aria-hidden className={`mqn-dot ${fila.tone}`} />
+            <span>
+              <span>{fila.line}</span>
+              {fila.sub && <small>{fila.sub}</small>}
+            </span>
+          </span>
+          {!p.paused && (
+            <>
+              <span className="mqn-mono pct">
+                <span className="mqn-sr">{w.thisWeek}: </span>
+                {parte(p.usage.used, total)} %
+              </span>
+              <span className={`app ${a.on ? "on" : ""}`}>
+                <span className="mqn-sr">{w.app}: </span>
+                {a.short}
+              </span>
+            </>
+          )}
+          <ChevronDownIcon aria-hidden className={open ? "up" : undefined} />
+        </button>
+        {onPause && (
+          <span className="act">
+            <Btn kind={p.paused ? "link" : "secondary"} small={!p.paused} disabled={pausing} onClick={() => onPause(!p.paused)} aria-label={p.paused ? w.resumeOf(p.title) : w.pauseOf(p.title)} data-control={p.paused ? "reanudar-proyecto" : "pausar-proyecto"}>
+              {p.paused ? <PlayIcon aria-hidden /> : <PauseIcon aria-hidden />}
+              {p.paused ? w.resume : w.pause}
+            </Btn>
+          </span>
+        )}
+      </div>
+      {open && (
+        <div id={id}>
+          <Detalle {...rest} />
+        </div>
+      )}
+    </li>
+  );
+};
+
+export const Plomeria = ({ plumbing, machine }: { plumbing: MachinePlumbing; machine: Pick<Machine, "items" | "findings" | "backup"> }) => {
   const client = useQueryClient();
   const w = words(PLOMERIA);
   const ayuda = words(AYUDA);
-  const tz = plumbing.week.timezone;
   const canEdit = plumbing.viewer?.can_edit_limits ?? true;
-  const [stopping, setStopping] = useState<{ kind: "company" } | { kind: "project"; p: CompanyProjectRow } | null>(null);
+  const { company, plan } = plumbing;
+  const [asking, setAsking] = useState(false);
   const [guard, setGuard] = useState<string | null>(null);
   const [logAll, setLogAll] = useState(false);
   const refresh = () => {
@@ -248,15 +446,13 @@ export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbi
     void client.invalidateQueries({ queryKey: ["maquinas-tablero"] });
   };
   const titles = new Map(plumbing.usage.projects.map((p) => [p.slug, p.title]));
-  const companySwitch = useMutation({
-    mutationFn: (paused: boolean) => api.setCompanyPaused(paused),
-    onSuccess: (r) => (toast(r.paused ? w.companyStopped(r.stopped) : w.companyRunning), setStopping(null), refresh()),
-    onError: () => toast.error(w.switchFailed),
-  });
+  const stop = useMutation({ mutationFn: () => screenApi.stopAll(), onSuccess: () => setAsking(false), onError: () => toast.error(w.switchFailed), onSettled: refresh });
+  const resume = useMutation({ mutationFn: () => api.setCompanyPaused(false), onSuccess: () => (toast(w.companyRunning), stop.reset()), onError: () => toast.error(w.switchFailed), onSettled: refresh });
   const projectSwitch = useMutation({
     mutationFn: ({ slug, paused }: { slug: string; paused: boolean }) => api.setProjectPaused(slug, paused),
-    onSuccess: (r) => (toast(r.paused ? w.projectPaused(titles.get(r.project) ?? r.project) : w.projectResumed(titles.get(r.project) ?? r.project)), setStopping(null), refresh()),
-    onError: () => toast.error(w.projectSwitchFailed),
+    onSuccess: (r) => toast((r.paused ? w.projectPaused : w.projectResumed)(titles.get(r.project) ?? r.project)),
+    onError: () => toast.error(w.switchFailed),
+    onSettled: refresh,
   });
   const saveGuard = useMutation({
     mutationFn: (v: number) => api.setRunnerSettings({ plan_guard_pct: v }),
@@ -273,27 +469,66 @@ export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbi
     onError: () => toast.error(w.appFailed),
     onSettled: () => (setBusy(null), refresh(), void client.invalidateQueries({ queryKey: ["maquinas"] })),
   });
-  const head = plumbingHead(plumbing);
+  // What waits on him is Te toca's own read: the same cards, the same count.
+  const screen = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 30_000, staleTime: 5_000 });
+  const cards = screen.data?.cards ?? [];
+
+  const pct = plan.five_hour_pct;
+  const high = pct !== null && pct >= plan.guard_pct;
+  const braked = (high || pct === null) && !plan.override;
+  const notices = company.paused ? [] : (plumbing.now?.notices ?? []);
+  const late = backupLate(machine.backup);
   // PLA-I92-6: why runs wait when the machine is overloaded, and that clicks may take a while when writes stall.
   const slow = slowLine(plumbing.load);
-  const week = weekParts(plumbing);
-  const spent = [...plumbing.usage.projects.filter((p) => p.usage.used > 0)].sort((a, b) => b.usage.used - a.usage.used);
-  const quiet = plumbing.usage.projects.filter((p) => p.usage.used === 0);
-  const max = Math.max(1, plumbing.usage.asistente.used, ...spent.map((p) => p.usage.used));
-  const pct = plumbing.plan.five_hour_pct;
-  const high = pct !== null && pct >= plumbing.plan.guard_pct;
+  const head = plumbingHead(plumbing, undefined, { needs: notices.length + (late ? 1 : 0), waiting: screen.data?.waiting, calm: !slow, stopped: stop.data ? cuenta(stop.data) : null });
+  // The title goes amber when nothing new starts: everything stopped, or the brake on (not when it is ignored).
+  const amber = company.paused || braked;
+
+  const total = [plumbing.usage.asistente.used, ...plumbing.usage.projects.map((p) => p.usage.used)].reduce((a, b) => a + b, 0);
+  const mac = macDe(machine.items);
+  const free = plumbing.cleanup;
+  const rows = plumbing.usage.projects.map((p) => {
+    const now = plumbing.now?.projects.find((x) => x.slug === p.slug);
+    const wait = esperaDe(cards, p.slug);
+    return { p, now, wait, fila: filaDe({ now, wait, paused: p.paused, stopped: company.paused && !p.paused, braked }) };
+  });
+  const project = ({ p, now, wait, fila }: (typeof rows)[number]) => (
+    <Proyecto
+      key={p.slug}
+      p={p}
+      now={now}
+      wait={wait}
+      fila={fila}
+      app={tv?.rows.find((r) => r.project === p.slug)}
+      mac={macDe(machine.items.filter((i) => i.project === p.slug))}
+      total={total}
+      busy={busy}
+      pausing={projectSwitch.isPending && projectSwitch.variables.slug === p.slug}
+      onPause={canEdit && !company.paused ? (paused) => projectSwitch.mutate({ slug: p.slug, paused }) : null}
+      onApp={(act) => appRun.mutate({ key: `app:${p.slug}`, call: () => (act === "configurar" ? api.configurar(p.slug) : api.prueba(p.slug, act)) })}
+    />
+  );
+  const on = rows.filter((r) => !r.p.paused);
+  const paused = rows.filter((r) => r.p.paused);
+
   const gv = guard === null ? null : Number(guard);
   const guardValid = gv !== null && Number.isInteger(gv) && gv >= 0 && gv <= 100;
-  const live = plumbing.runs.live;
-  const log: RunBrief[] = logAll ? plumbing.log : plumbing.log.slice(0, 5);
+  const log = corridas(plumbing.log);
+  const failed = plumbing.log.filter((x) => x.status === "fail" && !x.resolved).length;
+  const first = notices[0];
+  const logSum = !log.length ? w.nothingRan : first ? w.logNoStart(first.agent, first.times, first.title) : failed ? w.logFailed(failed) : w.logFine;
   const lightText = lightLine(plumbing.light ?? null);
-  // The title goes amber when nothing new starts: the company stopped, or the brake on (not when it is ignored).
-  const amber = head.tone === "stop" || (head.tone === "warn" && !plumbing.plan.override);
+  const s = plumbing.settings;
+  const follow = (
+    <label className="mqn-pl-over" data-inline-ok>
+      <input type="checkbox" className="mqn-toggle" checked={plan.override === true} disabled={!canEdit || override.isPending} onChange={(e) => override.mutate(e.target.checked)} data-control="seguir-sin-guardia" />
+      <span>{w.overrideLabel}</span>
+    </label>
+  );
   return (
     <div className="mqn mqn-pl nv-page" data-plomeria={head.tone}>
       <section className="mqn-pl-hero" aria-label={w.stateLabel}>
         <div>
-          <span className="mqn-cap">{w.kicker}</span>
           <h1 className={amber ? "amber" : undefined} data-pl-head>
             {head.title}
           </h1>
@@ -305,235 +540,242 @@ export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbi
           )}
         </div>
         {canEdit &&
-          (plumbing.company.paused ? (
-            <Btn kind="primary" className="big" disabled={companySwitch.isPending} onClick={() => companySwitch.mutate(false)} data-control="reanudar-compania">
+          (company.paused ? (
+            <Btn kind="primary" className="big" disabled={resume.isPending} onClick={() => resume.mutate()} data-control="reanudar-compania">
               <PlayIcon aria-hidden />
               {w.resumeCompany}
             </Btn>
-          ) : stopping?.kind === "company" ? (
-            <div className="mqn-card mqn-pl-confirm" role="alertdialog" aria-label={w.stopQuestion} data-confirm="company">
-              <b>{w.stopQuestion}</b>
-              <p className="mqn-note">{w.stopBody(live.length)}</p>
-              <div className="mqn-row" style={{ gap: 8 }}>
-                <Btn kind="danger" small disabled={companySwitch.isPending} onClick={() => companySwitch.mutate(true)} data-control="detener-si">
-                  {w.yesStop}
-                </Btn>
-                <Btn kind="quiet" small onClick={() => setStopping(null)}>
-                  {w.cancel}
-                </Btn>
-              </div>
-            </div>
           ) : (
-            <span className="mqn-pl-stop">
-              <Btn kind="danger" onClick={() => setStopping({ kind: "company" })} data-control="detener-compania">
-                <PauseIcon aria-hidden />
+            !asking && (
+              <Btn kind="danger" className="big" onClick={() => setAsking(true)} data-control="parar-todo">
+                <SquareIcon aria-hidden />
                 {w.stopCompany}
               </Btn>
-              <span className="mqn-note">{w.stopCap}</span>
-            </span>
+            )
           ))}
       </section>
-      <div className="mqn-grid2">
-        <Sec title={w.spentTitle} note={`${thousands(week.main)} ${w.tokensUnit}`} block="tokens" className="mqn-pl-gasto">
-          {spent.map((p) => (
-            <UseBar key={p.slug} mark={<Logo slug={p.slug} title={p.title} size="sm" />} name={p.title} color={projectGradient(p.slug)[0]} share={p.usage.used / max} value={tokens(p.usage.used)} />
-          ))}
-          <UseBar mark={<span className="mqn-mark sm" style={{ background: "var(--mq-green)" }} aria-hidden>A</span>} name="Asistente" color="var(--mq-green)" share={plumbing.usage.asistente.used / max} value={tokens(plumbing.usage.asistente.used)} />
-          {quiet.map((p) => (
-            <UseBar key={p.slug} mark={<Logo slug={p.slug} title={p.title} size="sm" />} name={p.title} color={projectGradient(p.slug)[0]} share={0} value={w.noReport} />
-          ))}
-          <p className="mqn-note">{w.noOwnLimit}</p>
-          <p className="mqn-note sm">{w.cacheLine(thousands(week.cache_read), thousands(week.cache_create))}</p>
-        </Sec>
-        <Sec title={w.brakeTitle} note={w.brakeNote} block="freno" className="mqn-pl-freno">
-          <div className="mqn-row base" style={{ gap: 10 }}>
-            <span className="mqn-grow" style={{ fontSize: 14, color: "var(--mq-read)" }}>
-              {w.planWindow}
-            </span>
-            <span className={`mqn-pl-pct ${high ? "amber" : ""}`}>{pct === null ? "—" : `${Math.round(pct)}%`}</span>
-            {plumbing.plan.resets_at && <span className="mqn-mono">{w.resetsAt(hm(plumbing.plan.resets_at, tz))}</span>}
+      {asking && !company.paused && (
+        <section className="mqn-card mqn-pl-confirm" role="alertdialog" aria-label={w.stopQuestion} data-confirm="company">
+          <div>
+            <h2>{w.stopQuestion}</h2>
+            <p>{w.stopBody(plumbing.runs.live.length, plumbing.runs.queued.length)}</p>
           </div>
-          <div className="mqn-pl-meter" aria-hidden>
-            <i className={high ? "amber" : undefined} style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
-            <u style={{ left: `${plumbing.plan.guard_pct}%` }} />
-          </div>
-          <p className={`mqn-note ${pct === null ? "warn" : ""}`}>{pct === null ? planUnknownText() : w.brakeLine(plumbing.plan.guard_pct)}</p>
-          <div className="mqn-row">
-            <span className="mqn-note mqn-grow">{w.weekUse(plumbing.plan.seven_day_pct === null ? "—" : `${Math.round(plumbing.plan.seven_day_pct)}%`)}</span>
-            {canEdit && guard === null && (
-              <Btn kind="secondary" small onClick={() => setGuard(String(plumbing.plan.guard_pct))} data-control="mover-guardia">
-                {w.moveBrake}
+          <span className="acts">
+            <Btn autoFocus onClick={() => setAsking(false)}>
+              {w.cancel}
+            </Btn>
+            <Btn kind="danger" disabled={stop.isPending} onClick={() => stop.mutate()} data-control="parar-todo-si">
+              {w.yesStop}
+            </Btn>
+          </span>
+        </section>
+      )}
+      {notices.map((a) => (
+        <AvisoArranque key={`${a.project}:${a.agent}:${a.step?.key ?? ""}`} a={a} />
+      ))}
+      {late && (
+        <Aviso title={w.backupTitle} body={w.backupBody(machine.backup?.at ? ago(machine.backup.at, Date.now()) : null)}>
+          <BtnLink to={INVENTARIO_PATH}>{w.backupSee}</BtnLink>
+        </Aviso>
+      )}
+      <div className="mqn-pl-two">
+        <section className="mqn-card mqn-pl-projs" aria-label={w.projectsTitle} data-block="proyectos">
+          <h2 className="mqn-h3">{w.projectsTitle}</h2>
+          {on.length > 0 && (
+            <div className={`mqn-pl-cols ${canEdit && !company.paused ? "act" : ""}`} aria-hidden>
+              <span>{w.thisWeek}</span>
+              <span>{w.app}</span>
+            </div>
+          )}
+          <ul className="mqn-list">{on.map(project)}</ul>
+          {paused.length > 0 && (
+            <>
+              <h3>{w.paused(paused.length)}</h3>
+              <ul className="mqn-list">{paused.map(project)}</ul>
+            </>
+          )}
+          <div className="mqn-pl-projs-foot">
+            <p className="mqn-note sm">{w.weekTotal(thousands(weekParts(plumbing).main), parte(plumbing.usage.asistente.used, total))}</p>
+            {tv && tv.stoppable.length > 1 && (
+              <Btn kind="link" disabled={busy === "todo"} onClick={() => appRun.mutate({ key: "todo", call: () => Promise.all(tv.stoppable.map((slug) => api.prueba(slug, "apagar"))) })} data-control="apagar-todo">
+                {w.stopAllApps}
               </Btn>
             )}
           </div>
-          {guard !== null && (
-            <form
-              className="mqn-inset mqn-pl-brakeform"
-              aria-label={w.brakeFormLabel}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (guardValid) saveGuard.mutate(gv!);
-              }}
-              data-guard-form
-            >
-              <div className="mqn-field">
-                <label htmlFor="freno-pct">{w.brakeField}</label>
-                <input id="freno-pct" inputMode="numeric" className="mqn-input mono" value={guard} onChange={(e) => setGuard(e.target.value)} aria-invalid={guardValid ? undefined : true} autoFocus />
-              </div>
-              <Btn kind="primary" className="tall" type="submit" disabled={!guardValid || saveGuard.isPending} data-control="guardar-freno">
-                {w.save}
-              </Btn>
-              <Btn kind="quiet" className="tall" onClick={() => setGuard(null)}>
-                {w.cancel}
-              </Btn>
-            </form>
-          )}
-          <hr className="mqn-hr" />
-          <label className="mqn-pl-over" data-inline-ok>
-            <input type="checkbox" className="mqn-toggle" checked={plumbing.plan.override === true} disabled={!canEdit || override.isPending} onChange={(e) => override.mutate(e.target.checked)} data-control="seguir-sin-guardia" />
-            <span className="mqn-col">
-              <span style={{ fontSize: 14, color: "var(--mq-ink)" }}>{w.overrideLabel}</span>
-              <span className="mqn-note sm" style={{ color: "var(--mq-cap)" }}>
-                {plumbing.plan.override ? w.overrideOnCap : w.overrideOffCap}
-              </span>
-            </span>
-          </label>
-        </Sec>
-      </div>
-      <Sec title={w.projectsTitle} label={w.projectsLabel} block="proyectos" className="mqn-pl-projs">
-        <ul className="mqn-list">
-          {plumbing.usage.projects.map((p) => {
-            const app = tv?.rows.find((r) => r.project === p.slug);
-            const tag = p.paused ? ([w.projectPausedTag, "amber"] as const) : plumbing.company.paused ? ([w.companyStoppedTag, "amber"] as const) : ([w.runningTag, "green"] as const);
-            return (
-              <li key={p.slug} className="mqn-pl-proj" data-switch={p.slug}>
-                <Logo slug={p.slug} title={p.title} />
-                <span className="mqn-col mqn-grow">
-                  <span className="mqn-row" style={{ gap: 8 }}>
-                    <b>{p.title}</b>
-                    <span className={`mqn-tag ${tag[1]}`}>{tag[0]}</span>
-                  </span>
-                </span>
-                <span className="mqn-pl-app">
-                  {app && !app.configured ? (
-                    <Btn kind="link" disabled={busy === `cfg:${p.slug}`} onClick={() => appRun.mutate({ key: `cfg:${p.slug}`, call: () => api.configurar(p.slug) })} data-control="configurar-app">
-                      {w.configureApp}
-                    </Btn>
-                  ) : app && app.phase === "running" && !app.managed ? (
-                    <span className="mqn-tag">{w.appElsewhere}</span>
-                  ) : app ? (
-                    <Switch on={app.on} label={app.on ? w.appOn(app.port ? ` :${app.port}` : "") : w.appOff} onChange={(v) => appRun.mutate({ key: `sw:${p.slug}`, call: () => api.prueba(p.slug, v ? "encender" : "apagar") })} disabled={busy === `sw:${p.slug}`} data-control="app-switch" aria-label={w.appOf(p.title)} />
-                  ) : null}
-                </span>
-                {canEdit &&
-                  (p.paused ? (
-                    <Btn kind="secondary" small disabled={projectSwitch.isPending} onClick={() => projectSwitch.mutate({ slug: p.slug, paused: false })} data-control="reanudar-proyecto">
-                      {w.resume}
-                    </Btn>
-                  ) : stopping?.kind === "project" && stopping.p.slug === p.slug ? (
-                    <Btn kind="amber" small disabled={projectSwitch.isPending} onClick={() => projectSwitch.mutate({ slug: p.slug, paused: true })} data-control="pausar-si">
-                      {w.pauseYes}
-                    </Btn>
-                  ) : (
-                    <Btn kind="secondary" small onClick={() => setStopping({ kind: "project", p })} data-control="pausar-proyecto">
-                      {w.pause}
-                    </Btn>
-                  ))}
-              </li>
-            );
-          })}
-        </ul>
-        <div className="mqn-row">
-          <p className="mqn-note mqn-grow">{w.pauseCap}</p>
-          {tv && tv.stoppable.length > 0 && (
-            <Btn kind="quiet" small disabled={busy === "todo"} onClick={() => appRun.mutate({ key: "todo", call: () => Promise.all(tv.stoppable.map((slug) => api.prueba(slug, "apagar"))) })} data-control="apagar-todo">
-              {w.stopAllApps}
-            </Btn>
-          )}
-        </div>
-      </Sec>
-      <LimitesCorrida settings={plumbing.settings} canEdit={canEdit} onSaved={refresh} />
-      <Sec title={w.logTitle} block="bitacora">
-        {plumbing.log.length === 0 ? (
-          <p className="mqn-note">{w.nothingRan}</p>
-        ) : (
-          <ul className={`mqn-list ${logAll ? "mqn-pl-scroll" : ""}`} tabIndex={logAll ? 0 : undefined}>
-            {log.map((x) => {
-              const [word, tone] = x.resolved ? ([w.runResolved, undefined] as [string, Tone]) : (runWord(x.status) ?? [x.status, undefined]);
-              const m = mins(x.started_at, x.ended_at);
-              const what = logWords(x.summary);
-              return (
-                <li key={x.id} className="mqn-pl-log">
-                  <span className="mqn-mono">{w.when(hm(x.ended_at ?? x.started_at, tz), m)}</span>
-                  <span className="who">
-                    {seatName(x.role)} · {titles.get(x.project) ?? x.project}
-                  </span>
-                  <span className="what" title={what}>
-                    {x.ticket && <span className="cor-key">{x.ticket}</span>}
-                    {x.ticket && " · "}
-                    {what}
-                  </span>
-                  <Chip tone={tone}>{word}</Chip>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {plumbing.log.length > 5 && (
-          <Btn kind="link" style={{ alignSelf: "flex-start" }} onClick={() => setLogAll((x) => !x)} data-control="bitacora">
-            {logAll ? w.seeLess : w.seeAll}
-          </Btn>
-        )}
-      </Sec>
-      <div className="mqn-card mqn-pl-foot">
-        <OwnerCode />
-        <hr className="mqn-hr" />
-        <div className="mqn-row wrap">
-          <b>{w.onYourMachine}</b>
-          <span className="mqn-note">{macLine}</span>
-          <span className="mqn-grow" />
-          <Btn kind="link" aria-expanded={inventory} onClick={onInventory} data-control="inventario">
-            {inventory ? w.hideRunning : w.showRunning}
-          </Btn>
-        </div>
-        <hr className="mqn-hr" />
-        <ConectarClaude />
-        <hr className="mqn-hr" />
-        {/* PLA-I2-18: two downloads; the owner decides what to do with each file. */}
-        <section className="mqn-col" style={{ gap: 10 }} aria-label={ayuda.title} data-block="ayuda">
-          <div className="mqn-pl-downloads">
-            <div>
-              <a className="mqn-link" {...descarga(HELP_REPORT_URL)} data-control="informe-ayuda">
-                {ayuda.report}
-              </a>
-              <span className="mqn-note sm">{ayuda.reportCap}</span>
-            </div>
-            <div>
-              <a className="mqn-link" {...descarga(EXPORT_ALL_URL)} data-control="exportar-todo">
-                {ayuda.exportAll}
-              </a>
-              <span className="mqn-note sm">{ayuda.exportAllCap}</span>
-            </div>
-          </div>
-          <p className="mqn-note sm">{ayuda.leaveCap}</p>
         </section>
-        <hr className="mqn-hr" />
-        <div className="mqn-pl-meta">
-          <ReleaseLine />
-          {/* Plania Light: whether the read-only copy goes out, and what stopped the last send. */}
-          {lightText && (
-            <span className="cor-text" data-light={plumbing.light?.blocked.length ? "blocked" : plumbing.light?.error ? "failed" : "ok"}>
-              <b>{words(PLANIA_LIGHT_WORDS).title}</b> · {lightText}
-            </span>
-          )}
-          {/* PLA-I2-10: one language for the screen and the brief. */}
-          <LanguageSwitch />
-          {/* PLA-I2-7: the page of limits. */}
-          <Link to={LIMITS_PATH} className="mqn-link" data-control="limites">
-            {LIMITS_LINK}
-          </Link>
+        <div className="mqn-pl-side">
+          <section className="mqn-card mqn-pl-sidecard" aria-label={w.planTitle} data-block="freno">
+            <div className="mqn-row base">
+              <h2 className="mqn-h3 mqn-grow">{w.planTitle}</h2>
+              <span className="mqn-note">{w.planWindow}</span>
+            </div>
+            <p className={`mqn-pl-num ${high ? "amber" : ""}`}>
+              {pct === null ? "—" : Math.round(pct)}
+              {pct !== null && <small> %</small>}
+            </p>
+            <div className="mqn-pl-meter" role="img" aria-label={pct === null ? planUnknownText() : w.planBar(Math.round(pct), plan.guard_pct)}>
+              <i className={high ? "amber" : undefined} style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
+              <u style={{ left: `${plan.guard_pct}%` }} />
+            </div>
+            <p className="mqn-txt">{pct === null ? planUnknownText() : company.paused ? w.planStopped : plan.override ? w.planOverride(plan.guard_pct) : high ? w.planHigh(plan.guard_pct) : w.planRoom(plan.guard_pct)}</p>
+            {(high || plan.override || guard !== null) && follow}
+            {guard === null ? (
+              <div className="mqn-pl-line">
+                <span className="mqn-note">{w.planWeek(plan.seven_day_pct === null ? null : Math.round(plan.seven_day_pct))}</span>
+                {canEdit && (
+                  <Btn small onClick={() => setGuard(String(plan.guard_pct))} data-control="mover-guardia">
+                    {w.moveBrake}
+                  </Btn>
+                )}
+              </div>
+            ) : (
+              <form
+                className="mqn-pl-brakeform"
+                aria-label={w.moveBrake}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (guardValid) saveGuard.mutate(gv!);
+                }}
+                data-guard-form
+              >
+                <div className="mqn-field">
+                  <label htmlFor="freno-pct">{w.brakeField}</label>
+                  <input id="freno-pct" inputMode="numeric" className="mqn-input mono" value={guard} onChange={(e) => setGuard(e.target.value)} aria-invalid={guardValid ? undefined : true} autoFocus />
+                </div>
+                <Btn className="tall blue" type="submit" disabled={!guardValid || saveGuard.isPending} data-control="guardar-freno">
+                  {w.save}
+                </Btn>
+                <Btn kind="quiet" className="tall" onClick={() => setGuard(null)}>
+                  {w.cancel}
+                </Btn>
+              </form>
+            )}
+          </section>
+          <section className="mqn-card mqn-pl-sidecard" aria-label={w.macTitle} data-block="mac">
+            <h2 className="mqn-h3">{w.macTitle}</h2>
+            <p className="mqn-pl-num">
+              {pesoKb(mac.kb).split(" ")[0]}
+              <small> {pesoKb(mac.kb).split(" ")[1]}</small>
+            </p>
+            <p className="mqn-txt">{w.macHolds(mac.copies, mac.bases, mac.servers)}</p>
+            {/* An older server does not say what is free: the page that cleans is still one click away. */}
+            <div className="mqn-pl-line">
+              <span>{free?.copies ? w.macFree(pesoKb(free.kb)) : w.macNothing}</span>
+              <BtnLink to={LIMPIAR_PATH} kind={free?.copies ? "secondary" : "link"} className="small" data-control="limpiar">
+                {free?.copies ? w.macClean : w.macSeeAll}
+              </BtnLink>
+            </div>
+            {(machine.findings?.length ?? 0) > 0 && (
+              <div className="mqn-pl-line">
+                <span>{w.macNotices(machine.findings.length)}</span>
+                <BtnLink to={INVENTARIO_PATH} kind="link">
+                  {w.macSeeNotices}
+                </BtnLink>
+              </div>
+            )}
+            <p className={`mqn-pl-backup ${late ? "late" : ""}`}>
+              {late ? <TriangleAlertIcon aria-hidden /> : <CheckIcon aria-hidden className={machine.backup?.at ? undefined : "none"} />}
+              {late ? w.backupLate : machine.backup?.at ? w.backupOk : w.backupNone}
+            </p>
+          </section>
         </div>
       </div>
+      <section className="mqn-pl-more" aria-label={w.moreLabel}>
+        <ul>
+          <Plegado title={w.logTitle} sum={logSum} block="bitacora">
+            {log.length === 0 ? (
+              <p className="mqn-note">{w.nothingRan}</p>
+            ) : (
+              <ul className="mqn-list">
+                {(logAll ? log : log.slice(0, 5)).map(({ run, times }) => {
+                  const bad = run.status === "fail" && !run.resolved;
+                  const said: Record<string, string> = { ok: w.runOk, stopped: w.runStopped, skipped: w.runSkipped, running: w.runRunning };
+                  const held = bad ? notices.find((a) => a.held_by && a.project === run.project && a.step?.key === run.ticket)?.held_by : null;
+                  const what = held ? w.logHeld(held) : run.resolved ? w.runResolved : run.status === "fail" ? logWords(run.summary) : (said[run.status] ?? run.status);
+                  return (
+                    <li key={run.id} className="mqn-pl-log" data-run={run.status}>
+                      <i aria-hidden className={`mqn-dot ${bad ? "amber" : run.status === "running" ? "violet" : run.status === "ok" ? "green" : ""}`} />
+                      <span>
+                        <span>
+                          {puesto(run.role)} · {(titles.get(run.project) ?? run.project) || w.allProjects}
+                        </span>
+                        <small>
+                          {what}
+                          {times > 1 ? ` · ${w.times(times)}` : ""}
+                        </small>
+                      </span>
+                      {run.ticket && titles.has(run.project) && (
+                        <Link to={stepHref(run.project, run.ticket)} className="mqn-link">
+                          {w.seeStep}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {log.length > 5 && (
+              <Btn kind="link" style={{ alignSelf: "flex-start" }} onClick={() => setLogAll((x) => !x)} data-control="bitacora">
+                {logAll ? w.seeLess : w.seeAll}
+              </Btn>
+            )}
+          </Plegado>
+          <Plegado title={w.limitsTitle} sum={words(LIMITES_WORDS).resumen(s.max_turns, s.timeout_minutes, s.cooldown_minutes)} block="limites">
+            <LimitesCorrida settings={s} canEdit={canEdit} onSaved={refresh} />
+          </Plegado>
+          <Plegado title={w.accessTitle} sum={w.accessSum} block="accesos">
+            <ConectarClaude />
+            <hr className="mqn-hr" />
+            <OwnerCode />
+          </Plegado>
+          <Plegado title={w.dataTitle} sum={w.dataSum} block="datos">
+            {/* PLA-I2-18: two downloads; the owner decides what to do with each file. */}
+            <section className="mqn-col" style={{ gap: 10 }} aria-label={ayuda.title} data-block="ayuda">
+              <div className="mqn-pl-downloads">
+                <div>
+                  <a className="mqn-link" {...descarga(EXPORT_ALL_URL)} data-control="exportar-todo">
+                    {ayuda.exportAll}
+                  </a>
+                  <span className="mqn-note sm">{ayuda.exportAllCap}</span>
+                </div>
+                <div>
+                  <a className="mqn-link" {...descarga(HELP_REPORT_URL)} data-control="informe-ayuda">
+                    {ayuda.report}
+                  </a>
+                  <span className="mqn-note sm">{ayuda.reportCap}</span>
+                </div>
+              </div>
+              <p className="mqn-note sm">{ayuda.leaveCap}</p>
+            </section>
+            <hr className="mqn-hr" />
+            <div className="mqn-pl-meta">
+              <ReleaseLine />
+              {/* Plania Light: whether the read-only copy goes out, and what stopped the last send. */}
+              {lightText && (
+                <span className="cor-text" data-light={plumbing.light?.blocked.length ? "blocked" : plumbing.light?.error ? "failed" : "ok"}>
+                  <b>{words(PLANIA_LIGHT_WORDS).title}</b> · {lightText}
+                </span>
+              )}
+              {/* PLA-I2-10: one language for the screen and the brief. */}
+              <LanguageSwitch />
+            </div>
+          </Plegado>
+          <li>
+            {/* PLA-I2-7: the page of limits. */}
+            <Link to={LIMITS_PATH} className="mqn-pl-fold" data-control="limites">
+              <b>{LIMITS_LINK}</b>
+              <span />
+              <ChevronRightIcon aria-hidden />
+            </Link>
+          </li>
+        </ul>
+      </section>
     </div>
   );
+};
+
+/** What «Parar todo» closed and what it took out of the line. */
+const cuenta = (r: StopAllResult): { closed: number; cancelled: number } => {
+  const cancelled = r.stopped.filter((x) => x.kind === "queued").length;
+  return { closed: r.stopped.length - cancelled, cancelled };
 };

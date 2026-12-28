@@ -3,7 +3,7 @@ import { defineWords } from "./i18n.js";
 
 export const TIENDA_WORDS = defineWords({
   es: {
-    inCompany: "En tu compañía",
+    inCompany: "En tus equipos",
     filters: { todas: "Todas", fabrica: "De fábrica", tuyas: "Tuyas", traidas: "Traídas", nadie: "Nadie las lleva" } as Record<string, string>,
     search: "Buscar una habilidad…",
     searchLabel: "Buscar una habilidad",
@@ -42,7 +42,7 @@ export const TIENDA_WORDS = defineWords({
     newVersionSee: "Hay versión nueva en su origen: ver qué cambió antes de aceptarla",
   },
   en: {
-    inCompany: "In your company",
+    inCompany: "In your teams",
     filters: { todas: "All", fabrica: "Factory", tuyas: "Yours", traidas: "Brought", nadie: "Nobody carries" },
     search: "Search a skill…",
     searchLabel: "Search a skill",
