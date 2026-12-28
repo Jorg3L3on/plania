@@ -7,12 +7,13 @@
 //                                run.start_failed event on the step, and for a machine cause runs a loop pass (which
 //                                queues the retry with its wait, src/runner/loop/model.ts retryNotBefore) and wakes the
 //                                queue now and again when that wait ends.
-//   retryFailedStart(db, ...)    the turn watchdog's slow retry (src/jobs/turns.ts) once the quick ones ran out.
+//   failedStartOf(db, ...)       the failed start a step stopped at, and how many slow retries it has had (PLA-408).
+//   retryFailedStart(db, ...)    the turn watchdog's slow retry (src/jobs/turns-starts.ts) once the quick ones ran out.
 //
 // The retry rule itself is the loop's (model.ts markStartRetries): nothing is remembered here.
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agentRuns, agents, tasks, type AgentRun } from "../db/schema.js";
+import { agentRuns, agents, runnerWorkers, tasks, type AgentRun } from "../db/schema.js";
 import { enqueueWake } from "./events.js";
 import { MACHINE_START_BACKOFF_MS, MACHINE_START_FAILURES, MACHINE_START_RETRIES, startFailureRound, type LRunStatus } from "./loop/model.js";
 import { kickQueue, notifyQueue } from "./queue.js";
@@ -98,17 +99,35 @@ async function skeletonStillWanted(db: Db, ideaId: string): Promise<boolean> {
 
 export const WATCHDOG_RETRY_REASON = "retry after a failed start";
 
-/** The watchdog's retry of a step whose newest run failed at start for a machine cause and that nothing is trying any
- *  more: one queued run for the seat that failed. Returns the run's id, or null when nothing was queued (a run is
- *  already there, the seat is gone, the switches are off). */
-export async function retryFailedStart(db: Db, project: { id: string; slug: string }, taskKey: string, now: Date): Promise<{ runId: string; agent: string } | null> {
-  const [last] = await db
-    .select({ agentId: agentRuns.agentId, status: agentRuns.status, summary: agentRuns.summary })
+/** PLA-408: the failed start a step stopped at. slowRetries: the watchdog's own retries in a row that failed since the
+ *  round began (a run that got past its start, or one the owner asked for, begins a new one); lastRetryAt: the newest of
+ *  them. remote: it failed on another machine, whose folders this one cannot see. */
+export type FailedStart = { agentId: string; role: string; reason: string; remote: boolean; slowRetries: number; lastRetryAt: Date | null };
+
+/** The step's newest run when it failed at start for a machine cause; else null (a run is already there, or it ended
+ *  another way). */
+export async function failedStartOf(db: Db, projectId: string, taskKey: string): Promise<FailedStart | null> {
+  const rows = await db
+    .select({ agentId: agentRuns.agentId, role: agentRuns.role, status: agentRuns.status, summary: agentRuns.summary, reason: agentRuns.reason, trigger: agentRuns.trigger, queuedAt: agentRuns.queuedAt, remote: runnerWorkers.remote })
     .from(agentRuns)
-    .where(and(eq(agentRuns.projectId, project.id), eq(agentRuns.taskKey, taskKey)))
+    .leftJoin(runnerWorkers, eq(runnerWorkers.id, agentRuns.workerId))
+    .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.taskKey, taskKey)))
     .orderBy(desc(agentRuns.queuedAt))
-    .limit(1);
+    .limit(ROUND_READ);
+  const last = rows[0];
   if (!last || last.status !== "fail" || !isMachineStartFailure(last.summary)) return null;
+  const slow: Date[] = [];
+  for (const r of rows) {
+    if (r.status !== "fail" || !isMachineStartFailure(r.summary) || r.trigger === "owner") break;
+    if (r.reason?.includes(WATCHDOG_RETRY_REASON)) slow.push(r.queuedAt);
+  }
+  return { agentId: last.agentId, role: last.role, reason: failReason(last.summary)!, remote: last.remote === true, slowRetries: slow.length, lastRetryAt: slow[0] ?? null };
+}
+
+/** The watchdog's retry of a step whose newest run failed at start for a machine cause (failedStartOf) and that nothing
+ *  is trying any more: one queued run for the seat that failed. Returns the run's id, or null when nothing was queued (a
+ *  run is already there, the seat is gone, the switches are off). */
+export async function retryFailedStart(db: Db, project: { id: string; slug: string }, taskKey: string, last: Pick<FailedStart, "agentId">, now: Date): Promise<{ runId: string; agent: string } | null> {
   const [agent] = await db.select().from(agents).where(eq(agents.id, last.agentId)).limit(1);
   if (!agent) return null;
   const out = await enqueueWake(db, { agent, project, taskKey, reason: WATCHDOG_RETRY_REASON, now, trigger: "event" });

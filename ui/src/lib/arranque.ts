@@ -82,7 +82,7 @@ export const ARRANQUE_WORDS = defineWords({
       },
       "branch in another folder": {
         por: "La rama de este paso está abierta en otra carpeta de la máquina",
-        arregla: "Cierra lo que esté usando esa rama en la máquina (otra carpeta del repositorio) y vuelve a intentarlo.",
+        arregla: "Cerrar el programa que la usa no basta: en esa carpeta cambia a otra rama o, si es una copia que ya no usas, guarda lo que falte y bórrala. Plania lo intenta sola en cuanto quede libre.",
       },
       "read copy checkout": {
         por: "No pudo poner al día la copia de lectura",
@@ -188,7 +188,7 @@ export const ARRANQUE_WORDS = defineWords({
       },
       "branch in another folder": {
         por: "This step's branch is open in another folder on the machine",
-        arregla: "Close whatever is using that branch on the machine (another folder of the repository) and try again.",
+        arregla: "Closing the program that uses it is not enough: switch that folder to another branch or, if it is a copy you no longer use, save what is missing and delete it. Plania tries again by itself once it is free.",
       },
       "read copy checkout": {
         por: "It couldn't bring the reading copy up to date",

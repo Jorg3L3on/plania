@@ -19,7 +19,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { events, runLocks, taskBlockers, tasks, type ProjectSettings } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
 import { SETTLED, ST } from "../state/status.js";
-import { STEP_COMMITS_EVENT, type OneBranch } from "./one-branch.js";
+import { STEP_COMMITS_EVENT, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
 import { velocidadOf } from "./velocidad.js";
 
 export const STEP_PLACE_EVENT = "step.place";
@@ -128,6 +128,16 @@ export async function ownPlaceOf(db: Q, step: { id: string; key: string }, one: 
   if (!one) return null;
   const [e] = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, step.id), eq(events.type, STEP_PLACE_EVENT))).orderBy(desc(events.id)).limit(1);
   return (e?.payload as { own?: boolean } | undefined)?.own === true ? ownPlace(one, step.key) : null;
+}
+
+/** Where a run of `role` on a step works: the initiative it builds on (one branch), its own folder when it has one, and
+ *  the place itself. The start and the watchdog's check (src/jobs/turns-starts.ts) read it here, so both mean the same
+ *  folder and branch. */
+export async function workPlaceOf(db: Q, step: { id: string | null; key: string; branch: string | null }, role: string, pattern: string | null): Promise<{ one: OneBranch | null; own: Place | null; at: Place }> {
+  const one = step.id ? await oneBranchOf(db, step.id) : null;
+  // PLA-I108-12 (ADR 0024): a builder's step admitted to a folder of its own (its newest step.place marker) works there.
+  const own = role === "taller" && step.id ? await ownPlaceOf(db, { id: step.id, key: step.key }, one) : null;
+  return { one, own, at: own ?? placeOf(step, one, pattern) };
 }
 
 export type StepPlacing = { place: Place | null; hold: boolean; decision: PlaceDecision; mark: boolean };
