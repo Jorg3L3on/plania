@@ -135,6 +135,15 @@ describe("collectors", () => {
     );
   });
 
+  test("PLA-412: a Claude Code session open in a project's folder is not one of its servers", async () => {
+    const lsof = ok(fx("lsof-listen.txt") + "p41001\ncclaude\nf20\nn127.0.0.1:49655\np41002\ncnode\nf20\nn127.0.0.1:49656\n");
+    const cwd = ok(fx("lsof-cwd.txt") + `p41001\nfcwd\nn${ZIG}\np41002\nfcwd\nn${ZIG}\n`);
+    const out = await collect.collectProcesses(fakeRun({ lsof, "lsof-cwd": cwd }), directory(), { selfPid: 999999, selfPorts: [3737], platform: "darwin" });
+    const ports = out.items.filter((i) => i.kind === "server").map((i) => i.locator);
+    assert.ok(!ports.includes("port:49655"));
+    assert.ok(ports.includes("port:49656"), "a real server beside it stays");
+  });
+
   test("a missing docker is a skipped collector, not an error; lsof failing skips only the ports", async () => {
     assert.deepEqual(await collect.collectDocker(fakeRun()), { ran: [], items: [] });
     const up = await collect.collectDocker(fakeRun({ docker: ok('{"ID":"abc","Names":"pg-scratch","Image":"postgres:17","State":"running","Status":"Up","Ports":"","CreatedAt":""}\n') }));
