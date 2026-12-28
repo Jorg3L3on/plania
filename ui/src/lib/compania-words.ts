@@ -17,7 +17,7 @@ export const COMPANIA_SHEETS = defineWords({
     ownerCodeWords: {
       OWNER_CODE_REQUIRED: "Esto pide el código del dueño.",
       OWNER_CODE_INVALID: "Ese código no es válido o ya se usó; espera el siguiente.",
-      OWNER_CODE_UNSET: "Falta configurar el código del dueño en Máquina.",
+      OWNER_CODE_UNSET: "Falta configurar el código del dueño en Plomería.",
     } as Record<string, string>,
     enrolled: "configurado: borrar un proyecto lo pide",
     notEnrolled: "sin configurar: solo hace falta para borrar un proyecto",
@@ -41,7 +41,7 @@ export const COMPANIA_SHEETS = defineWords({
     ownerCodeWords: {
       OWNER_CODE_REQUIRED: "This needs the owner's code.",
       OWNER_CODE_INVALID: "That code is not valid or was already used; wait for the next one.",
-      OWNER_CODE_UNSET: "The owner's code is not set up yet in Machine.",
+      OWNER_CODE_UNSET: "The owner's code is not set up yet in Plomería.",
     },
     enrolled: "set up: deleting a project asks for it",
     notEnrolled: "not set up: only needed to delete a project",

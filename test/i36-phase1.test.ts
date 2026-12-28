@@ -77,12 +77,12 @@ test("I36-1 #1: a ceo-owned Ready ticket makes Te necesita, with the reason and 
   assert.deepEqual(mia.light_reason.action, { label: "Ver en Te toca", href: "#te-toca" });
 });
 
-test("I36-1 #2: the last run ended fail: Falló, its reason and a link to Máquina; an ok run after clears it", async () => {
+test("I36-1 #2: the last run ended fail: Falló, its reason and a link to Plomería; an ok run after clears it", async () => {
   await run("po-workia", "workia", "fail", "spawn claude ENOENT\nstack…", 10);
   const workia = await card("workia");
   assert.equal(workia.light, "failed");
   assert.equal(workia.light_reason.text, "La última corrida del PO falló: spawn claude ENOENT");
-  assert.deepEqual(workia.light_reason.action, { label: "Ver en Máquina", href: "/machine" });
+  assert.deepEqual(workia.light_reason.action, { label: "Ver en Plomería", href: "/machine" });
   // PLA-382: the run's own line is worded, never printed.
   await run("po-workia", "workia", "fail", "fail: signed out (1 turns, session abc)", 8);
   assert.equal((await card("workia")).light_reason.text, "La última corrida del PO falló: Claude no tiene la sesión iniciada en esta máquina");

@@ -37,7 +37,7 @@ export const COMPANIA_LIB_WORDS = defineWords({
     planUnknown: "No se pudo leer el uso del plan. Desconocido = alto: no arranca nada nuevo.",
     run: { ok: "ok", fail: "falló", skipped: "omitida", stopped: "detenida", running: "corriendo", queued: "en espera" } as Record<string, string>,
     // The header's four links, by path.
-    nav: { "/": "Proyectos", "/inbox": "Bandeja", "/progreso": "Progreso", "/machine": "Máquina" } as Record<string, string>,
+    nav: { "/": "Proyectos", "/inbox": "Bandeja", "/progreso": "Progreso", "/machine": "Plomería" } as Record<string, string>,
   },
   en: {
     noMove: "no activity",
@@ -63,7 +63,7 @@ export const COMPANIA_LIB_WORDS = defineWords({
     idle: "Nothing is running.",
     planUnknown: "The plan's usage could not be read. Unknown = high: nothing new starts.",
     run: { ok: "ok", fail: "failed", skipped: "skipped", stopped: "stopped", running: "running", queued: "waiting" },
-    nav: { "/": "Projects", "/inbox": "Inbox", "/progreso": "Progress", "/machine": "Machine" },
+    nav: { "/": "Projects", "/inbox": "Inbox", "/progreso": "Progress", "/machine": "Plomería" },
   },
 });
 

@@ -11,7 +11,7 @@ PLA-373 made the new screen the only one and removed the switch from the header'
   name opens beside its icon on hover or keyboard focus (`ScreenHeaderNav`); on
   the phone a tab bar with the names always shown
   (`ScreenTabBar`). Pedir is not in the bar: the round button at the bottom right (`PedirFlotante`), ⌘K and `/` open it;
-- Bandeja, Progreso and Máquina live in «…» (`data-menu`);
+- Bandeja, Progreso and Plomería live in «…» (`data-menu`);
 - `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/?v=pedir`).
 - `/ceo`, the page's address before it became the home, and `/corriente` redirect to `/` with their search and hash, so
   saved links and the notices already sent still open the same thing. The old home page (Inicio) is gone.

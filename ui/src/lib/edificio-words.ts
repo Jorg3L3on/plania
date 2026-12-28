@@ -90,7 +90,7 @@ export const EDIFICIO_WORDS = defineWords({
     routeWhy: (here: string | null) => `${here ? `${here} está completo. ` : ""}El PO arma los pasos y tú los apruebas.`,
     // nowLine
     companyPaused: "La compañía está en pausa.",
-    companyPausedWhy: "Nada arranca hasta que la reanudes en Máquina.",
+    companyPausedWhy: "Nada arranca hasta que la reanudes en Plomería.",
     projectPaused: "Este proyecto está en pausa.",
     projectPausedWhy: "Nada arranca hasta que lo reanudes.",
     startedJust: "Recién empezó.",
@@ -234,7 +234,7 @@ export const EDIFICIO_WORDS = defineWords({
     readyNobodyWoke: "It is ready to start and nobody has woken it.",
     routeWhy: (here: string | null) => `${here ? `${here} is complete. ` : ""}The PO lays out the steps and you approve them.`,
     companyPaused: "The company is paused.",
-    companyPausedWhy: "Nothing starts until you resume it in Machine.",
+    companyPausedWhy: "Nothing starts until you resume it in Plomería.",
     projectPaused: "This project is paused.",
     projectPausedWhy: "Nothing starts until you resume it.",
     startedJust: "Just started.",

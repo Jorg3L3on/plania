@@ -386,7 +386,7 @@ To let the GitHub poller read your repos, create a read-only fine-grained GitHub
 `~/.config/plania/github-token`, readable only by you (see GitHub token file). Plania works without it.
 
 Backups: the `backup` job dumps the database once a day after 03:00 (`PLANIA_TZ`) into
-`~/plania-backups/plania-<YYYYMMDD>.sql.gz` and keeps the last 14; hand-made `plania-pre-*` dumps stay. The Máquina
+`~/plania-backups/plania-<YYYYMMDD>.sql.gz` and keeps the last 14; hand-made `plania-pre-*` dumps stay. The Plomería
 page shows the last copy, and `BACKUP_STALE` appears there when the last one is older than 48 h. To bring one back,
 see "Restoring a backup".
 

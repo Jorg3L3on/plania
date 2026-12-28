@@ -55,7 +55,7 @@ test("URL state: ?p and ?equipo are old links that redirect, ?vista previews, ?d
   assert.equal(sheetOf(""), null);
   // PLA-I33: the Equipo sheet left Compañía; its old route lands in Máquina, with the plumbing.
   assert.deepEqual(LEGACY_REDIRECTS, { "/ahora": "/", "/goals": "/?v=metas", "/equipo": "/machine" });
-  assert.deepEqual(NAV.map((n) => n.label), ["Proyectos", "Bandeja", "Progreso", "Máquina"]); // PLA-I63-5: Brief is a tab of Compañía
+  assert.deepEqual(NAV.map((n) => n.label), ["Proyectos", "Bandeja", "Progreso", "Plomería"]); // PLA-I63-5: Brief is a tab of Compañía
 });
 
 // PLA-I30-4 check 2: no money in the Compañía page or the dashboard components. Template literals (`${`)

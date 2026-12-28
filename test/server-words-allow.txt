@@ -25,7 +25,7 @@ src/mcp/stage-docs.ts | the hints returned to agents are English with «» examp
 src/mcp/settings-registry.ts | default/reason are the README's English, naming the Máquinas page and the «Crear la rama de trabajo» button
 src/mcp/errors.ts | an English error description for agents naming «Constrúyelo» and the Pedido tab
 src/mcp/register.ts | an English tool description for agents naming the idea's Diseño stop
-src/mcp/usage.ts | an English tool description for agents naming the Máquina screen
+src/mcp/usage.ts | an English tool description for agents naming the Plomería screen
 src/mcp/writes.ts | an English error hint for agents naming «Constrúyelo»
 src/runner/sketch-run.ts | PLA-I86-3: sketchPrompt is agent-only English naming the screen's «Borrador»
 src/sketches/round.ts | PLA-I86-3: keptReason is agent-only English for the planner naming the screen's «Borrador» and quoting the owner's pins

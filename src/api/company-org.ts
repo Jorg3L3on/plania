@@ -68,7 +68,7 @@ export const COMPANY_ORG_WORDS = defineWords({
       const who = ROLE_WORD_ES[role] ?? `de ${role}`;
       return why ? `La última corrida ${who} falló: ${why}` : `La última corrida ${who} falló.`;
     },
-    seeMachine: "Ver en Máquina",
+    seeMachine: "Ver en Plomería",
     aTicket: "Un ticket",
     ciFailed: (name: string) => `Las pruebas de ${name} fallaron.`,
     deployBlocked: (name: string) => `${name} espera un despliegue que falló o va atrás.`,
@@ -109,7 +109,7 @@ export const COMPANY_ORG_WORDS = defineWords({
       const who = ROLE_WORD_EN[role] ?? `${role}'s`;
       return why ? `${who} last run failed: ${why}` : `${who} last run failed.`;
     },
-    seeMachine: "See in Machine",
+    seeMachine: "See in Plomería",
     aTicket: "A ticket",
     ciFailed: (name: string) => `The tests of ${name} failed.`,
     deployBlocked: (name: string) => `${name} waits on a deploy that failed or is behind.`,
