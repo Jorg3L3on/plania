@@ -41,6 +41,8 @@ export async function plomeriaNow(db: Db, weekStart: Date, now = new Date()): Pr
       order by r.queued_at desc limit 500`),
   ]);
 
+  // PLA-412: a seat named after its project («Taller Demo») is just «Taller» where the project is already said.
+  const seat = (agent: string, project: string) => (agent.endsWith(` ${project}`) ? agent.slice(0, -project.length - 1) : agent);
   const projects = projectRows.rows.map((p): PlomeriaProyecto => {
     const mine = <T extends { project_id: string }>(rows: T[]) => rows.filter((r) => r.project_id === p.id);
     const working: PlomeriaProyecto["working"] = [];
@@ -48,7 +50,7 @@ export async function plomeriaNow(db: Db, weekStart: Date, now = new Date()): Pr
       const w = working.find((x) => x.who === who) ?? working[working.push({ who, role, steps: [] }) - 1]!;
       if (step && !w.steps.some((s) => s.key === step.key)) w.steps.push(step);
     };
-    for (const r of mine(runs.rows)) if (r.status !== "queued") add(r.agent, r.role, r.key ? { key: r.key, title: r.title ?? r.key, kind: r.kind ?? "ticket" } : null);
+    for (const r of mine(runs.rows)) if (r.status !== "queued") add(seat(r.agent, p.title), r.role, r.key ? { key: r.key, title: r.title ?? r.key, kind: r.kind ?? "ticket" } : null);
     for (const c of mine(claims.rows)) add(c.who, null, { key: c.key, title: c.title, kind: c.kind });
     return {
       slug: p.slug,
@@ -69,7 +71,7 @@ export async function plomeriaNow(db: Db, weekStart: Date, now = new Date()): Pr
     // The first run that got past its start ends the count.
     if (!reason) s.open = false;
     else if (s.notice) s.notice.times += 1;
-    else s.notice = { project: r.slug, title: r.project, agent: r.agent, step: r.key ? { key: r.key, title: r.title ?? r.key } : null, reason, times: 1, held_by: reason === "branch in another folder" ? r.who : null };
+    else s.notice = { project: r.slug, title: r.project, agent: seat(r.agent, r.project), step: r.key ? { key: r.key, title: r.title ?? r.key } : null, reason, times: 1, held_by: reason === "branch in another folder" ? r.who : null };
   }
   return { projects, notices: [...seen.values()].flatMap((s) => (s.notice ? [s.notice] : [])) };
 }
