@@ -17,7 +17,7 @@ import { needs } from "./platform.js";
 
 useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
-const { branchHolderOf, ensureWorktree } = await import("../src/runner/worktree.js");
+const { branchHolderOf, ensureWorktree, heldOutside } = await import("../src/runner/worktree.js");
 const { folderIdle } = await import("../src/runner/runner.js");
 const { START_FAILURES } = await import("../src/runner/start-failures.js");
 const arranque = await import("../ui/src/lib/arranque.js");
@@ -110,8 +110,35 @@ test("PLA-339 #4: the holder is read from git's list; the new failure is a start
   assert.ok((START_FAILURES as readonly string[]).includes("branch in another folder"));
   assert.equal(
     arranque.arranqueLine("fail: branch in another folder"),
-    "No pudo arrancar: la rama de este paso está abierta en otra carpeta de la máquina. Cierra lo que esté usando esa rama en la máquina (otra carpeta del repositorio) y vuelve a intentarlo.",
+    "No pudo arrancar: la rama de este paso está abierta en otra carpeta de la máquina. Cerrar el programa que la usa no basta: en esa carpeta cambia a otra rama o, si es una copia que ya no usas, guarda lo que falte y bórrala. Plania lo intenta sola en cuanto quede libre.",
   );
+});
+
+test("PLA-408: heldOutside says what ensureWorktree would refuse for a folder that is not Plania's, and changes nothing", { skip: hasGit }, async () => {
+  const s = scene("outside");
+  const place = { repo: s.repo, root: s.root, project: "app", key: "APP-I1", branch: "plania/app-idea1" };
+  assert.equal(await heldOutside(place), false, "nobody has the branch");
+  // Another session's folder, inside the repo as Claude Code makes them.
+  const theirs = path.join(s.repo, ".claude", "worktrees", "agent-1");
+  sh(s.repo, "worktree", "add", "-q", theirs, "-b", "plania/app-idea1");
+  assert.equal(await heldOutside(place), true);
+  assert.deepEqual(await step(s, { idle: async () => true }), { ok: false, summary: "fail: branch in another folder" });
+  assert.equal(sh(theirs, "rev-parse", "--abbrev-ref", "HEAD"), "plania/app-idea1", "their folder is as it was");
+  // Freed either way: the folder moves to another branch, or it is deleted from disk (git still lists it).
+  sh(theirs, "checkout", "-q", "--detach");
+  assert.equal(await heldOutside(place), false);
+  sh(theirs, "checkout", "-q", "plania/app-idea1");
+  assert.equal(await heldOutside(place), true);
+  rmSync(theirs, { recursive: true, force: true });
+  assert.equal(await heldOutside(place), false);
+  assert.equal((await step(s)).ok, true, "and the start agrees");
+  assert.equal(await heldOutside(place), false, "the step's own folder is no other holder");
+
+  // One of Plania's own folders is not outside; a repo that is not there cannot be read.
+  const own = scene("inside");
+  await skeleton(own);
+  assert.equal(await heldOutside({ ...place, repo: own.repo, root: own.root }), false);
+  assert.equal(await heldOutside({ ...place, repo: path.join(tmp, "nowhere"), root: own.root }), null);
 });
 
 // ---- folderIdle: the runner's answer to «does anything work in this folder right now?»

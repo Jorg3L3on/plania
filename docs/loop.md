@@ -127,6 +127,22 @@ the queue sees what the loop queued. `loopSettled()` waits for a pending pass; c
 before deleting rows. A test that deletes a run gives that turn back (the loop wants it again); end a run instead (status
 `ok`) when the test means "it had its turn".
 
+### A start that fails on the machine (PLA-I108-1, PLA-408)
+
+A run can fail before its process starts for a cause on the machine (`MACHINE_START_FAILURES` in
+`src/runner/loop/model.ts`): the folder could not be made or read, the start branch could not be fetched, the branch is
+checked out somewhere else. The loop queues the step again after 5, 20 and 60 seconds. Then the step is the owner's
+(«No pudo arrancar», with what to do) and the watchdog (`src/jobs/turns-starts.ts`) keeps trying, slowly:
+
+- **«branch in another folder»**: while a folder outside Plania's worktree root holds the branch, nothing is queued and
+  no event is written; Plania never moves such a folder. Each pass reads git's own list on this machine
+  (`heldOutside` in `src/runner/worktree.ts`), and the pass that finds the branch free queues the step at once.
+- **Any other cause**, and that one when this machine cannot tell (the run failed on another machine, or Plania's own
+  folder is busy): a retry after 10, 20, 40 and 80 minutes, then every two hours (`startRetryWait`). The count starts
+  again when a run gets past its start or the owner presses retry.
+
+Each retry leaves a `turn.start_retried` event, and each failure a `run.start_failed` one.
+
 ## Heavy work and lanes (PLA-I99-8)
 
 The machine has one heavy-work queue: `heavySlots` slots (one per 3 GB above 4 GB, so one on an 8 GB machine;

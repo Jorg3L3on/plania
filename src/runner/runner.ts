@@ -165,7 +165,7 @@ import { continueSession, continuesLine, keepSession, oneSessionFor, sessionOnRe
 import { checkSkeleton, recordSkeletonBuilt, skeletonForStep, skeletonIdeaOf, skeletonLine, type BuiltSkeleton } from "./skeleton-step.js";
 import { velocidadOf } from "./velocidad.js";
 import { decideOneBranch, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
-import { decideStepPlace, markStepPlace, ownFolderLive, ownFoldersKey, ownPlaceOf, type Place, type StepPlacing } from "./parallel-steps.js";
+import { decideStepPlace, markStepPlace, ownFolderLive, ownFoldersKey, ownPlaceOf, workPlaceOf, type Place, type StepPlacing } from "./parallel-steps.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, dropHeavyWaits, heavyEnv, heavyWaitMs, waitsDir } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
@@ -1845,11 +1845,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     const repo = repoPathOf(project.slug, project.settings, env);
     // PLA-I99-10 (ADR 0022): a step of an initiative on one branch works in the initiative's folder on its branch, and
     // starts where the step before it ended; no stacking and no skeleton base (the skeleton's branch is the initiative's).
-    oneBranch = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
     // PLA-I108-12 (ADR 0024): a builder's step admitted to a folder of its own (its newest step.place marker) works there,
     // on its own branch, cut from the initiative's branch as it stands on this machine.
-    ownFolder = role === "taller" && ctx.taskRow?.id ? await ownPlaceOf(db, { id: ctx.taskRow.id, key: ctx.task.key }, oneBranch) : null;
-    const at: Place = ownFolder ?? placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
+    const works = await workPlaceOf(db, { id: ctx.taskRow?.id ?? null, key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, role, await workPatternOf(db, project.id));
+    oneBranch = works.one;
+    ownFolder = works.own;
+    const at = works.at;
     const wanted = at.branch;
     // PLA-I60-2: one git writer per repo across processes (a Postgres advisory lock), with lock errors retried.
     // PLA-I73-2: a step stacked on a delivered one starts from that step's branch.

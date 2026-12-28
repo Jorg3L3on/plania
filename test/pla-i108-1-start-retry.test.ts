@@ -4,6 +4,8 @@
 //   #2  every step fails at its start: all of them start again with nobody touching anything;
 //   #3  the tries run out: the step's turn is «failed» with its plain words (the card and its retry the screen already
 //       has), and the watchdog queues it again after two minutes with nothing running, once per window (#4);
+//   PLA-408  a branch held in a folder that is not Plania's queues nothing until it is free; other causes wait longer
+//       after each slow retry;
 //   #5  the early skeleton's branch is the initiative's whichever step is admitted first.
 // Every process is a fake child and git is a fake; no real claude, no real worktree (test/helpers.ts throwaway DB).
 import assert from "node:assert/strict";
@@ -26,7 +28,7 @@ const { wakeAgent } = await import("../src/jobs/heartbeat.js");
 const { findProject } = await import("../src/mcp/queries.js");
 const { projectEtapas } = await import("../src/api/etapa.js");
 const { sweepTurns, resetTurnWatchForTests } = await import("../src/jobs/turns.js");
-const { resetStartWatchForTests, START_RETRIED_EVENT, IDLE_GRACE_MS, START_RETRY_WINDOW_MS, idleGroup } = await import("../src/jobs/turns-starts.js");
+const { resetStartWatchForTests, START_RETRIED_EVENT, IDLE_GRACE_MS, START_RETRY_WINDOW_MS, START_RETRY_MAX_MS, startRetryWait, idleGroup } = await import("../src/jobs/turns-starts.js");
 const { START_FAILED_EVENT } = await import("../src/runner/start-retry.js");
 const { loopSettled } = await import("../src/runner/loop/act.js");
 const { decideOneBranch, ONE_BRANCH_EVENT } = await import("../src/runner/one-branch.js");
@@ -74,7 +76,8 @@ function fakes() {
   const spawned: Spawned[] = [];
   const calls: string[][] = [];
   const heads = new Map<string, string>();
-  const state = { broken: false };
+  // holder: the folder git lists as having `branch` checked out (PLA-408).
+  const state: { broken: boolean; holder: { path: string; branch: string } | null } = { broken: false, holder: null };
   let pid = 60_000;
   const deps = {
     env: { HOME: scratch, PATH: "/usr/bin:/bin", PLANIA_RUNNER_TOKEN: "runner-token", PLANIA_PROMPTS_PROJECT: "micasa", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_EVENT_WAKES: "1" } as NodeJS.ProcessEnv,
@@ -86,6 +89,7 @@ function fakes() {
     footprints: false,
     git: async (args: string[], cwd: string) => {
       calls.push(args);
+      if (args[0] === "worktree" && args[1] === "list") return { code: 0, stdout: state.holder ? `worktree ${state.holder.path}\nHEAD aaa\nbranch refs/heads/${state.holder.branch}\n` : "", stderr: "" };
       if (args[0] === "worktree" && args[1] === "add") {
         if (state.broken) return { code: 128, stdout: "", stderr: "fatal: could not create work tree dir: No space left on device" };
         const target = args.find((a) => a.startsWith(wtRoot))!;
@@ -329,6 +333,114 @@ test("PLA-I108-1 #3 #4: the tries run out: the step is the owner's with plain wo
   await drain(f, new Date(t2 + IDLE_GRACE_MS + 2_000));
   assert.equal(f.spawned.length, 1, "the work started again");
   await endAll(f);
+});
+
+// ---- PLA-408: the watchdog's slow retries.
+
+const MIN = 60_000;
+// The jobs' environment, with the folders the fake runner uses.
+const WATCH = { ...ON, PLANIA_WORKTREES_ROOT: wtRoot } as NodeJS.ProcessEnv;
+const allEvents = async (key: string) => (await raw.query(`select count(*)::int as n from events where task_key = $1`, [key])).rows[0].n as number;
+const theirFolder = (name: string): string => {
+  const dir = path.join(repo, ".claude", "worktrees", name);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+/** Fails the step's first start and its quick retries: the step is the owner's, and the watchdog's. */
+async function runOut(f: Fakes, key: string): Promise<void> {
+  await drain(f);
+  for (let i = 0; i < MACHINE_START_RETRIES; i++) await drain(f, later());
+  assert.deepEqual((await runsOf(key)).map((r) => r.status), ["fail", "fail", "fail", "fail"], key);
+}
+/** The watchdog's passes, one a minute, admitting what it queues; returns the minutes at which it queued a run. */
+async function watch(f: Fakes, from: number, minutes: number): Promise<number[]> {
+  const at: number[] = [];
+  for (let m = 0; m <= minutes; m++) {
+    const now = new Date(from + m * MIN);
+    // The plan reading stays fresh, or the plan guard would hold every retry and prove nothing.
+    await raw.query(`update plan_readings set at = $1, five_hour_resets_at = $1::timestamptz + interval '3 hours'`, [now]);
+    if ((await sweepTurns(db, now, WATCH, undefined, f.deps.git)).retried) {
+      at.push(m);
+      await drain(f, now);
+    }
+  }
+  return at;
+}
+
+test("PLA-408: a branch held in another session's folder: hours of passes queue and write nothing; once it is free, one run", async () => {
+  await ticket("MIC-831");
+  const f = fakes();
+  f.state.holder = { path: theirFolder("agent-1"), branch: "plania/mic-831" };
+  await runOut(f, "MIC-831");
+  assert.equal((await runsOf("MIC-831")).at(-1)!.summary, "fail: branch in another folder");
+  const events = await allEvents("MIC-831");
+  const gitBefore = f.calls.length;
+  const t = Date.now();
+  assert.deepEqual(await watch(f, t, 6 * 60), [], "six hours, nothing queued");
+  assert.equal((await runsOf("MIC-831")).length, 4);
+  assert.equal(await allEvents("MIC-831"), events, "and nothing written");
+  assert.ok(f.calls.slice(gitBefore).every((a) => a.join(" ") === "worktree list --porcelain"), "the check only reads git's list: no fetch");
+  // The other session lets go of the branch: the next pass queues the step, and it starts.
+  f.state.holder = null;
+  assert.deepEqual(await watch(f, t + 361 * MIN, 0), [0], "at the first pass that finds it free");
+  assert.equal(f.spawned.length, 1, "the work started by itself");
+  assert.equal(f.spawned[0]!.cwd, path.join(wtRoot, "micasa", "MIC-831"));
+  assert.equal((await eventsOf("MIC-831", START_RETRIED_EVENT)).length, 1);
+  assert.deepEqual(await watch(f, t + 362 * MIN, 5), [], "one run, not more");
+  assert.equal((await runsOf("MIC-831")).length, 5);
+  await endAll(f);
+});
+
+test("PLA-408: a branch freed after slow retries failed starts at once, without waiting out the longest wait", async () => {
+  await ticket("MIC-832");
+  const f = fakes();
+  f.state.broken = true;
+  await runOut(f, "MIC-832");
+  const t = Date.now();
+  assert.deepEqual(await watch(f, t, 80), [2, 12, 32, 72], "another cause first: its waits grow");
+  // Then the branch is taken: the last failure says so, and it is held for a few minutes only.
+  await raw.query(`update agent_runs set summary = 'fail: branch in another folder' where task_key = 'MIC-832'`);
+  f.state.broken = false;
+  f.state.holder = { path: theirFolder("agent-2"), branch: "plania/mic-832" };
+  assert.deepEqual(await watch(f, t + 81 * MIN, 3), []);
+  f.state.holder = null;
+  assert.deepEqual(await watch(f, t + 85 * MIN, 0), [0]);
+  assert.equal(f.spawned.length, 1);
+  await endAll(f);
+});
+
+test("PLA-408: another machine cause: each slow retry waits twice as long as the one before, up to two hours, and recovers by itself", async () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map((n) => startRetryWait(n) / MIN), [0, 10, 20, 40, 80, 120, 120]);
+  assert.equal(START_RETRY_MAX_MS, 120 * MIN);
+  await ticket("MIC-833");
+  const f = fakes();
+  f.state.broken = true;
+  await runOut(f, "MIC-833");
+  const t = Date.now();
+  assert.deepEqual(await watch(f, t, 9 * 60), [2, 12, 32, 72, 152, 272, 392, 512], "eight in nine hours, not fifty");
+  f.state.broken = false;
+  assert.deepEqual(await watch(f, t + 541 * MIN, 95), [91], "the cause is gone: the next one starts the work");
+  assert.equal(f.spawned.length, 1);
+  await endAll(f);
+});
+
+test("PLA-408: a step whose branch is held does not keep its sibling waiting", async () => {
+  const ini = "MIC-I834";
+  await writes.createTask(db, { project: "micasa", key: ini, kind: "initiative", title: ini, scope: "s" } as never, ctx);
+  await raw.query(`update tasks set status = 'Active' where key = $1`, [ini]);
+  for (const n of [1, 2]) await writes.createTask(db, { project: "micasa", key: `${ini}-${n}`, parent_key: ini, phase: n, title: `Paso ${n}`, scope: "s", checks: ["c"], status: "Backlog" } as never, ctx);
+  await raw.query(`update tasks set status = 'Ready', status_changed_at = now() - interval '1 day' where key like $1`, [`${ini}-%`]);
+  const taller = (await raw.query(`select id from agents where slug = 'taller'`)).rows[0].id as string;
+  for (const [key, why] of [[`${ini}-1`, "branch in another folder"], [`${ini}-2`, "worktree add"]]) {
+    for (let i = 4; i > 0; i--)
+      await raw.query(`insert into agent_runs (agent_id, project_id, task_key, role, status, summary, work_key, trigger, queued_at, ended_at) values ($1, $2, $3::text, 'taller', 'fail', $4, 'task:' || $3::text, 'event', now() - make_interval(mins => $5), now())`, [taller, await projectId("micasa"), key, `fail: ${why}`, i]);
+  }
+  const f = fakes();
+  f.state.holder = { path: theirFolder("agent-3"), branch: `plania/${ini.toLowerCase()}-1` };
+  const t = Date.now();
+  for (const m of [0, 3]) await sweepTurns(db, new Date(t + m * MIN), WATCH, undefined, f.deps.git);
+  assert.equal((await runsOf(`${ini}-1`)).length, 4, "the held step waits");
+  assert.deepEqual((await runsOf(`${ini}-2`)).map((r) => r.status), ["fail", "fail", "fail", "fail", "queued"], "its sibling is tried again");
 });
 
 // ---- #5: the skeleton's branch is the initiative's, whichever step starts first.
